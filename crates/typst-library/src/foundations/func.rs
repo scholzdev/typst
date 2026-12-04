@@ -519,6 +519,10 @@ impl Func {
         let fields = args.to_named();
         args.items.retain(|arg| arg.name.is_none());
 
+        if let Some(ty) = self.to_custom() {
+            return ty.select_where(fields);
+        }
+
         let element = self
             .to_element()
             .ok_or("`where()` can only be called on element functions")?;

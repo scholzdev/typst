@@ -5,15 +5,16 @@ use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use comemo::Track;
 use ecow::{EcoString, EcoVec, eco_format};
 use rustc_hash::FxHashMap;
+use smallvec::SmallVec;
 use typst_syntax::{Span, Spanned, SyntaxNode};
 
-use crate::diag::{At, HintedStrResult, SourceResult, Tracepoint, bail};
+use crate::diag::{At, HintedStrResult, SourceResult, StrResult, Tracepoint, bail};
 use crate::engine::Engine;
 use crate::foundations::{
-    Args, CastInfo, ClosureParamInfo, Construct, Content, Context, Element,
-    FieldAccessError, Func, IntoValue, NativeElement, Packed, ParamInfo, Pattern,
-    Reflect, Repr, Scope, ShowFn, StyleChain, Styles, Synthesize, Type, Value, elem,
-    repr,
+    Args, CastInfo, ClosureParamInfo, Construct, Content, Context, Dict, Element,
+    FieldAccessError, FromValue, Func, IntoValue, NativeElement, Packed, ParamInfo,
+    Pattern, Reflect, Repr, Scope, Selector, ShowFn, StyleChain, Styles, Synthesize,
+    Type, Value, elem, repr,
 };
 use crate::text::TextElem;
 
@@ -219,6 +220,26 @@ impl CustomType {
         Ok(set)
     }
 
+    /// A selector for the instances of the type.
+    pub fn select(&self) -> Selector {
+        self.select_where(Dict::new()).unwrap()
+    }
+
+    /// A selector for the instances of the type whose fields have the given
+    /// values.
+    pub fn select_where(&self, fields: Dict) -> StrResult<Selector> {
+        let mut dict = SmallVec::new();
+        dict.push((CUSTOM_TYPE_ID, Value::Type(Type::from(self.clone()))));
+        for (key, value) in fields {
+            let id =
+                self.field_index(&key).and_then(custom_field_id).ok_or_else(|| {
+                    eco_format!("type `{}` does not have field `{}`", self.name(), key)
+                })?;
+            dict.push((id, value));
+        }
+        Ok(Selector::Elem(CustomElem::ELEM, Some(dict)))
+    }
+
     /// The index of the settable field with the given name.
     pub fn settable_index(&self, name: &str) -> Option<usize> {
         self.field_index(name)
@@ -291,6 +312,24 @@ pub const CUSTOM_TYPE_ID: u8 = 0;
 /// [`Content::get`]. The IDs follow [`CUSTOM_TYPE_ID`].
 pub fn custom_field_id(index: usize) -> Option<u8> {
     u8::try_from(index + 1).ok().filter(|&id| id < 255)
+}
+
+/// The representation of a selector for a custom type, if the fields of an
+/// element selector are those of one.
+pub fn custom_selector_repr(fields: &[(u8, Value)]) -> Option<EcoString> {
+    let [(CUSTOM_TYPE_ID, Value::Type(ty)), rest @ ..] = fields else { return None };
+    let custom = ty.to_custom()?;
+    if rest.is_empty() {
+        return Some(custom.name().into());
+    }
+    let dict = rest
+        .iter()
+        .map(|(id, value)| {
+            let field = custom.fields().get(usize::from(*id).checked_sub(1)?)?;
+            Some((field.name.clone().into(), value.clone()))
+        })
+        .collect::<Option<Dict>>()?;
+    Some(eco_format!("{}.where{}", custom.name(), dict.repr()))
 }
 
 impl Packed<CustomElem> {
@@ -426,5 +465,40 @@ impl IntoValue for ContentFunc {
             Self::Elem(elem) => elem.into_value(),
             Self::Custom(ty) => ty.into_value(),
         }
+    }
+}
+
+/// A selector for the instances of a custom type, cast from the type or its
+/// constructor.
+///
+/// Parameters that accept an element function and a selector, like the key of
+/// a counter, try this first, so that a custom type is not rejected as a
+/// function that is not an element.
+pub struct CustomTypeSelector(pub Selector);
+
+impl Reflect for CustomTypeSelector {
+    fn input() -> CastInfo {
+        Func::input()
+    }
+
+    fn output() -> CastInfo {
+        Selector::output()
+    }
+
+    fn castable(value: &Value) -> bool {
+        match value {
+            Value::Type(ty) => ty.to_custom().is_some(),
+            Value::Func(func) => func.to_custom().is_some(),
+            _ => false,
+        }
+    }
+}
+
+impl FromValue for CustomTypeSelector {
+    fn from_value(value: Value) -> HintedStrResult<Self> {
+        if !Self::castable(&value) {
+            return Err(Self::error(&value));
+        }
+        Ok(Self(value.cast::<Func>()?.to_custom().unwrap().select()))
     }
 }

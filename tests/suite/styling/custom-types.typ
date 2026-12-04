@@ -75,3 +75,89 @@
 #import "../scripting/modules/types.typ": point, tagged
 #set tagged(tag: "b")
 #context test(tagged.tag, "b")
+--- custom-type-set-fields paged empty ---
+// An instance sees the fields set where it is placed.
+#let type callout(body, kind: "info")
+#set callout(kind: "warning")
+#show callout: it => {
+  test(it.kind, "warning")
+  test(it.fields(), (body: [A], kind: "warning"))
+}
+#callout[A]
+
+--- custom-type-selector eval ---
+#let type callout(body, kind is "info" | "warning": "info")
+#test(repr(selector(callout)), "callout")
+#test(repr(callout.where(kind: "warning")), "callout.where(kind: \"warning\")")
+#test(callout.where(), selector(callout))
+#test(selector(callout) == selector(heading), false)
+
+--- custom-type-where-unknown-field eval ---
+#let type callout(body, kind: "info")
+// Error: 2-26 type `callout` does not have field `fill`
+#callout.where(fill: red)
+
+--- custom-type-where-from-body eval ---
+// A binding in the body takes precedence over the methods of functions.
+#let type callout(body) = {
+  let where(..args) = "custom"
+}
+#test(callout.where(), "custom")
+
+--- custom-type-with eval ---
+#let type callout(body, kind: "info")
+#let warning = callout.with(kind: "warning")
+#test(warning[A], callout(kind: "warning")[A])
+
+--- custom-type-show paged ---
+// A show rule replaces the default show rule.
+#let type badge(body, fill: aqua) = {
+  show: it => box(fill: it.fill, inset: 3pt, it.body)
+}
+#badge[A]
+#show badge: it => underline(it.body)
+#badge[B]
+
+--- custom-type-show-set paged ---
+#let type callout(body, kind is "info" | "warning": "info") = {
+  show: it => block(stroke: 0.5pt, inset: 4pt, it.body)
+}
+#show callout.where(kind: "warning"): set text(red)
+#callout[Info]
+#callout(kind: "warning")[Warning]
+
+--- custom-type-show-where-set-field paged ---
+// `where` sees fields set with a set rule.
+#let type callout(body, kind is "info" | "warning": "info")
+#show callout.where(kind: "warning"): it => text(red, it.body)
+#show callout.where(kind: "info"): it => text(blue, it.body)
+#callout[Info]
+#set callout(kind: "warning")
+#callout[Warning]
+
+--- custom-type-show-default-display paged ---
+// A show rule can wrap the default show rule.
+#let type badge(body) = {
+  show: it => box(fill: aqua, inset: 3pt, it.body)
+}
+#show badge: it => [(#it)]
+#badge[A]
+
+--- custom-type-show-distinct-types paged ---
+// A show rule only applies to the type it names.
+#let type a(body)
+#let type b(body)
+#show a: it => text(red, it.body)
+#show b: it => text(blue, it.body)
+#a[A] #b[B]
+
+--- custom-type-show-nested paged ---
+// Instances can contain instances of other types.
+#let type item(body) = {
+  show: it => [• #it.body]
+}
+#let type group(title, items is array) = {
+  show: it => block[*#it.title* #for i in it.items [\ #i]]
+}
+#show item: set text(green)
+#group([Fruit], (item[Apple], item[Pear]))

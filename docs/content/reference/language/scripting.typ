@@ -236,6 +236,23 @@ Like the parameters of an element function, the named fields of a type can be co
 #context badge.fill
 ```
 
+A type can also be used in @reference:styling:show-rules[show rules] and as a selector, like an element function. A show rule on a type replaces its default show rule, and `{callout.where(kind: "warning")}` selects the instances whose fields have the given values, including fields that were set with a set rule. Instances can be labelled, queried, and counted.
+
+```example
+#let type callout(
+  body,
+  kind is "info" | "warning": "info",
+) = {
+  show: it => block(stroke: 0.5pt, inset: 4pt, it.body)
+}
+
+#show callout.where(kind: "warning"): set text(red)
+
+#callout[Check the units.]
+#callout(kind: "warning")[Don't divide by zero.]
+#context [#query(callout).len() callouts]
+```
+
 A binding in the body of a type cannot have the name of a field, so that `{badge.fill}` always means the same thing.
 
 Two types are equal if they come from the same definition with the same captured values. Evaluating a definition again, for example in a function that is called twice, yields the same type. Besides bindings and the default show rule, the body cannot produce a value.

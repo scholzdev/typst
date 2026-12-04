@@ -334,6 +334,19 @@ fn eval_field_callee(
             .or_cannot(format_args!("call method `{field}` on content"))
             .at(field_span)?
             .clone()
+    } else if let Value::Type(ty) = &target
+        && ty.to_custom().is_some()
+        && ty.scope().get(field).is_none()
+        && let Some(method) = Type::of::<Func>().scope().get(field)
+    {
+        // A custom type is also its own constructor, so it has the methods of
+        // functions, like `where`, unless its body defines them.
+        is_method_call = true;
+        method
+            .read(guard)
+            .or_cannot(format_args!("call method `{field}` on function"))
+            .at(field_span)?
+            .clone()
     } else if matches!(target, Value::Symbol(_) | Value::Type(_) | Value::Module(_)) {
         // These types are allowed to use field call syntax on non-methods.
         target.field(field, guard).at(field_span)?
