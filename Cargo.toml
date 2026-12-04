@@ -1,7 +1,7 @@
 [workspace]
 members = ["crates/*", "docs", "tests", "tests/bench", "tests/fuzz", "tests/wrapper"]
 default-members = ["crates/typst-cli"]
-exclude = ["vendor"]
+exclude = ["vendor", "crates/typst-data/priel"]
 resolver = "2"
 
 [workspace.package]
@@ -19,6 +19,7 @@ readme = "README.md"
 [workspace.dependencies]
 typst = { path = "crates/typst", version = "0.15.1" }
 typst-bundle = { path = "crates/typst-bundle", version = "0.15.1" }
+typst-data = { path = "crates/typst-data", version = "0.15.1" }
 typst-doc = { path = "crates/typst-doc", version = "0.15.1" }
 typst-docx = { path = "crates/typst-docx", version = "0.15.1" }
 typst-epub = { path = "crates/typst-epub", version = "0.15.1" }
@@ -46,6 +47,7 @@ base64 = "0.22"
 bitflags = { version = "2.10", features = ["serde"] }
 bumpalo = { version = "3.15.4", features = ["boxed", "collections"] }
 bytemuck = "1"
+bytes = "1.9"
 chrono = { version = "0.4.24", default-features = false, features = ["clock", "std"] }
 ciborium = "0.2.1"
 clap = { version = "4.4", features = ["derive", "env", "wrap_help"] }
@@ -102,6 +104,7 @@ openssl = "0.10.80"
 oxipng = { version = "10", default-features = false, features = ["filetime", "parallel"] }
 palette = { version = "0.7.3", default-features = false, features = ["approx", "libm"] }
 parking_lot = "0.12.1"
+parquet = { version = "60", default-features = false, features = ["snap", "flate2-zlib-rs", "lz4", "zstd"] }
 pathdiff = "0.2"
 percent-encoding = "2.3.2"
 phf = { version = "0.13", features = ["macros"] }
@@ -117,6 +120,7 @@ regex = "1"
 regex-syntax = "0.8"
 resvg = { version = "0.47", default-features = false, features = ["raster-images"] }
 roxmltree = "0.21"
+rusqlite = { version = "0.43", default-features = false, features = ["bundled", "hooks", "serialize"] }
 rust_decimal = { version = "1.36.0", default-features = false, features = ["maths"] }
 rustc-hash = "2.1"
 rustybuzz = "0.20"

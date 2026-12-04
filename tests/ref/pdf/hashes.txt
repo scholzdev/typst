@@ -1825,6 +1825,7 @@ f41dc2a14e0f976ba6f2b6fd0b749fe8 par-semantic-align
 d967dd8770cbe6c34e4bce1552eed7cd par-show-styles
 de6d1e989d0dfd929dfd6e9a740d56d4 par-spacing-and-first-line-indent
 80fe6e2707e2fbf4f98466b9872a03ac par-trailing-whitespace
+a6825b6eaebd959cbb79c0c5a997b67b parquet
 900d7e82a9c55845b71827dfbb182afc parser-backtracking-destructuring-whitespace
 5901edcbbad8f6549f228cf8c44ef64e pdf-convert-colors
 26faa2e5f9fa6408ce1f2d2ad569e8b8 pdf-convert-colors-pdfa
@@ -1884,6 +1885,7 @@ b22ad83cec84a2cfc626e731e4f0e490 place-wrap-rtl
 0c8f36ecf7fea062c4d2b635f955d34f polygon
 826c9e72f64d6cce4b4238f0690049f4 polygon-line-join
 95f98242c526cdffd96bba950efd1b45 presentation-selectors
+0fe05b6c1718c5cdff9690535761a428 priel
 062fb14866cd92283f7b3eb2202f9723 query-complex
 2d46756fec3f23bb1d82c74caa0030cf query-list-of-figures
 7837177d1ba2a90f0cab3c1d0338188b query-quote
@@ -2165,6 +2167,7 @@ a221a4f28661bfa9bf5c8898d0709f1b spot-color-darken
 037d4130281bae13160828aa083ed84e spot-color-tints
 69a0de9575e2aef3247a52c856ae9041 spot-colorant-all
 78549f5f45e4e8215fc52a178dd7820e spot-colorant-none
+59d256b8c2830c0824e6c5415384f7e9 sqlite
 c91a8e6d4746a259dd0543eaedfa50ac square
 984a21b11e7564eeb40b843a2a868487 square-auto-sized
 63134dd4a6e985fc95c7f52472af3768 square-base

@@ -16,7 +16,7 @@ typst-svg = { workspace = true }
 typst-layout = { workspace = true }
 typst-bundle = { workspace = true }
 typst-docx = { workspace = true }
-typst-library = { workspace = true }
+typst-library = { workspace = true, features = ["parquet", "sqlite"] }
 typst-pdf = { workspace = true }
 typst-render = { workspace = true }
 typst-timing = { workspace = true }

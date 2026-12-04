@@ -1818,6 +1818,7 @@ a57d370e15462359d602a9d2d4076492 par-leading-and-spacing
 06720a140825273c867ee09348474f25 par-show-styles
 7cb2f79030b05a0e329cb8b8bad31e42 par-spacing-and-first-line-indent
 fcf39cacf4cbc391f5384173d337657f par-trailing-whitespace
+6b5c987ea8ec24017b5106ba9319431f parquet
 2b0169479fa2903a37f5b6711f75daf5 parser-backtracking-destructuring-whitespace
 57cbc73ac0d7bdd190178b0a573ff820 place-basic
 54a6dd2182e64434264974d55e2e19ef place-block-spacing
@@ -1866,6 +1867,7 @@ e5d27b129f58e74595f00a85d02b17ef place-wrap-rtl
 f45e3e21f54b6b4e01a27f4da10e1a96 polygon
 50c8c059820401866a1adec4ab9656c3 polygon-line-join
 92a799deb5bb68e5daebc34b1c4e73dc presentation-selectors
+c6a90f8b68566a2152a75eab59c2178e priel
 349101c9471deae69933d439349f595a query-complex
 1dd6476527ed46e5f8216d502d9591d9 query-list-of-figures
 8890d33c0885e6aa768339ba1957a601 query-quote
@@ -2147,6 +2149,7 @@ c26e337a9f14fe8317562bf38c9f359a spot-color-lighten
 0a3a345b7a57cef944ee4d188973dd07 spot-color-tints
 06af3348ef63e544882914697c0fe7db spot-colorant-all
 a8e594e044761e33b147ba3db69c093f spot-colorant-none
+5481e8217baf9b20638ce7a2fecfe73e sqlite
 64266e4a03947af71932210f38e7d446 square
 c743b8d2e5d71041a6a446cdfea2eab8 square-auto-sized
 d652c079d03f25a23f9879d5bdd1d1e4 square-base

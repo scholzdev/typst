@@ -25,6 +25,7 @@ typst-docx = { workspace = true }
 typst-epub = { workspace = true }
 typst-eval = { workspace = true }
 typst-layout = { workspace = true }
+typst-library = { workspace = true }
 typst-lint = { workspace = true }
 typst-html = { workspace = true }
 typst-macros = { workspace = true }
@@ -96,7 +97,7 @@ serde = { workspace = true }
 typst-utils = { workspace = true }
 
 [features]
-default = ["embedded-fonts", "http-server"]
+default = ["embedded-fonts", "http-server", "sqlite", "parquet"]
 
 # Embeds some fonts into the binary, see typst-kit
 embedded-fonts = ["typst-kit/embedded-fonts"]
@@ -109,6 +110,16 @@ self-update = ["dep:self-replace", "dep:xz2", "dep:zip"]
 
 # Whether to vendor OpenSSL. Not applicable to Windows and macOS builds.
 vendor-openssl = ["typst-kit/vendor-openssl"]
+
+# Adds the `sqlite` function. Compiles SQLite from C.
+sqlite = ["typst-library/sqlite"]
+
+# Adds the `parquet` function.
+parquet = ["typst-library/parquet"]
+
+# Adds the `priel` function. Needs priel, which is not published, patched
+# over a stand-in, see `crates/typst-data/README.md`.
+priel = ["typst-library/priel"]
 
 [lints]
 workspace = true

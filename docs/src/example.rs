@@ -261,6 +261,12 @@ cast! {
 /// The world for example compilations.
 struct ExampleWorld(Source);
 
+/// Example files for functions this fork adds, which `typst_dev_assets` lacks.
+const FORK_ASSETS: &[(&str, &[u8])] = &[
+    ("shop.sqlite", include_bytes!("../../tests/data/shop.sqlite")),
+    ("sales.parquet", include_bytes!("../../tests/data/sales.parquet")),
+];
+
 impl World for ExampleWorld {
     fn library(&self) -> &LazyHash<Library> {
         &EXAMPLE_LIBRARY
@@ -292,6 +298,7 @@ impl World for ExampleWorld {
         // paths. E.g. `json("monday.json")` from `loading/json.rs`.
         if let Some(name) = id.vpath().file_name()
             && let Some(asset) = typst_dev_assets::get_by_name(name)
+                .or_else(|| FORK_ASSETS.iter().find(|(n, _)| *n == name).map(|(_, a)| *a))
         {
             return Ok(Bytes::new(asset));
         }
