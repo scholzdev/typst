@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use az::SaturatingAs;
 use comemo::Track;
-use ecow::{EcoVec, eco_format};
+use ecow::{EcoString, EcoVec, eco_format};
 use typst_library::diag::{At, ExpectInternal, SourceResult, WarningSink, bail, warning};
 use typst_library::foundations::{
     Content, Context, IntoValue, NativeElement, NativeRuleMap, Repr, Selector,
@@ -34,10 +34,11 @@ use typst_library::routines::Arenas;
 use typst_library::text::{
     DropCapElem, HighlightElem, LinebreakElem, OverlineElem, RawElem, RawLine, RubyElem,
     SmallcapsElem, SpaceElem, StrikeElem, SubElem, SuperElem, TextElem, TextSize,
-    UnderlineElem,
+    UnderlineElem, WarichuElem,
 };
 use typst_library::visualize::{Color, ImageElem};
 use typst_syntax::Span;
+use unicode_width::UnicodeWidthStr;
 
 use crate::mathml::convert_math_to_nodes;
 use crate::{FrameElem, HtmlAttr, HtmlAttrs, HtmlElem, HtmlTag, attr, css, tag};
@@ -98,6 +99,7 @@ pub fn register(rules: &mut NativeRuleMap) {
     rules.register(Html, RAW_LINE_RULE);
     rules.register(Html, RUBY_RULE);
     rules.register(Html, DROP_CAP_RULE);
+    rules.register(Html, WARICHU_RULE);
 
     // Layout. Without fixed-size areas, a chain's content stays where it is
     // written and its slots show nothing.
@@ -1233,6 +1235,32 @@ const DROP_CAP_RULE: ShowFn<DropCapElem> = |elem, engine, styles| {
         .with_css(css.finish())
         .with_body(Some(elem.body.clone()))
         .pack())
+};
+
+const WARICHU_RULE: ShowFn<WarichuElem> = |elem, engine, styles| {
+    // Browsers don't shrink a box to its balanced lines, so the note gets half
+    // its estimated width: one em per CJK character and half an em per other
+    // character. For CJK text, that is exact.
+    let columns = elem.body.plain_text().width();
+    let width = Em::new((columns as f64 / 4.0).ceil());
+
+    let mut css = css::Properties::build(engine.binding_guard(elem.span()));
+    css.push("display", "inline-block");
+    css.push("font-size", elem.size.get(styles).0);
+    css.push("line-height", "1");
+    css.push("min-width", "min-content");
+    css.push("text-wrap", "balance");
+    css.push("vertical-align", "middle");
+    css.push("width", width);
+    let note = HtmlElem::new(tag::span)
+        .with_css(css.finish())
+        .with_body(Some(elem.body.clone()))
+        .pack();
+
+    let bracket = |text: Option<&EcoString>| text.map(|t| TextElem::packed(t.clone()));
+    let open = bracket(elem.open.get_ref(styles).as_ref());
+    let close = bracket(elem.close.get_ref(styles).as_ref());
+    Ok(Content::sequence(open.into_iter().chain([note]).chain(close)))
 };
 
 // Also check `PATCHED_IMAGE_RULE` in `docs/src/main.rs` when editing this.

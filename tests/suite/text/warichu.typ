@@ -61,3 +61,7 @@ and the main text goes on.
 #test(warichu(open: "〔")[注].open, "〔")
 #test(warichu(close: none)[注].close, none)
 #test(warichu(size: 0.4em)[注].size, 0.4em)
+
+--- warichu-html html ---
+本文#warichu[二行に分けて小さく組む注記]本文
+#warichu(size: 0.4em, open: "[", close: none)[a note]

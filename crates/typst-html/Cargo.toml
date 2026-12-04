@@ -28,6 +28,7 @@ palette = { workspace = true }
 rustc-hash = { workspace = true }
 time = { workspace = true }
 unicode-math-class = { workspace = true }
+unicode-width = { workspace = true }
 
 [lints]
 workspace = true
