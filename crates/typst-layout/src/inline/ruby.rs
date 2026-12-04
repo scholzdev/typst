@@ -3,7 +3,7 @@ use typst_library::engine::Engine;
 use typst_library::foundations::{Content, Packed, StyleChain, Styles};
 use typst_library::introspection::Locator;
 use typst_library::layout::{
-    Abs, Axes, Frame, FrameItem, InlineItem, OuterVAlignment, Point, Region, Size,
+    Abs, Axes, Frame, FrameItem, OuterVAlignment, Point, Region, Size,
 };
 use typst_library::text::{
     BottomEdge, BottomEdgeMetric, RubyElem, TextElem, TopEdge, TopEdgeMetric,
@@ -11,6 +11,24 @@ use typst_library::text::{
 use unicode_script::UnicodeScript;
 
 use super::shaping::is_cj_script;
+use crate::modifiers::{FrameModifiers, FrameModify};
+
+/// A laid-out segment of ruby.
+#[derive(Debug, Clone)]
+pub struct RubySegment {
+    pub frame: Frame,
+    /// How far the annotation may overhang kana at the start and end of the
+    /// segment.
+    pub overhang: [Abs; 2],
+}
+
+impl FrameModify for Vec<RubySegment> {
+    fn modify(&mut self, modifiers: &FrameModifiers) {
+        for segment in self {
+            segment.frame.modify(modifiers);
+        }
+    }
+}
 
 /// Lays out ruby as one inline frame per segment, so that lines can break
 /// between the segments of mono ruby.
@@ -21,7 +39,7 @@ pub fn layout_ruby(
     locator: Locator,
     styles: StyleChain,
     region: Size,
-) -> SourceResult<Vec<InlineItem>> {
+) -> SourceResult<Vec<RubySegment>> {
     let segments = elem.segments().at(elem.span())?;
     let position = elem.position.get(styles);
 
@@ -42,6 +60,14 @@ pub fn layout_ruby(
 
     let base_styles = styles.chain(&base_style);
     let annotation_styles = styles.chain(&annotation_style);
+
+    // Following JIS X 4051, an annotation wider than its base may cover up to
+    // one of its own characters of the kana next to the base.
+    let overhang = if elem.overhang.get(styles) {
+        annotation_styles.resolve(TextElem::size)
+    } else {
+        Abs::zero()
+    };
     let region = Region::new(Size::new(region.x, Abs::inf()), Axes::splat(false));
     let mut locator = locator.split();
 
@@ -74,9 +100,11 @@ pub fn layout_ruby(
             let mut frame =
                 Frame::soft(Size::new(width, base.height() + annotation.height()));
             frame.set_baseline(base_y + base.baseline());
+            let base_end = base_x + base.width();
             frame.push_frame(Point::new(base_x, base_y), base);
             frame.push_frame(Point::new(annotation_x, annotation_y), annotation);
-            Ok(InlineItem::Frame(frame))
+            let overhang = [base_x.min(overhang), (width - base_end).min(overhang)];
+            Ok(RubySegment { frame, overhang })
         })
         .collect()
 }

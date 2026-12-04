@@ -1953,6 +1953,8 @@ babfcecd3008c0a99772ac42fa44fdc3 repeat-unboxed
 41cee2f11f8261eb94c935284b4cc611 ruby-group
 2f95e30b431396c21f7026668c0a326d ruby-line-start-end
 425d4cd66881d24307f91cda94fd443b ruby-mono
+efe5d8ea40d6667628f58fe2a7ac08f8 ruby-overhang
+daa7ceec87a101f29054016780b7e0b2 ruby-overhang-off
 daca09d40bb9a00d9ae99788175a8a48 ruby-position-bottom
 343ea70169cf9d21be37014814d45f32 ruby-show-rule
 707df533133372f6b18214f6d6695eba ruby-size
@@ -2307,4 +2309,14 @@ b5d99fa7c67548ebaecd08a9ec1d6e38 transform-skew-both-axes
 67912bf5222f60226ddd6295c9b64331 underline-background
 528aa121bf9a527fb0e2d7c22efe5ceb underline-overline-strike
 42b40f7520388ae5818c470a10d220aa underline-stroke-folding
+4c4f4a867fe91a59851e98887d8a815c warichu-basic
+18e433e5a50ec95c82ac32db04910ba6 warichu-brackets
+0c9a1733f474fe8235ac4fea9a35b68b warichu-break-across-lines
+fea4ad59ba0e8fc26bf40c45fec6c8aa warichu-decorations
+b9fbc34b2b45108c3075613778578707 warichu-in-box
+39c343f408feaa311739f4d910840dce warichu-introspection
+d4a47fa805a1ca17fb2dad1e251d6593 warichu-latin
+b87cb0118fd363e9ef9d192eabadc2d9 warichu-objects
+f08f322c6542c6bf0f4413b5063fe398 warichu-size
+cf1553464185a12f1767c8717133dc60 warichu-unsplittable
 9a2370b2c45ef2df945e19dece2df660 while-loop-basic

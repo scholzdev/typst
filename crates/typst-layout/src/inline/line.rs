@@ -171,6 +171,8 @@ pub fn line<'a>(
     let mut items = Items::new();
 
     collect_items(&mut items, engine, p, range, &trim);
+    merge_warichu(&mut items);
+    overhang_ruby(&mut items);
 
     // Add a hyphen at the line start, if a previous dash should be repeated.
     if let Some(pred) = pred
@@ -244,6 +246,69 @@ fn collect_items<'a>(
     {
         items.push(fallback, idx);
     }
+}
+
+/// Sets the units of each warichu note in the line as one block.
+fn merge_warichu(items: &mut Items) {
+    let mut i = 0;
+    while i < items.len() {
+        let Item::Warichu(piece) = &*items[i].1 else {
+            i += 1;
+            continue;
+        };
+        let layout = piece.layout.clone();
+        let mut units = piece.unit..piece.unit + 1;
+        let mut idx = items[i].0;
+        let mut j = i + 1;
+        while let Some((next_idx, entry)) = items.get(j)
+            && let Item::Warichu(next) = &**entry
+            && Arc::ptr_eq(&next.layout, &layout)
+        {
+            units = units.start.min(next.unit)..units.end.max(next.unit + 1);
+            idx = idx.min(*next_idx);
+            j += 1;
+        }
+        let block = Item::Frame(layout.build(units));
+        items.splice(i..j, [(idx, block.into())]);
+        i += 1;
+    }
+}
+
+/// Lets ruby annotations overhang the kana next to them on the line.
+fn overhang_ruby(items: &mut Items) {
+    let ends_in_kana = |item: Option<&Item>, last: bool| {
+        let Some(Item::Text(shaped)) = item else { return false };
+        let mut chars = shaped.text.chars();
+        let c = if last { chars.next_back() } else { chars.next() };
+        c.is_some_and(is_kana)
+    };
+
+    for i in 0..items.len() {
+        let Item::Ruby(segment) = &*items[i].1 else { continue };
+        let neighbor = |range: &mut dyn Iterator<Item = usize>| {
+            range
+                .map(|j| &*items[j].1)
+                .find(|item| !matches!(item, Item::Tag(_) | Item::Skip(_)))
+        };
+        let before = neighbor(&mut (0..i).rev());
+        let after = neighbor(&mut (i + 1..items.len()));
+        let left =
+            if ends_in_kana(before, true) { segment.overhang[0] } else { Abs::zero() };
+        let right =
+            if ends_in_kana(after, false) { segment.overhang[1] } else { Abs::zero() };
+
+        let mut frame = segment.frame.clone();
+        frame.translate(Point::with_x(-left));
+        frame.size_mut().x -= left + right;
+        let idx = items[i].0;
+        items[i] = (idx, Item::Frame(frame).into());
+    }
+}
+
+/// Whether ruby may overhang a character: hiragana, katakana, and the marks
+/// of their blocks.
+fn is_kana(c: char) -> bool {
+    matches!(c, '\u{3041}'..='\u{30FF}')
 }
 
 /// Trims weak spacing from the start and end of the line.
@@ -650,6 +715,13 @@ pub fn commit<'l>(
             }
             Item::Frame(frame) => {
                 push(&mut offset, frame.clone(), idx);
+            }
+            Item::Warichu(piece) => {
+                let unit = piece.unit;
+                push(&mut offset, piece.layout.build(unit..unit + 1), idx);
+            }
+            Item::Ruby(segment) => {
+                push(&mut offset, segment.frame.clone(), idx);
             }
             Item::Tag(tag) => {
                 let mut frame = Frame::soft(Size::zero());

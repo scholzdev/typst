@@ -570,3 +570,4 @@ d789232c967871be7d74ee6a6c94cb6b table-wide-header-table
 0be4b0b30df3781c33fb6e20382cef4e text-lang-unknown-region
 ef8ad75bfd126f2bd21b319bf594f001 title
 577280458d2633a40f270e995afe0e75 title-with-body
+62ed2a90dc0832996dce466a5900ea42 warichu-html

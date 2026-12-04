@@ -57,6 +57,23 @@ pub struct RubyElem {
     #[default(TextSize(Em::new(0.5).into()))]
     pub size: TextSize,
 
+    /// Whether an annotation wider than its base may extend over neighboring
+    /// kana.
+    ///
+    /// Following JIS X 4051, the annotation then covers up to one of its own
+    /// characters of the hiragana or katakana before and after the base, so
+    /// that the base text keeps its spacing. Next to other characters and at
+    /// the start and end of a line, the annotation keeps its room. In HTML
+    /// export, the browser decides.
+    ///
+    /// ```example
+    /// #set text(font: "Noto Serif CJK JP", lang: "ja")
+    /// あの#ruby[京][きょう]へ \
+    /// あの#ruby(overhang: true)[京][きょう]へ
+    /// ```
+    #[default(false)]
+    pub overhang: bool,
+
     /// The base text: either content for group ruby or an array of segments
     /// for mono ruby.
     #[required]

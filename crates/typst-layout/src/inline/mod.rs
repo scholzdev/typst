@@ -10,6 +10,7 @@ mod prepare;
 mod ruby;
 mod shape;
 mod shaping;
+mod warichu;
 
 use std::sync::Arc;
 
@@ -18,7 +19,6 @@ use crate::inline::collect::CollectedData;
 pub use self::box_::layout_box;
 pub use self::linebreak::LineEnd;
 pub use self::prepare::{Tofu, warn_tofus};
-pub use self::ruby::layout_ruby;
 pub use self::shaping::{SharedShapingContext, create_shape_plan, get_font_and_covers};
 
 use comemo::{Track, Tracked, TrackedMut};

@@ -3522,6 +3522,7 @@ dependencies = [
  "typst-timing",
  "typst-utils",
  "unicode-math-class",
+ "unicode-width 0.2.3",
 ]
 
 [[package]]
