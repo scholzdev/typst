@@ -10,6 +10,11 @@ impl Eval for ast::LetBinding<'_> {
     type Output = Value;
 
     fn eval(self, vm: &mut Vm) -> SourceResult<Self::Output> {
+        if let ast::LetBindingKind::Type(def) = self.kind() {
+            crate::custom::eval_type_def(vm, self, def)?;
+            return Ok(Value::None);
+        }
+
         let value = match self.init() {
             Some(expr) => expr.eval(vm)?,
             None => Value::None,
@@ -27,6 +32,7 @@ impl Eval for ast::LetBinding<'_> {
             }
             ast::LetBindingKind::Normal(pattern) => destructure(vm, pattern, value)?,
             ast::LetBindingKind::Closure(ident) => vm.define(ident, value),
+            ast::LetBindingKind::Type(_) => unreachable!(),
         }
 
         Ok(Value::None)

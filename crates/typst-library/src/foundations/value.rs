@@ -12,10 +12,10 @@ use typst_syntax::{Span, ast};
 
 use crate::diag::{HintedStrResult, HintedString};
 use crate::foundations::{
-    Args, Array, AutoValue, BindingGuard, Bytes, CastInfo, Content, Datetime, Decimal,
-    Dict, Duration, Fold, FromValue, Func, IntoValue, Label, Module, NativeElement,
-    NativeType, NoneValue, Reflect, Repr, Resolve, Scope, Str, Styles, Symbol,
-    SymbolElem, Type, Version, fields, ops, repr,
+    Args, Array, AutoValue, BindingGuard, Bytes, CastInfo, Content, CustomElem, Datetime,
+    Decimal, Dict, Duration, Fold, FromValue, Func, IntoValue, Label, Module,
+    NativeElement, NativeType, NoneValue, Reflect, Repr, Resolve, Scope, Str, Styles,
+    Symbol, SymbolElem, Type, Version, fields, ops, repr,
 };
 use crate::layout::{Abs, Angle, Em, Fr, Length, Ratio, Rel};
 use crate::text::{RawContent, RawElem, TextElem};
@@ -136,7 +136,10 @@ impl Value {
             Self::Datetime(_) => Type::of::<Datetime>(),
             Self::Decimal(_) => Type::of::<Decimal>(),
             Self::Duration(_) => Type::of::<Duration>(),
-            Self::Content(_) => Type::of::<Content>(),
+            Self::Content(content) => match content.to_packed::<CustomElem>() {
+                Some(custom) => custom.ty_value(),
+                None => Type::of::<Content>(),
+            },
             Self::Styles(_) => Type::of::<Styles>(),
             Self::Array(_) => Type::of::<Array>(),
             Self::Dict(_) => Type::of::<Dict>(),

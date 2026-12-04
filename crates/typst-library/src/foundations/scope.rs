@@ -191,7 +191,7 @@ impl Scope {
     #[track_caller]
     pub fn define_type<T: NativeType>(&mut self) -> &mut Binding {
         let ty = T::ty();
-        self.define(ty.short_name(), ty).with_documentation(T::data().into())
+        self.define(T::data().name, ty).with_documentation(T::data().into())
     }
 
     /// Define a native element.

@@ -12,9 +12,9 @@ use typst_utils::{LazyHash, NonZeroExt, Protected};
 use crate::diag::{At, HintedStrResult, SourceDiagnostic, SourceResult, bail, warning};
 use crate::engine::{Engine, Route, Sink, Traced};
 use crate::foundations::{
-    Args, Array, Construct, Content, Context, Element, Func, IntoValue, Label,
-    LocatableSelector, NativeElement, Packed, Repr, Selector, ShowFn, Smart, Str,
-    StyleChain, Value, cast, elem, func, scope, select_where, ty,
+    Args, Array, Construct, Content, Context, CustomTypeSelector, Element, Func,
+    IntoValue, Label, LocatableSelector, NativeElement, Packed, Repr, Selector, ShowFn,
+    Smart, Str, StyleChain, Value, cast, elem, func, scope, select_where, ty,
 };
 use crate::introspection::{
     History, Introspect, Introspector, Location, QueryFirstIntrospection, Tag,
@@ -551,6 +551,7 @@ cast! {
     },
     v: Str => Self::Str(v),
     v: Label => Self::Selector(Selector::Label(v)),
+    v: CustomTypeSelector => Self::Selector(v.0),
     v: Element => {
         if v == PageElem::ELEM {
             Self::Page

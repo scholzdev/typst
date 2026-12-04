@@ -26,8 +26,9 @@ use typst_utils::singleton;
 use crate::diag::{SourceResult, StrResult};
 use crate::engine::Engine;
 use crate::foundations::{
-    Context, Dict, IntoValue, Label, Property, Recipe, RecipeIndex, Repr, Selector, Str,
-    Style, StyleChain, Styles, Value, func, repr, scope, ty,
+    ContentFunc, Context, CustomElem, Dict, IntoValue, Label, Property, Recipe,
+    RecipeIndex, Repr, Selector, Str, Style, StyleChain, Styles, Value, func, repr,
+    scope, ty,
 };
 use crate::introspection::Location;
 use crate::layout::{AlignElem, Alignment, Axes, Length, MoveElem, PadElem, Rel, Sides};
@@ -98,6 +99,12 @@ impl Content {
     /// Get the element of this content.
     pub fn elem(&self) -> Element {
         self.0.elem()
+    }
+
+    /// The content's element function. Instances of custom types all share
+    /// one element.
+    pub fn func(&self) -> Element {
+        self.elem()
     }
 
     /// Get the span of the content.
@@ -188,7 +195,10 @@ impl Content {
                 None => handle.get(),
             }
             .ok_or(FieldAccessError::Unset),
-            None => Err(FieldAccessError::Unknown),
+            None => match self.to_packed::<CustomElem>() {
+                Some(custom) => custom.get(id, styles),
+                None => Err(FieldAccessError::Unknown),
+            },
         }
     }
 
@@ -202,6 +212,10 @@ impl Content {
                 .label()
                 .map(|label| label.into_value())
                 .ok_or(FieldAccessError::Unknown);
+        }
+
+        if let Some(custom) = self.to_packed::<CustomElem>() {
+            return custom.get_by_name(name);
         }
 
         match self.elem().field_id(name).and_then(|id| self.0.handle().field(id)) {
@@ -526,9 +540,15 @@ impl Content {
     /// element contained in this content. It can be used in set and show rules
     /// for the element. Can be compared with global functions to check whether
     /// you have a specific kind of element.
-    #[func(since = "forever")]
-    pub fn func(&self) -> Element {
-        self.elem()
+    ///
+    /// For an instance of a @reference:scripting:custom-types[custom type],
+    /// this is the type.
+    #[func(name = "func", since = "forever")]
+    pub fn func_value(&self) -> ContentFunc {
+        match self.to_packed::<CustomElem>() {
+            Some(custom) => ContentFunc::Custom(custom.ty_value()),
+            None => ContentFunc::Elem(self.elem()),
+        }
     }
 
     /// Whether the content has the specified field.
@@ -540,6 +560,10 @@ impl Content {
     ) -> bool {
         if field.as_str() == "label" {
             return self.label().is_some();
+        }
+
+        if let Some(custom) = self.to_packed::<CustomElem>() {
+            return custom.has(&field);
         }
 
         let Some(id) = self.elem().field_id(&field) else {
@@ -583,6 +607,11 @@ impl Content {
         for field in self.0.handle().fields() {
             if let Some(value) = field.get() {
                 dict.insert(field.name.into(), value);
+            }
+        }
+        if let Some(custom) = self.to_packed::<CustomElem>() {
+            for (name, value) in custom.fields() {
+                dict.insert(name.into(), value.clone());
             }
         }
         if let Some(label) = self.label() {

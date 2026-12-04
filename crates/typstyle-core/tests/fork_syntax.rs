@@ -1,6 +1,6 @@
 //! Tests for the syntax this fork adds to Typst: `match` expressions,
 //! or-patterns, typed patterns, `is` type hints, the `is`, `is not`, and
-//! `|` operators, and revoke rules.
+//! `|` operators, revoke rules, and `let type` definitions.
 
 use typstyle_core::{Config, Typstyle};
 
@@ -163,4 +163,35 @@ fn revoke_rules() {
         "#show link: it => {\n  revoke underline\n  it\n}\n",
     );
     check(80, "#show link:revoke  underline", "#show link: revoke underline\n");
+}
+
+#[test]
+fn type_definitions() {
+    check(80, "#let   type  point( x ,y )", "#let type point(x, y)\n");
+    check(
+        80,
+        "#let type point(x is int,y is int,label:none)",
+        "#let type point(x is int, y is int, label: none)\n",
+    );
+    check(
+        80,
+        "#let type point(x,y)={let zero=point(0,0)\nshow:it=>[(#it.x, #it.y)]}",
+        "\
+#let type point(x, y) = {
+  let zero = point(0, 0)
+  show: it => [(#it.x, #it.y)]
+}
+",
+    );
+    check(
+        30,
+        "#let type callout(body, kind is \"info\" | \"warning\": \"info\")",
+        "\
+#let type callout(
+  body,
+  kind is \"info\"
+    | \"warning\": \"info\",
+)
+",
+    );
 }

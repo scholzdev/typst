@@ -185,6 +185,14 @@ pub fn named_items<T>(
                 }
             }
 
+            // The body of a type definition sees the type under its name.
+            if let Some(v) = parent.cast::<ast::TypeDef>()
+                && v.body().is_some_and(|body| body.span() == node.span())
+                && let Some(res) = recv(NamedItem::Var(v.name()))
+            {
+                return Some(res);
+            }
+
             ancestor = Some(parent.clone());
             continue;
         }

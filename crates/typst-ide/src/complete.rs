@@ -5,9 +5,9 @@ use ecow::{EcoString, eco_format};
 use rustc_hash::FxHashSet;
 use serde::{Deserialize, Serialize};
 use typst::foundations::{
-    AsOutput, AutoValue, CastInfo, ClosureParamInfo, Func, Label, NoneValue, Output,
-    ParamInfo, Pattern, Repr, SilentBindingGuard, StyleChain, Styles, Type, Value,
-    WorldBindingExt, fields_on, repr,
+    AsOutput, AutoValue, CastInfo, ClosureParamInfo, Content, Func, Label, NoneValue,
+    Output, ParamInfo, Pattern, Repr, SilentBindingGuard, StyleChain, Styles, Type,
+    Value, WorldBindingExt, fields_on, repr,
 };
 use typst::layout::{Alignment, Dir};
 use typst::syntax::ast::AstNode;
@@ -166,14 +166,30 @@ fn field_access_completions(
     value: &Value,
     styles: &Option<Styles>,
 ) {
+    let value_ty = value.ty();
+    let content_ty = Type::of::<Content>();
+    let custom = value_ty.to_custom().is_some();
     let scopes = {
-        let ty = value.ty().scope();
+        // Instances of custom types have the methods of content. The functions
+        // in their type's scope are completed below.
+        let ty = if custom { content_ty.scope() } else { value_ty.scope() };
         let elem = match value {
-            Value::Content(content) => Some(content.elem().scope()),
+            Value::Content(content) if !custom => Some(content.elem().scope()),
             _ => None,
         };
         elem.into_iter().chain(Some(ty))
     };
+
+    // Every function in the scope of a custom type can be called as a method.
+    if custom {
+        for (name, binding) in value_ty.scope().iter() {
+            if let Ok(value) = binding.read(ctx.binding_guard())
+                && let Value::Func(_) = value
+            {
+                ctx.call_completion(name.clone(), value);
+            }
+        }
+    }
 
     // Autocomplete methods from the element's or type's scope. We only complete
     // those which have a `self` parameter.
@@ -195,7 +211,7 @@ fn field_access_completions(
         }
     }
 
-    for &field in fields_on(value.ty()) {
+    for &field in fields_on(&value.ty()) {
         // Complete the field name along with its value. Notes:
         // 1. No parentheses since function fields cannot currently be called
         // with method syntax;
@@ -242,6 +258,17 @@ fn field_access_completions(
                     {
                         let value = field_accessor(StyleChain::new(styles));
                         ctx.value_completion(param.name, &value);
+                    }
+                }
+            }
+        }
+        Value::Type(ty) => {
+            // Autocomplete get rules on custom types.
+            if let Some((custom, styles)) = ty.to_custom().zip(styles.as_ref()) {
+                for field in custom.fields() {
+                    if let Some(index) = custom.settable_index(&field.name) {
+                        let value = custom.resolve(index, StyleChain::new(styles));
+                        ctx.value_completion(field.name.clone(), &value);
                     }
                 }
             }
@@ -390,9 +417,15 @@ fn set_rule_completions(ctx: &mut CompletionContext) {
     ctx.scope_completions(true, |value| {
         matches!(
             value,
-            Value::Func(func) if func.params().any(|param| param.settable())
+            Value::Func(func) if func.params().any(|param| settable(func, &param))
         )
     });
+}
+
+/// Whether a parameter of a function can be set with a set rule. The named
+/// fields of a custom type are settable.
+fn settable(func: &Func, param: &ParamInfo) -> bool {
+    param.settable() || (func.to_custom().is_some() && param.named())
 }
 
 /// Add completions for selectors.
@@ -543,7 +576,7 @@ fn param_completions<'a>(
 
     let mut skipped_positional = 0;
     for param in func.params() {
-        if set && !param.settable() {
+        if set && !settable(&func, &param) {
             continue;
         }
 
@@ -635,7 +668,7 @@ fn param_value_completions(ctx: &mut CompletionContext, func: &Func, param: &Par
 /// itself would insert the wrong kind of value.
 fn hint_completions(ctx: &mut CompletionContext, hint: &Pattern) {
     match hint {
-        Pattern::Type(ty) => ctx.cast_completions(&CastInfo::Type(*ty)),
+        Pattern::Type(ty) => ctx.cast_completions(&CastInfo::Type(ty.clone())),
         Pattern::Value(value) => {
             ctx.value_completion_full(None, value, false, None, None);
         }
@@ -1741,6 +1774,30 @@ mod tests {
     fn test_autocomplete_array_method() {
         test("#().", -1).must_include(["insert", "remove", "len", "all"]);
         test("#{ let x = (1, 2, 3); x. }", -3).must_include(["at", "push", "pop"]);
+    }
+
+    /// Instances of custom types complete their type's functions, the methods
+    /// of content, and their fields.
+    #[test]
+    fn test_autocomplete_custom_type() {
+        let text = "#let type point(x, y) = { let norm(p) = p.x }\n#point(1, 2).";
+        test(text, -1).must_include(["norm", "fields", "func", "x", "y"]);
+    }
+
+    /// Set rules on custom types complete their settable fields.
+    #[test]
+    fn test_autocomplete_custom_type_set_rule() {
+        let text = "#let type callout(body, kind: \"info\")\n#set callout()";
+        test(text, -2).must_include(["kind"]).must_exclude(["body"]);
+        test("#let type callout(body, kind: \"info\")\n#set ", -1)
+            .must_include(["callout"]);
+    }
+
+    /// Get rules on custom types complete their settable fields.
+    #[test]
+    fn test_autocomplete_custom_type_get_rule() {
+        let text = "#let type callout(body, kind: \"info\")\n#context callout.";
+        test(text, -1).must_include(["kind"]).must_exclude(["body"]);
     }
 
     /// Test that extra spaces before a '.' don't cause autocompletion in markup

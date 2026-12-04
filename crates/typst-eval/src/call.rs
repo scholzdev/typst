@@ -7,8 +7,8 @@ use typst_library::diag::{
 use typst_library::engine::{Engine, Sink, Traced};
 use typst_library::foundations::{
     Arg, Args, Binding, BindingAccess, Capturer, Closure, ClosureNode, Content, Context,
-    Func, NativeElement, Pattern, Scope, Scopes, SequenceElem, StyleChain, SymbolElem,
-    Value,
+    CustomElem, Func, NativeElement, Pattern, Scope, Scopes, SequenceElem, StyleChain,
+    SymbolElem, Type, Value,
 };
 use typst_library::introspection::Introspector;
 use typst_library::math::LrElem;
@@ -310,21 +310,41 @@ fn eval_field_callee(
     let guard = vm.engine.binding_guard(field_span);
 
     let mut is_method_call = false;
-    let callee_value = if let Some(method) = target.ty().scope().get(field) {
+    let target_ty = target.ty();
+    let content_ty = Type::of::<Content>();
+    let callee_value = if let Some(method) = target_ty.scope().get(field) {
         is_method_call = true;
-        let ty = target.ty().short_name();
+        let ty = target_ty.short_name();
         method
             .read(guard)
             .or_cannot(format_args!("call method `{field}` on {ty}"))
             .at(field_span)?
             .clone()
     } else if let Value::Content(content) = &target
-        && let Some(method) = content.elem().scope().get(field)
+        && let Some(method) = content
+            .elem()
+            .scope()
+            .get(field)
+            // Instances of custom types also have the methods of content.
+            .or_else(|| content_ty.scope().get(field))
     {
         is_method_call = true;
         method
             .read(guard)
             .or_cannot(format_args!("call method `{field}` on content"))
+            .at(field_span)?
+            .clone()
+    } else if let Value::Type(ty) = &target
+        && ty.to_custom().is_some()
+        && ty.scope().get(field).is_none()
+        && let Some(method) = Type::of::<Func>().scope().get(field)
+    {
+        // A custom type is also its own constructor, so it has the methods of
+        // functions, like `where`, unless its body defines them.
+        is_method_call = true;
+        method
+            .read(guard)
+            .or_cannot(format_args!("call method `{field}` on function"))
             .at(field_span)?
             .clone()
     } else if matches!(target, Value::Symbol(_) | Value::Type(_) | Value::Module(_)) {
@@ -463,11 +483,13 @@ fn disallowed_field_call_error(
 
 /// If the value is content, the string "element" and the name of its element
 /// function, or the string "type" and the name of the value's type.
-fn element_or_type_with_name(value: &Value) -> (&'static str, &'static str) {
-    if let Value::Content(content) = value {
-        ("element", content.elem().name())
+fn element_or_type_with_name(value: &Value) -> (&'static str, EcoString) {
+    if let Value::Content(content) = value
+        && !content.is::<CustomElem>()
+    {
+        ("element", content.elem().name().into())
     } else {
-        ("type", value.ty().long_name())
+        ("type", value.ty().long_name().into())
     }
 }
 
@@ -963,6 +985,24 @@ impl<'a> CapturesVisitor<'a> {
             // A let expression contains a binding, but that binding is only
             // active after the body is evaluated.
             Some(ast::Expr::LetBinding(expr)) => {
+                // The fields of a type are not variables. The type's body sees
+                // the type under its name.
+                if let ast::LetBindingKind::Type(def) = expr.kind() {
+                    for param in def.params().children() {
+                        if let Some(hint) = param.hint() {
+                            self.visit(hint.to_untyped());
+                        }
+                        if let ast::Param::Named(named) = param {
+                            self.visit(named.expr().to_untyped());
+                        }
+                    }
+                    self.bind(def.name());
+                    if let Some(body) = def.body() {
+                        self.visit(body.to_untyped());
+                    }
+                    return;
+                }
+
                 if let Some(init) = expr.init() {
                     self.visit(init.to_untyped());
                 }

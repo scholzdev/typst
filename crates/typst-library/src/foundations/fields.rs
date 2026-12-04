@@ -13,8 +13,8 @@ use crate::visualize::Stroke;
 /// stroke and length.
 pub(crate) fn field(value: &Value, field: &str) -> StrResult<Value> {
     let ty = value.ty();
-    let nope = || Err(no_fields(ty));
-    let missing = || Err(missing_field(ty, field));
+    let nope = || Err(no_fields(ty.clone()));
+    let missing = || Err(missing_field(ty.clone(), field));
 
     // Special cases, such as module and dict, are handled by Value itself
     let result = match value {
@@ -74,16 +74,16 @@ fn missing_field(ty: Type, field: &str) -> EcoString {
 }
 
 /// List the available fields for a type.
-pub fn fields_on(ty: Type) -> &'static [&'static str] {
-    if ty == Type::of::<Version>() {
+pub fn fields_on(ty: &Type) -> &'static [&'static str] {
+    if *ty == Type::of::<Version>() {
         &Version::COMPONENTS
-    } else if ty == Type::of::<Length>() {
+    } else if *ty == Type::of::<Length>() {
         &["em", "abs"]
-    } else if ty == Type::of::<Rel>() {
+    } else if *ty == Type::of::<Rel>() {
         &["ratio", "length"]
-    } else if ty == Type::of::<Stroke>() {
+    } else if *ty == Type::of::<Stroke>() {
         &["paint", "thickness", "cap", "join", "dash", "miter-limit"]
-    } else if ty == Type::of::<Alignment>() {
+    } else if *ty == Type::of::<Alignment>() {
         &["x", "y"]
     } else {
         &[]

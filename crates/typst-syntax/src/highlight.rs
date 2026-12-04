@@ -314,6 +314,7 @@ pub fn highlight(node: &LinkedNode) -> Option<Tag> {
         SyntaxKind::Destructuring => None,
         SyntaxKind::OrPattern => None,
         SyntaxKind::TypedPattern => None,
+        SyntaxKind::TypeDef => None,
         SyntaxKind::TypeHint => None,
         SyntaxKind::DestructAssignment => None,
 
@@ -327,6 +328,11 @@ pub fn highlight(node: &LinkedNode) -> Option<Tag> {
 
 /// Highlight an identifier based on context.
 fn highlight_ident(node: &LinkedNode) -> Option<Tag> {
+    // Is this the `type` in `let type point(..)`?
+    if node.parent_kind() == Some(SyntaxKind::TypeDef) && node.index() == 0 {
+        return Some(Tag::Keyword);
+    }
+
     // Are we directly before an argument list?
     let next_leaf = node.next_leaf();
     if let Some(next) = &next_leaf
