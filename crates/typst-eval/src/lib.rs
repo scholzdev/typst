@@ -7,6 +7,7 @@ mod binding;
 mod call;
 mod code;
 mod flow;
+mod hoist;
 mod import;
 mod markup;
 mod math;

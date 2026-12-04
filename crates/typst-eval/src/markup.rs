@@ -13,6 +13,7 @@ use typst_syntax::Spanned;
 use typst_syntax::ast::{self, AstNode};
 use typst_utils::PicoStr;
 
+use crate::hoist::Hoister;
 use crate::{Eval, Vm};
 
 impl Eval for ast::Markup<'_> {
@@ -26,10 +27,11 @@ impl Eval for ast::Markup<'_> {
 /// Evaluate a stream of markup.
 fn eval_markup<'a>(
     vm: &mut Vm,
-    exprs: &mut impl Iterator<Item = ast::Expr<'a>>,
+    exprs: &mut (impl Iterator<Item = ast::Expr<'a>> + Clone),
 ) -> SourceResult<Content> {
     let flow = vm.flow.take();
     let mut seq = Vec::with_capacity(exprs.size_hint().1.unwrap_or_default());
+    let mut hoister = Hoister::default();
 
     while let Some(expr) = exprs.next() {
         match expr {
@@ -74,6 +76,8 @@ fn eval_markup<'a>(
                 value => seq.push(value.display().spanned(expr.span())),
             },
         }
+
+        hoister.evaluated(vm, expr, exprs.clone());
 
         if vm.flow.is_some() {
             break;

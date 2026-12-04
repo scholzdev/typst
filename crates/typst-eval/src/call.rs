@@ -711,6 +711,7 @@ impl Eval for ast::Closure<'_> {
                 .filter(|p| matches!(p, ast::Param::Pos(_)))
                 .count(),
             params_span: self.params().span(),
+            group: None,
         };
 
         Ok(Value::Func(Func::from(closure).spanned(self.span())))
@@ -765,6 +766,13 @@ pub fn eval_closure(
     // Provide the closure itself for recursive calls.
     if let Some(name) = name {
         vm.define(name, func.clone());
+    }
+
+    // Provide the other functions of its group that it calls.
+    if let Some((group, index)) = &closure.group {
+        for (name, member) in group.links(*index) {
+            vm.define(name, member);
+        }
     }
 
     let num_pos_args = args.to_pos().len();
