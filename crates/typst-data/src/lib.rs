@@ -84,6 +84,13 @@ impl Date {
     }
 }
 
+impl std::fmt::Display for Date {
+    /// `2024-01-15`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:04}-{:02}-{:02}", self.year, self.month, self.day)
+    }
+}
+
 /// A time of day.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub struct Time {
@@ -101,6 +108,13 @@ impl Time {
             minute: (seconds / 60 % 60) as u8,
             second: (seconds % 60) as u8,
         }
+    }
+}
+
+impl std::fmt::Display for Time {
+    /// `09:30:00`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:02}:{:02}:{:02}", self.hour, self.minute, self.second)
     }
 }
 

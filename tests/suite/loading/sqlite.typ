@@ -40,6 +40,23 @@
 #let db = read("/tests/data/shop.sqlite", encoding: none)
 #test(sqlite(db, "select count(*) as n from products"), ((n: 3),))
 
+--- sqlite-params eval ---
+// Test binding values to the query's parameters.
+#let rows = sqlite(
+  "/tests/data/shop.sqlite",
+  "select ? as flag, ? as day, name from products where price > ? and name != ?",
+  params: (true, datetime(year: 2024, month: 1, day: 15), 4.75, "Coffee"),
+)
+#test(rows, ((flag: 1, day: "2024-01-15", name: "Cocoa"),))
+
+--- sqlite-params-count eval ---
+// Error: 36-73 failed to run SQL query (Wrong number of parameters passed to query. Got 0, needed 1)
+#sqlite("/tests/data/shop.sqlite", "select * from products where id = ?")
+
+--- sqlite-params-type eval ---
+// Error: 56-63 expected none, boolean, integer, float, string, bytes, or datetime, found array
+#sqlite("/tests/data/shop.sqlite", "select ?", params: ((1,),))
+
 --- sqlite-bad-query eval ---
 // Error: 36-56 failed to run SQL query (no such table: nope)
 #sqlite("/tests/data/shop.sqlite", "select * from nope")

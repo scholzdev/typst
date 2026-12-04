@@ -18,7 +18,8 @@ pub fn rows(table: Table) -> Array {
         .collect()
 }
 
-fn value(cell: Cell) -> Value {
+/// Turns a cell into a Typst value.
+pub fn value(cell: Cell) -> Value {
     let datetime =
         |datetime: Option<Datetime>| datetime.map_or(Value::None, Value::Datetime);
     match cell {

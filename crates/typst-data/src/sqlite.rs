@@ -1,17 +1,18 @@
 //! Queries against an SQLite database held in memory.
 
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
-use rusqlite::types::ValueRef;
-use rusqlite::{Connection, ErrorCode, MAIN_DB};
+use rusqlite::types::{Value, ValueRef};
+use rusqlite::{Connection, ErrorCode, MAIN_DB, params_from_iter};
 
 use crate::{Cell, Table};
 
 /// Runs the SQL statement `sql` against the database file `database` and
-/// returns the rows it produces.
+/// returns the rows it produces. `params` fill the statement's parameters
+/// (`?`, `?2`, ...) in order.
 ///
 /// Only reading statements run. Anything else, including `ATTACH`, which
 /// would open other files, fails.
-pub fn query(database: &[u8], sql: &str) -> Result<Table, Error> {
+pub fn query(database: &[u8], sql: &str, params: &[Cell]) -> Result<Table, Error> {
     let mut bytes = database.to_vec();
     // A database in WAL mode marks it in the read and write versions at
     // bytes 18 and 19. Without the WAL file next to it, SQLite cannot open
@@ -30,7 +31,8 @@ pub fn query(database: &[u8], sql: &str) -> Result<Table, Error> {
     let columns: Vec<String> = statement.column_names().map(String::from).collect();
     let width = columns.len();
     let mut rows = Vec::new();
-    let mut cursor = statement.query([]).map_err(Error::from)?;
+    let params = params_from_iter(params.iter().map(parameter));
+    let mut cursor = statement.query(params).map_err(Error::from)?;
     while let Some(row) = cursor.next().map_err(Error::from)? {
         let mut cells = Vec::with_capacity(width);
         for i in 0..width {
@@ -46,6 +48,23 @@ pub fn query(database: &[u8], sql: &str) -> Result<Table, Error> {
         rows.push(cells);
     }
     Ok(Table { columns, rows })
+}
+
+/// A cell as an SQL value. SQLite has no booleans and no dates: booleans
+/// become 0 or 1, dates and times their ISO 8601 text, as SQLite's date
+/// functions expect.
+fn parameter(cell: &Cell) -> Value {
+    match cell {
+        Cell::Null => Value::Null,
+        Cell::Bool(v) => Value::Integer((*v).into()),
+        Cell::Int(v) => Value::Integer(*v),
+        Cell::Float(v) => Value::Real(*v),
+        Cell::Str(v) => Value::Text(v.clone()),
+        Cell::Bytes(v) => Value::Blob(v.clone()),
+        Cell::Date(date) => Value::Text(date.to_string()),
+        Cell::Time(time) => Value::Text(time.to_string()),
+        Cell::Datetime(date, time) => Value::Text(format!("{date} {time}")),
+    }
 }
 
 /// Why a query failed.
@@ -94,7 +113,7 @@ mod tests {
             "create table t (a, b, c, d, e);
              insert into t values (1, 2.5, 'x', x'00ff', null);",
         );
-        let table = query(&db, "select * from t").unwrap();
+        let table = query(&db, "select * from t", &[]).unwrap();
         assert_eq!(table.columns, ["a", "b", "c", "d", "e"]);
         assert_eq!(
             table.rows,
@@ -112,7 +131,7 @@ mod tests {
     fn reads_databases_in_wal_mode() {
         let db = include_bytes!("../../../tests/data/shop.sqlite");
         assert_eq!(db[18..20], [2, 2]);
-        let table = query(db, "select name from products order by id").unwrap();
+        let table = query(db, "select name from products order by id", &[]).unwrap();
         assert_eq!(table.rows.len(), 3);
         assert_eq!(table.rows[0], [Cell::Str("Tea".into())]);
     }
@@ -123,17 +142,31 @@ mod tests {
             "create table t (k, v);
              insert into t values ('a', 1), ('a', 2), ('b', 5);",
         );
-        let table = query(&db, "select k, sum(v) as s from t group by k order by s desc")
-            .unwrap();
+        let table =
+            query(&db, "select k, sum(v) as s from t group by k order by s desc", &[])
+                .unwrap();
         assert_eq!(table.columns, ["k", "s"]);
         assert_eq!(table.rows[0], [Cell::Str("b".into()), Cell::Int(5)]);
         let table = query(
             &db,
             "with recursive n(i) as (select 1 union all select i + 1 from n where i < 3)
              select count(*) from n",
+            &[],
         )
         .unwrap();
         assert_eq!(table.rows, [[Cell::Int(3)]]);
+    }
+
+    #[test]
+    fn binds_parameters() {
+        let db =
+            database("create table t (k, v); insert into t values ('a', 1), ('b', 2);");
+        let sql = "select ?2 as d, k from t where v > ?1";
+        let date = Cell::Date(crate::Date { year: 2024, month: 1, day: 5 });
+        let table = query(&db, sql, &[Cell::Float(1.5), date]).unwrap();
+        assert_eq!(table.rows, [[Cell::Str("2024-01-05".into()), Cell::Str("b".into())]]);
+        let Err(Error::Query(error)) = query(&db, sql, &[]) else { panic!() };
+        assert!(error.contains("parameters"), "{error}");
     }
 
     #[test]
@@ -146,7 +179,7 @@ mod tests {
             "vacuum into 'copy.db'",
             "pragma journal_mode = delete",
         ] {
-            let Err(Error::Query(error)) = query(&db, sql) else { panic!("{sql}") };
+            let Err(Error::Query(error)) = query(&db, sql, &[]) else { panic!("{sql}") };
             assert!(error.contains("authoriz"), "{sql}: {error}");
         }
     }
@@ -154,9 +187,11 @@ mod tests {
     #[test]
     fn reports_bad_sql_and_bad_files() {
         let db = database("create table t (a);");
-        let Err(Error::Query(error)) = query(&db, "select * from nope") else { panic!() };
+        let Err(Error::Query(error)) = query(&db, "select * from nope", &[]) else {
+            panic!()
+        };
         assert!(error.contains("no such table"), "{error}");
         let junk = b"not a database, but long enough to be one".repeat(10);
-        assert!(matches!(query(&junk, "select 1"), Err(Error::Database(_))));
+        assert!(matches!(query(&junk, "select 1", &[]), Err(Error::Database(_))));
     }
 }

@@ -318,18 +318,15 @@ mod engine {
 
     /// A cell in a text column.
     fn text(cell: &Cell) -> String {
-        let date = |d: &Date| format!("{:04}-{:02}-{:02}", d.year, d.month, d.day);
-        let time =
-            |t: &crate::Time| format!("{:02}:{:02}:{:02}", t.hour, t.minute, t.second);
         match cell {
             Cell::Null | Cell::Bytes(_) => String::new(),
             Cell::Bool(v) => v.to_string(),
             Cell::Int(v) => v.to_string(),
             Cell::Float(v) => v.to_string(),
             Cell::Str(v) => v.clone(),
-            Cell::Date(d) => date(d),
-            Cell::Time(t) => time(t),
-            Cell::Datetime(d, t) => format!("{} {}", date(d), time(t)),
+            Cell::Date(date) => date.to_string(),
+            Cell::Time(time) => time.to_string(),
+            Cell::Datetime(date, time) => format!("{date} {time}"),
         }
     }
 
