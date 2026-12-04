@@ -251,10 +251,11 @@ pub struct ParElem {
     /// between individual characters. This property allows you to configure
     /// lower and upper bounds for these adjustments.
     ///
-    /// The property accepts a dictionary with two entries, `spacing` and
-    /// `tracking`, each containing a dictionary with the keys `min` and `max`.
-    /// The `min` keys define down to which lower bound gaps may be shrunk while
-    /// the `max` keys define up to which upper bound they may be stretched.
+    /// The property accepts a dictionary with the entries `spacing`,
+    /// `tracking`, and `kashida`. The `spacing` and `tracking` entries each
+    /// contain a dictionary with the keys `min` and `max`. The `min` keys
+    /// define down to which lower bound gaps may be shrunk while the `max` keys
+    /// define up to which upper bound they may be stretched.
     ///
     /// - The `spacing` entry defines how much the width of spaces between words
     ///   may be adjusted. It is closely related to @text.spacing and its `min`
@@ -290,8 +291,22 @@ pub struct ParElem {
     ///   characters, so for spaces the values of `tracking` act in addition to
     ///   the values for `spacing`.
     ///
-    /// If you only specify one of `spacing` or `tracking`, the other retains
-    /// its previously set value (or the default if it was not previously set).
+    /// - The `kashida` entry enables kashida justification for Arabic script.
+    ///   Instead of only widening the spaces between words, justification then
+    ///   first elongates the joins between letters by inserting tatweel
+    ///   (U+0640) glyphs at a typographically suitable place in each word. The
+    ///   entry is a dictionary with only a `max` key, a @length that limits
+    ///   how much each word may be elongated. Kashidas never shrink a line, so
+    ///   there is no `min` key. If a line still needs more space once every
+    ///   word is fully elongated, the spaces are stretched as usual.
+    ///
+    ///   Kashida justification is off by default. It only applies to fonts
+    ///   that contain a tatweel glyph and is meant for Naskh-style fonts.
+    ///   Fonts that render Nastaliq (common for Urdu) are elongated
+    ///   differently and should not use it.
+    ///
+    /// If you only specify some of the entries, the others retain their
+    /// previously set values (or the defaults if they were not previously set).
     ///
     /// If you want to enable character-level justification, a good value for
     /// the `min` and `max` keys is around `{0.01em}` to `{0.02em}` (negated for
@@ -345,6 +360,33 @@ pub struct ParElem {
     ///         tracking: (min: -0.01em, max: 0.02em),
     ///       ))
     ///       example[Character-level justification]
+    ///     },
+    ///   )
+    ///   ```
+    /// )
+    ///
+    /// #example(
+    ///   title: "Kashida justification",
+    ///   ```
+    ///   #let example(name) = [
+    ///     #strong(name) \
+    ///     النص العربي يصل كل حرف بالحرف
+    ///     الذي يليه، لذلك يمكن ضبط السطر
+    ///     بإطالة الوصلات بين الحروف بدلا من
+    ///     توسيع المسافات بين الكلمات.
+    ///   ]
+    ///
+    ///   #set page(width: 300pt, height: auto, margin: 15pt)
+    ///   #set text(lang: "ar", font: "Noto Sans Arabic", size: 10pt)
+    ///   #set par(justify: true)
+    ///
+    ///   #grid(
+    ///     columns: (1fr, 1fr),
+    ///     gutter: 20pt,
+    ///     example[المسافات فقط],
+    ///     {
+    ///       set par(justification-limits: (kashida: (max: 0.6em)))
+    ///       example[مع الكشيدة]
     ///     },
     ///   )
     ///   ```
@@ -448,6 +490,8 @@ pub struct JustificationLimits {
     spacing: Option<Limits<Rel>>,
     /// Limits for tracking, _in addition_ to the glyph width.
     tracking: Option<Limits<Length>>,
+    /// How much justification may elongate a word with kashidas.
+    kashida: Option<KashidaLimit>,
 }
 
 impl JustificationLimits {
@@ -460,6 +504,12 @@ impl JustificationLimits {
     pub fn tracking(&self) -> &Limits<Length> {
         self.tracking.as_ref().unwrap_or(&Limits::TRACKING_DEFAULT)
     }
+
+    /// How much justification may elongate a word with kashidas. Zero unless
+    /// kashida justification was enabled.
+    pub fn kashida(&self) -> Length {
+        self.kashida.map(|limit| limit.max).unwrap_or_default()
+    }
 }
 
 cast! {
@@ -471,6 +521,9 @@ cast! {
         }
         if let Some(tracking) = &self.tracking {
             dict.insert("tracking".into(), tracking.into_value());
+        }
+        if let Some(kashida) = self.kashida {
+            dict.insert("kashida".into(), kashida.into_value());
         }
         Value::Dict(dict)
     },
@@ -485,8 +538,9 @@ cast! {
             .ok()
             .map(|v| Limits::cast(v, "tracking"))
             .transpose()?;
-        dict.finish(&["spacing", "tracking"])?;
-        Self { spacing, tracking }
+        let kashida = dict.take("kashida").ok().map(KashidaLimit::cast).transpose()?;
+        dict.finish(&["spacing", "tracking", "kashida"])?;
+        Self { spacing, tracking, kashida }
     },
 }
 
@@ -495,6 +549,7 @@ impl Fold for JustificationLimits {
         Self {
             spacing: self.spacing.fold_or(outer.spacing),
             tracking: self.tracking.fold_or(outer.tracking),
+            kashida: self.kashida.or(outer.kashida),
         }
     }
 }
@@ -504,7 +559,36 @@ impl Default for JustificationLimits {
         Self {
             spacing: Some(Limits::SPACING_DEFAULT),
             tracking: Some(Limits::TRACKING_DEFAULT),
+            kashida: None,
         }
+    }
+}
+
+/// How much justification may elongate a word by inserting kashidas (tatweel,
+/// U+0640) between joined letters. Kashidas never shrink a line, so there is
+/// only an upper bound.
+#[derive(Debug, Copy, Clone, PartialEq, Hash)]
+struct KashidaLimit {
+    max: Length,
+}
+
+impl KashidaLimit {
+    fn cast(value: Value) -> HintedStrResult<Self> {
+        let mut dict: Dict = value.cast()?;
+        let max = dict
+            .take("max")?
+            .cast::<Length>()
+            .map_err(|hinted| hinted.message().clone())
+            .and_then(Limit::checked_max)
+            .map_err(|err| eco_format!("`max` value of `kashida` is invalid ({err})"))?;
+        dict.finish(&["max"])?;
+        Ok(Self { max })
+    }
+}
+
+impl IntoValue for KashidaLimit {
+    fn into_value(self) -> Value {
+        Value::Dict(dict! { "max" => self.max })
     }
 }
 

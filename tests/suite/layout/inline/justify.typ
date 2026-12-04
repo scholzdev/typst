@@ -190,6 +190,61 @@ int main() {
 // Error: 32-76 `min` value of `spacing` is invalid (ratio must be positive)
 #set par(justification-limits: (spacing: (min: -50% - 1pt, max: 50% + 1pt)))
 
+--- justify-kashida paged ---
+// Kashidas elongate one join per word before any space is stretched.
+#set page(width: 180pt)
+#set text(lang: "ar", font: "Noto Sans Arabic")
+#set par(justify: true)
+#let it = [بسم الله الرحمن الرحيم، يمكن ضبط السطر بإطالة الوصلات بين الحروف.]
+
+#it
+
+#set par(justification-limits: (kashida: (max: 1em)))
+#it
+
+--- justify-kashida-limit paged ---
+// Once every word is fully elongated, the spaces take the rest.
+#set page(width: 140pt)
+#set text(lang: "ar", font: "Noto Sans Arabic")
+#set par(justify: true)
+#let it = [بسم الرحمن ونص #linebreak(justify: true)]
+
+#it
+#set par(justification-limits: (kashida: (max: 0.2em)))
+#it
+#set par(justification-limits: (kashida: (max: 5em)))
+#it
+
+--- justify-kashida-latin paged ---
+// Kashidas do not affect text that is not Arabic.
+#set par(justify: true, justification-limits: (kashida: (max: 1em)))
+#lorem(12)
+
+--- justify-kashida-fold paged empty ---
+#set par(justification-limits: (kashida: (max: 1em)))
+#set par(justification-limits: (tracking: (min: 0em, max: 0.1em)))
+// Error: 1:10-8:2 Assertion failed: (\n  spacing: (min: 66.67% + 0pt, max: 150% + 0pt),\n  tracking: (min: 0pt, max: 0.1em),\n  kashida: (max: 1em),\n) != (\n  spacing: (min: 66.67%, max: 150%),\n  tracking: (min: 0pt, max: 0.1em),\n  kashida: (max: 1em),\n)
+#context test(
+  par.justification-limits,
+  (
+    spacing: (min: 66.67%, max: 150%),
+    tracking: (min: 0em, max: 0.1em),
+    kashida: (max: 1em),
+  ),
+)
+
+--- justify-kashida-default paged empty ---
+// Kashida justification is off unless requested.
+#context test(par.justification-limits.at("kashida", default: none), none)
+
+--- justify-kashida-max-negative eval ---
+// Error: 32-54 `max` value of `kashida` is invalid (length must be positive or zero)
+#set par(justification-limits: (kashida: (max: -1pt)))
+
+--- justify-kashida-unknown-key eval ---
+// Error: 32-63 unexpected key "min", valid keys are "max"
+#set par(justification-limits: (kashida: (min: 0pt, max: 1pt)))
+
 --- justify-chinese paged ---
 // In Chinese typography, line length should be multiples of the character size
 // and the line ends should be aligned with each other. Most Chinese
