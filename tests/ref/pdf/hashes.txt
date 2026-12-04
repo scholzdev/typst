@@ -1029,6 +1029,9 @@ d9c12e3208655c83b8ac24df5431773b issues-7168-linebreak-whitespace-trimming-justi
 de231dd5b2821a22e0f67b44b674c5ad justify-code-blocks
 9e3b09e083afa8719ea3f69d81c27391 justify-japanese
 ac254361903c3b5eb70142008bb39728 justify-justified-linebreak
+6bca0f0b6db8211d5e293fe63e457931 justify-kashida
+1a02c72eaeddadc52e1fcf18a31dcaf5 justify-kashida-latin
+d4b4c438c282ba884875cd1e8a9d5741 justify-kashida-limit
 b0a5ca39bd8ea7c13982ce3205c5d785 justify-knuth-story
 0a3241b5eca1a7016971d55ae2bae9d7 justify-limits-glyph-grow-only
 e4933d3a4f4628f7c4d4d5707f145f40 justify-limits-glyph-shrink-only

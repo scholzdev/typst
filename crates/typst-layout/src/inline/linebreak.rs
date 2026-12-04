@@ -689,11 +689,18 @@ fn ratio_and_cost(
     breakpoint: Breakpoint,
     unbreakable: bool,
 ) -> (f64, Cost) {
+    // Kashidas are rare, so spare this hot path the extra pass over the glyphs
+    // unless they are enabled.
+    let mut stretchability = attempt.stretchability();
+    if !p.config.justification_limits.kashida().is_zero() {
+        stretchability += attempt.kashida_stretchability();
+    }
+
     let ratio = raw_ratio(
         p,
         available_width,
         attempt.width,
-        attempt.stretchability(),
+        stretchability,
         attempt.shrinkability(),
         attempt.justifiables(),
     );
@@ -1146,7 +1153,9 @@ impl Estimates {
             if let Item::Text(shaped) = item {
                 for g in shaped.glyphs.iter() {
                     let byte_len = g.range.len();
-                    let stretch = g.stretchability().0 + g.stretchability().1;
+                    let stretch = g.stretchability().0
+                        + g.stretchability().1
+                        + g.adjustability.kashida;
                     let shrink = g.shrinkability().0 + g.shrinkability().1;
                     widths.push(byte_len, g.x_advance.at(g.size));
                     stretchability.push(byte_len, stretch.at(g.size));

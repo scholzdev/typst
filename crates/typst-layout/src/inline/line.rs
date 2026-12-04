@@ -87,6 +87,15 @@ impl Line<'_> {
             .sum()
     }
 
+    /// How much tatweels can elongate the line's Arabic words.
+    pub fn kashida_stretchability(&self) -> Abs {
+        self.items
+            .iter()
+            .filter_map(Item::text)
+            .map(|s| s.kashida_stretchability())
+            .sum()
+    }
+
     /// How much the line can shrink.
     pub fn shrinkability(&self) -> Abs {
         self.items
@@ -564,6 +573,7 @@ pub fn commit<'l>(
     // Inter- Character Space Expansion in W3C document Chinese Layout
     // Requirements.
     let fr = line.fr();
+    let mut kashida_ratio = 0.0;
     let mut justification_ratio = 0.0;
     let mut extra_justification = Abs::zero();
 
@@ -574,6 +584,13 @@ pub fn commit<'l>(
         justification_ratio = (remaining / shrinkability).max(-1.0);
         remaining = (remaining + shrinkability).min(Abs::zero());
     } else if line.justify && fr.is_zero() {
+        // Elongate Arabic words with kashidas before widening any gaps.
+        let kashida = line.kashida_stretchability();
+        if remaining > Abs::zero() && kashida > Abs::zero() {
+            kashida_ratio = (remaining / kashida).min(1.0);
+            remaining = (remaining - kashida).max(Abs::zero());
+        }
+
         // Attempt to increase the length of the line, using stretchability.
         if stretchability > Abs::zero() {
             justification_ratio = (remaining / stretchability).min(1.0);
@@ -625,6 +642,7 @@ pub fn commit<'l>(
                 let frame = shaped.build(
                     engine,
                     &p.spans,
+                    kashida_ratio,
                     justification_ratio,
                     extra_justification,
                 );

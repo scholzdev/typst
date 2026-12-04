@@ -178,6 +178,10 @@ pub struct Adjustability {
     pub stretchability: (Em, Em),
     /// The left and right shrinkability
     pub shrinkability: (Em, Em),
+    /// How much tatweel justification may insert between this glyph and the
+    /// next one in visual order. Nonzero only at the kashida point of an
+    /// Arabic word.
+    pub kashida: Em,
 }
 
 impl ShapedGlyph {
@@ -274,21 +278,25 @@ impl ShapedGlyph {
                             .relative_to(width),
                     ),
                 ),
+                ..Default::default()
             }
         } else if self.is_cjk_left_aligned_punctuation(style) {
             Adjustability {
                 stretchability: (Em::zero(), Em::zero()),
                 shrinkability: (Em::zero(), width / 2.0),
+                ..Default::default()
             }
         } else if self.is_cjk_right_aligned_punctuation() {
             Adjustability {
                 stretchability: (Em::zero(), Em::zero()),
                 shrinkability: (width / 2.0, Em::zero()),
+                ..Default::default()
             }
         } else if self.is_cjk_center_aligned_punctuation(style) {
             Adjustability {
                 stretchability: (Em::zero(), Em::zero()),
                 shrinkability: (width / 4.0, width / 4.0),
+                ..Default::default()
             }
         } else if stretchable {
             Adjustability {
@@ -300,6 +308,7 @@ impl ShapedGlyph {
                     Em::zero(),
                     limited(Em::from_length(-limits.tracking().min, self.size)),
                 ),
+                ..Default::default()
             }
         } else {
             Adjustability::default()
@@ -334,11 +343,14 @@ impl<'a> ShapedText<'a> {
     /// Build the shaped text's frame.
     ///
     /// The `justification` defines how much extra advance width each
-    /// [justifiable glyph](ShapedGlyph::is_justifiable) will get.
+    /// [justifiable glyph](ShapedGlyph::is_justifiable) will get. The
+    /// `kashida_ratio` defines which fraction of each kashida point's
+    /// elongation is filled with tatweels.
     pub fn build(
         &self,
         engine: &Engine,
         spans: &SpanMapper,
+        kashida_ratio: f64,
         justification_ratio: f64,
         extra_justification: Abs,
     ) -> Frame {
@@ -372,7 +384,7 @@ impl<'a> ShapedText<'a> {
             let pos = Point::new(offset, top + shift - y_offset.at(size));
             let glyphs: EcoVec<Glyph> = group
                 .iter()
-                .map(|shaped: &ShapedGlyph| {
+                .flat_map(|shaped: &ShapedGlyph| {
                     // Whether the glyph is _not_ trimmed end-of-line
                     // whitespace. Trimmed whitespace has its advance width and
                     // offset zeroed out and is not taken into account for
@@ -409,6 +421,15 @@ impl<'a> ShapedText<'a> {
                     } else {
                         (Em::zero(), Em::zero())
                     };
+
+                    // A kashida elongates the join to the next glyph, so that
+                    // glyph must be on the line, too.
+                    let kashida = if kept && self.glyphs.kept.contains(&(i + 1)) {
+                        shaped.adjustability.kashida * kashida_ratio
+                    } else {
+                        Em::zero()
+                    };
+                    frame.size_mut().x += kashida.at(glyph_size);
                     i += 1;
 
                     // We may not be able to reach the offset completely if
@@ -435,7 +456,7 @@ impl<'a> ShapedText<'a> {
                     // D: justification_right
                     // A+B: Glyph's x_offset
                     // A+B+C+D: Glyph's x_advance
-                    Glyph {
+                    let glyph = Glyph {
                         id: shaped.glyph_id,
                         x_advance,
                         x_offset,
@@ -444,7 +465,9 @@ impl<'a> ShapedText<'a> {
                         range: (shaped.range.start - range.start).saturating_as()
                             ..(shaped.range.end - range.start).saturating_as(),
                         span,
-                    }
+                    };
+                    let tatweels = tatweels(&font, kashida, &glyph);
+                    std::iter::once(glyph).chain(tatweels)
                 })
                 .collect();
 
@@ -533,6 +556,17 @@ impl<'a> ShapedText<'a> {
             .last()
             .map(|g| g.is_cj_script() || g.is_cjk_punctuation())
             .unwrap_or(false)
+    }
+
+    /// How much tatweels may elongate the text. The last glyph has no join to
+    /// elongate on this line.
+    pub fn kashida_stretchability(&self) -> Abs {
+        self.glyphs
+            .split_last()
+            .map_or(&[][..], |(_, rest)| rest)
+            .iter()
+            .map(|g| g.adjustability.kashida.at(g.size))
+            .sum()
     }
 
     /// The stretchability of the text.
@@ -902,6 +936,7 @@ fn shape<'a>(
 
     apply_spacing(&mut ctx);
     calculate_adjustability(&mut ctx, lang, region);
+    calculate_kashidas(&mut ctx, base, text);
     apply_tracking(&mut ctx);
 
     #[cfg(debug_assertions)]
@@ -1451,6 +1486,80 @@ fn calculate_adjustability(ctx: &mut ShapingContext, lang: Lang, region: Option<
             next.shrink_left(delta - left_delta);
         }
     }
+}
+
+/// Mark where justification may elongate Arabic words with tatweels.
+///
+/// The `kashida` crate picks one point per word by typographic priority. Each
+/// point lies between two clusters. Glyphs of right-to-left text are in visual
+/// order, so the cluster starting at the point sits directly left of the
+/// cluster before it, and the elongation goes after its last glyph.
+fn calculate_kashidas(ctx: &mut ShapingContext, base: usize, text: &str) {
+    let max = ctx.styles.get(ParElem::justification_limits).kashida();
+    if max.is_zero() || ctx.dir != Dir::RTL {
+        return;
+    }
+
+    let mut points = kashida::find_kashidas(text, kashida::Script::Arabic).into_vec();
+    if points.is_empty() {
+        return;
+    }
+    points.sort_unstable();
+
+    for i in 1..ctx.glyphs.len() {
+        let (glyph, next) = (&ctx.glyphs[i - 1], &ctx.glyphs[i]);
+        let at = glyph.range.start;
+        if next.range.end == at
+            && next.font == glyph.font
+            && points.binary_search(&(at - base)).is_ok()
+            && tatweel(&glyph.font).is_some()
+        {
+            let amount = Em::from_length(max, glyph.size);
+            ctx.glyphs[i - 1].adjustability.kashida = amount;
+        }
+    }
+}
+
+/// The font's tatweel glyph and its advance width.
+fn tatweel(font: &FontInstance) -> Option<(u16, Em)> {
+    let id = font.ttf().glyph_index('\u{640}')?.0;
+    let advance = font.x_advance(id)?;
+    (advance > Em::zero()).then_some((id, advance))
+}
+
+/// Tatweel glyphs that elongate the join after `base` by `width`.
+///
+/// Whole tatweels fill as much as they can. One more covers the rest, centered
+/// so that it overlaps its neighbors equally. The overlap is invisible because
+/// tatweels and the joins around them share the same baseline stroke. The
+/// tatweels map to the text of `base`, so text extraction does not see them.
+fn tatweels(
+    font: &FontInstance,
+    width: Em,
+    base: &Glyph,
+) -> impl Iterator<Item = Glyph> + use<> {
+    let (range, span) = (base.range.clone(), base.span);
+    tatweel(font).filter(|_| width > Em::zero()).into_iter().flat_map(
+        move |(id, advance)| {
+            let range = range.clone();
+            let tatweel = move |x_advance: Em, x_offset: Em| Glyph {
+                id,
+                x_advance,
+                x_offset,
+                y_advance: Em::zero(),
+                y_offset: Em::zero(),
+                range: range.clone(),
+                span,
+            };
+
+            let whole = (width / advance).floor();
+            let rest = width - advance * whole;
+            let partial =
+                (rest > Em::zero()).then(|| tatweel(rest, (rest - advance) / 2.0));
+            std::iter::repeat_n(tatweel(advance, Em::zero()), whole as usize)
+                .chain(partial)
+        },
+    )
 }
 
 /// Difference between non-breaking and normal space.

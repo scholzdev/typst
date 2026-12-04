@@ -1024,6 +1024,9 @@ d2309849bad55efcb5181c083eab4276 issue-non-atomic-closure
 9e6ab74c525454bda15b621a2a75acad justify-code-blocks
 c470805d694c104acf78831b1614f11f justify-japanese
 fc8c5250e0b6398d63710a164d502b4a justify-justified-linebreak
+1f218235350cadfce317e4e1147b6307 justify-kashida
+0d7b42ee303c6ed3b31ce8979311ab38 justify-kashida-latin
+191860d1327199c11d2e0e7c53824b71 justify-kashida-limit
 0398cbdcfd427aeec9216d9193a97eac justify-knuth-story
 f9acee5c221d794ad6a3d683de838192 justify-limits-glyph-grow-only
 79c6514a07a44727cc4cfebd78cf7923 justify-limits-glyph-shrink-only
