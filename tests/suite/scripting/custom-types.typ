@@ -214,3 +214,10 @@
   show: it => [#it.name on page #here().page()]
 }
 #here-marker("A")
+
+--- custom-type-body-field-name eval ---
+#let type point(x, y) = {
+  // Error: 7-8 a binding in the body of a type cannot have the name of a field
+  // Hint: 7-8 x is a field of point
+  let x = 1
+}

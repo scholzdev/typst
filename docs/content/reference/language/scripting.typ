@@ -224,6 +224,20 @@ A `{show}` rule without a selector in the body is the type's _default show rule.
 #badge[New] #badge(fill: yellow)[Beta]
 ```
 
+Like the parameters of an element function, the named fields of a type can be configured with a @reference:styling:set-rules[set rule]. The value of a set rule is checked against the field's type hint. An instance that doesn't set a field takes the value of the innermost set rule or the field's default. Within @reference:context:style-context[context], `{badge.fill}` returns that value.
+
+```example
+#let type badge(body, fill is color: aqua) = {
+  show: it => box(fill: it.fill, inset: 3pt, it.body)
+}
+
+#set badge(fill: yellow)
+#badge[A] #badge(fill: red)[B] \
+#context badge.fill
+```
+
+A binding in the body of a type cannot have the name of a field, so that `{badge.fill}` always means the same thing.
+
 Two types are equal if they come from the same definition with the same captured values. Evaluating a definition again, for example in a function that is called twice, yields the same type. Besides bindings and the default show rule, the body cannot produce a value.
 
 = Loops <loops>

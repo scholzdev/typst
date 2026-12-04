@@ -216,6 +216,7 @@ cad2402fe79dd3c1bd0b945c0c6c6192 curve-stroke-gradient
 2e40499ed4b91aeb66435b5d34dfd62d curve-stroke-gradient-sharp
 d231fcecd7ce1bbc226283a4f6d382bc custom-type-default-repr
 8bd9d8558b55b14da59bff0a9ed85141 custom-type-default-show
+7dd2b17026c617216c699176ecef8209 custom-type-set-show
 0a69c68d9974b065dc6eaf8f1483ae56 custom-type-show-context
 78b432dd6ad0b47a7255ef13ae466c43 decimal-display
 ab26ff261d29ce644fbd387623fb0df5 decimal-display-round

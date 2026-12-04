@@ -262,6 +262,17 @@ fn field_access_completions(
                 }
             }
         }
+        Value::Type(ty) => {
+            // Autocomplete get rules on custom types.
+            if let Some((custom, styles)) = ty.to_custom().zip(styles.as_ref()) {
+                for field in custom.fields() {
+                    if let Some(index) = custom.settable_index(&field.name) {
+                        let value = custom.resolve(index, StyleChain::new(styles));
+                        ctx.value_completion(field.name.clone(), &value);
+                    }
+                }
+            }
+        }
         _ => {}
     }
 }
@@ -393,9 +404,15 @@ fn set_rule_completions(ctx: &mut CompletionContext) {
     ctx.scope_completions(true, |value| {
         matches!(
             value,
-            Value::Func(func) if func.params().any(|param| param.settable())
+            Value::Func(func) if func.params().any(|param| settable(func, &param))
         )
     });
+}
+
+/// Whether a parameter of a function can be set with a set rule. The named
+/// fields of a custom type are settable.
+fn settable(func: &Func, param: &ParamInfo) -> bool {
+    param.settable() || (func.to_custom().is_some() && param.named())
 }
 
 /// Add completions for selectors.
@@ -546,7 +563,7 @@ fn param_completions<'a>(
 
     let mut skipped_positional = 0;
     for param in func.params() {
-        if set && !param.settable() {
+        if set && !settable(&func, &param) {
             continue;
         }
 
@@ -1726,6 +1743,22 @@ mod tests {
     fn test_autocomplete_custom_type() {
         let text = "#let type point(x, y) = { let norm(p) = p.x }\n#point(1, 2).";
         test(text, -1).must_include(["norm", "fields", "func", "x", "y"]);
+    }
+
+    /// Set rules on custom types complete their settable fields.
+    #[test]
+    fn test_autocomplete_custom_type_set_rule() {
+        let text = "#let type callout(body, kind: \"info\")\n#set callout()";
+        test(text, -2).must_include(["kind"]).must_exclude(["body"]);
+        test("#let type callout(body, kind: \"info\")\n#set ", -1)
+            .must_include(["callout"]);
+    }
+
+    /// Get rules on custom types complete their settable fields.
+    #[test]
+    fn test_autocomplete_custom_type_get_rule() {
+        let text = "#let type callout(body, kind: \"info\")\n#context callout.";
+        test(text, -1).must_include(["kind"]).must_exclude(["body"]);
     }
 
     /// Test that extra spaces before a '.' don't cause autocompletion in markup

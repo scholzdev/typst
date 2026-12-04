@@ -4,3 +4,5 @@
 }
 
 #let origin = point.zero
+
+#let type tagged(body, tag is str: "a")

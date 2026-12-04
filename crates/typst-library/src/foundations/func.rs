@@ -353,6 +353,14 @@ impl Func {
         }
     }
 
+    /// Extract the custom type, if this is the constructor of one.
+    pub fn to_custom(&self) -> Option<&CustomType> {
+        match &self.inner {
+            FuncInner::Custom(ty) => Some(ty),
+            _ => None,
+        }
+    }
+
     /// Extract the native function data, if this is a native function.
     pub fn to_native(&self) -> Option<&'static NativeFuncData> {
         match self.inner {

@@ -41,6 +41,18 @@ pub(crate) fn eval_type_def(
     vm.scopes.exit();
     let show = body?.flatten();
 
+    // `point.fill` reads a binding or, with context, a settable field. A name
+    // that is both would be ambiguous.
+    for (name, binding) in scope.iter() {
+        if ty.field_index(name).is_some() {
+            bail!(
+                binding.span(),
+                "a binding in the body of a type cannot have the name of a field";
+                hint: "{name} is a field of {}", ty.name()
+            );
+        }
+    }
+
     ty.set_body(CustomBody { scope, show });
     vm.define(name, Type::from(ty));
     Ok(())

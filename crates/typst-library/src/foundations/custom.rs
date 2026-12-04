@@ -12,7 +12,8 @@ use crate::engine::Engine;
 use crate::foundations::{
     Args, CastInfo, ClosureParamInfo, Construct, Content, Context, Element,
     FieldAccessError, Func, IntoValue, NativeElement, Packed, ParamInfo, Pattern,
-    Reflect, Repr, Scope, ShowFn, StyleChain, Synthesize, Type, Value, elem, repr,
+    Reflect, Repr, Scope, ShowFn, StyleChain, Styles, Synthesize, Type, Value, elem,
+    repr,
 };
 use crate::text::TextElem;
 
@@ -194,9 +195,39 @@ impl CustomType {
         Ok(CustomElem::new(self.clone(), values).pack().spanned(args.span))
     }
 
+    /// Creates the styles of a set rule on the type.
+    ///
+    /// Only the named fields are settable. Each value is cast through the
+    /// field's type hint.
+    pub fn set(
+        &self,
+        mut args: Args,
+        styles: Option<StyleChain>,
+    ) -> SourceResult<Styles> {
+        let mut set = Styles::new();
+        for (index, field) in self.fields().iter().enumerate() {
+            if field.default.is_none() {
+                continue;
+            }
+            if let Some(arg) = args.named::<Spanned<Value>>(&field.name)? {
+                let value = field.cast(arg.v, styles).at(arg.span)?;
+                let property = CustomProperty { ty: self.clone(), field: index, value };
+                set.set(CustomElem::property, Some(property));
+            }
+        }
+        args.finish()?;
+        Ok(set)
+    }
+
+    /// The index of the settable field with the given name.
+    pub fn settable_index(&self, name: &str) -> Option<usize> {
+        self.field_index(name)
+            .filter(|&index| self.fields()[index].default.is_some())
+    }
+
     /// The value of a settable field for a style chain: the innermost value set
     /// with a set rule or the field's default.
-    fn resolve(&self, index: usize, styles: StyleChain) -> Value {
+    pub fn resolve(&self, index: usize, styles: StyleChain) -> Value {
         styles
             .get_all_ref(CustomElem::property)
             .flatten()

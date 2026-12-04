@@ -1,4 +1,4 @@
-use typst_library::diag::{At, SourceResult, warning};
+use typst_library::diag::{At, SourceResult, bail, warning};
 use typst_library::foundations::{
     Element, Func, Recipe, Selector, ShowableSelector, StyleChain, Styles, Transformation,
 };
@@ -23,14 +23,17 @@ impl Eval for ast::SetRule<'_> {
             .eval(vm)?
             .cast::<Func>()
             .map_err(|err| hint_if_shadowed_std(vm, &target_expr, err))
-            .and_then(|func| {
-                func.to_element().ok_or_else(|| {
-                    "only element functions can be used in set rules".into()
-                })
-            })
             .at(target_expr.span())?;
+        if target.to_element().is_none() && target.to_custom().is_none() {
+            bail!(target_expr.span(), "only element functions can be used in set rules");
+        }
+
         let args = self.args().eval(vm)?.spanned(self.span());
-        Ok(target.set(&mut vm.engine, args)?.spanned(self.span()).liftable())
+        let styles = match target.to_element() {
+            Some(element) => element.set(&mut vm.engine, args)?,
+            None => target.to_custom().unwrap().set(args, vm.context.styles().ok())?,
+        };
+        Ok(styles.spanned(self.span()).liftable())
     }
 }
 

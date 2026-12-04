@@ -384,6 +384,15 @@ pub(crate) fn access_field(
         return Ok(field_accessor(styles));
     }
 
+    // The same holds for the settable fields of custom types.
+    if let Value::Type(ty) = &target
+        && let Some(custom) = ty.to_custom()
+        && let Some(index) = custom.settable_index(field)
+    {
+        let styles = vm.context.styles().at(field_span)?;
+        return Ok(custom.resolve(index, styles));
+    }
+
     Err(err)
 }
 

@@ -214,6 +214,7 @@ e7af866fa2c601617dd5c4d7d56172bb curve-multiple-non-closed
 a02dda17a55fda5817c22c2db241567a curve-stroke-gradient-sharp
 9cbbf9b5ceb4ad383fcc721d4347efba custom-type-default-repr
 79f34d0bce7eb58accc6f1ee4a198e50 custom-type-default-show
+05a3950ac3b214ce25e0c6aca092ddf9 custom-type-set-show
 cdb4b312a70eb61f386466e3191e8c10 custom-type-show-context
 a66d868a5f57b4d94d447bbe4718d864 decimal-display
 35ffb103f7858ccbf7d9102cadcf3dde decimal-display-round
