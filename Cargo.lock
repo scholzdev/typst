@@ -3542,6 +3542,7 @@ name = "typst-data"
 version = "0.15.1"
 dependencies = [
  "bytes",
+ "csv",
  "parquet",
  "rusqlite",
 ]

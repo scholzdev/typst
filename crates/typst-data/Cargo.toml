@@ -13,6 +13,7 @@ keywords = { workspace = true }
 readme = { workspace = true }
 
 [dependencies]
+csv = { workspace = true }
 bytes = { workspace = true, optional = true }
 parquet = { workspace = true, optional = true }
 rusqlite = { workspace = true, optional = true }

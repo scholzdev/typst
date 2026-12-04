@@ -1,10 +1,11 @@
-//! Data sources beyond plain text formats: SQLite databases, Parquet files
-//! and queries in the priel pipeline language.
+//! Data sources beyond plain text formats: typed CSV files, SQLite
+//! databases, Parquet files and queries in the priel pipeline language.
 //!
-//! Every source is behind a Cargo feature of the same name, and none is on
-//! by default. Sources take bytes, never paths, so the caller decides how
-//! files are read. Results are [`Table`]s, which know nothing of Typst.
+//! Every source but CSV is behind a Cargo feature of the same name, and none
+//! is on by default. Sources take bytes, never paths, so the caller decides
+//! how files are read. Results are [`Table`]s, which know nothing of Typst.
 
+pub mod csv;
 #[cfg(feature = "parquet")]
 pub mod parquet;
 #[cfg(feature = "sqlite")]
@@ -46,6 +47,12 @@ pub struct Date {
 }
 
 impl Date {
+    /// The date, if it exists.
+    pub fn new(year: i32, month: u8, day: u8) -> Option<Date> {
+        let date = Date { year, month, day };
+        (day > 0 && Date::from_days(date.to_days()) == Some(date)).then_some(date)
+    }
+
     /// The date `days` days after 1970-01-01.
     pub fn from_days(days: i64) -> Option<Date> {
         // Howard Hinnant's `civil_from_days`.
