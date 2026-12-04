@@ -13,6 +13,7 @@ mod fonts;
 mod greet;
 mod info;
 mod init;
+mod markdown;
 mod packages;
 mod query;
 mod remote_fonts;

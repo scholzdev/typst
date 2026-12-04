@@ -29,6 +29,7 @@ typst-layout = { path = "crates/typst-layout", version = "0.15.1" }
 typst-lint = { path = "crates/typst-lint", version = "0.15.1" }
 typst-library = { path = "crates/typst-library", version = "0.15.1" }
 typst-macros = { path = "crates/typst-macros", version = "0.15.1" }
+typst-markdown = { path = "crates/typst-markdown", version = "0.15.1" }
 typst-pdf = { path = "crates/typst-pdf", version = "0.15.1" }
 typst-realize = { path = "crates/typst-realize", version = "0.15.1" }
 typst-render = { path = "crates/typst-render", version = "0.15.1" }
@@ -105,6 +106,7 @@ percent-encoding = "2.3.2"
 phf = { version = "0.13", features = ["macros"] }
 pixglyph = "0.6.1"
 png = "0.18"
+pulldown-cmark = { version = "0.13", default-features = false }
 portable-atomic = "1.6"
 prettyless = "0.4"
 proc-macro2 = "1"
