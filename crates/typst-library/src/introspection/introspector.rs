@@ -481,6 +481,9 @@ pub struct ElementIntrospectorBuilder<P> {
     stack: Vec<Vec<BuilderItem<P>>>,
     sink: Vec<BuilderItem<P>>,
     seen: FxHashSet<Location>,
+    /// How many starts of each location were dropped as duplicates and still
+    /// await their end tag, which must be dropped as well.
+    duplicates: FxHashMap<Location, usize>,
     insertions: MultiMap<Location, Vec<BuilderItem<P>>>,
     keys: MultiMap<u128, Location>,
     locations: FxHashMap<Location, Range<usize>>,
@@ -502,6 +505,7 @@ impl<P> ElementIntrospectorBuilder<P> {
             stack: Vec::new(),
             sink: Vec::new(),
             seen: FxHashSet::default(),
+            duplicates: FxHashMap::default(),
             insertions: MultiMap::default(),
             keys: MultiMap::default(),
             locations: FxHashMap::default(),
@@ -517,11 +521,21 @@ impl<P> ElementIntrospectorBuilder<P> {
                     let loc = elem.location().unwrap();
                     if self.seen.insert(loc) {
                         self.sink.push(BuilderItem::Start(elem.clone(), position));
+                    } else {
+                        *self.duplicates.entry(loc).or_default() += 1;
                     }
                 }
             }
             Tag::End(loc, key, flags) => {
                 if flags.introspectable {
+                    // The end of a duplicate must not stretch the range of the
+                    // first element with the location to the duplicate.
+                    if let Some(count) = self.duplicates.get_mut(loc)
+                        && *count > 0
+                    {
+                        *count -= 1;
+                        return;
+                    }
                     self.keys.insert(*key, *loc);
                     self.sink.push(BuilderItem::End(*loc));
                 }

@@ -68,6 +68,11 @@ pub struct TreeBuilder<'a> {
     groups: Groups,
     ctx: Ctx,
     logical_children: FxHashMap<Location, SmallVec<[GroupId; 4]>>,
+    /// The page on which each located group and logical child starts. Used to
+    /// pick a logical parent when several groups share a location.
+    pages: FxHashMap<GroupId, usize>,
+    /// The index of the page that is currently visited.
+    page: usize,
     errors: EcoVec<SourceDiagnostic>,
 
     stack: TagStack,
@@ -94,6 +99,8 @@ impl<'a> TreeBuilder<'a> {
             groups,
             ctx: Ctx::new(),
             logical_children: FxHashMap::default(),
+            pages: FxHashMap::default(),
+            page: 0,
             errors: EcoVec::new(),
 
             stack: TagStack::new(),
@@ -184,7 +191,8 @@ pub fn build(
     options: &PdfOptions<Complete>,
 ) -> SourceResult<Tree> {
     let mut tree = TreeBuilder::new(document, options);
-    for page in document.pages() {
+    for (i, page) in document.pages().iter().enumerate() {
+        tree.page = i;
         visit_frame(&mut tree, &page.frame)?;
     }
 
@@ -207,30 +215,23 @@ pub fn build(
             .expect_internal("parent group")
             .at(Span::detached())?;
 
-        if let Some(a11y) = options.validators().accessibility()
-            && located.multiple_parents
-        {
-            let validator = a11y.as_str();
-            let group = tree.groups.get(located.id());
-            bail!(
-                group.span,
-                "{validator} error: ambiguous logical parent";
-                hint: "please report this as a bug";
-            );
-        }
+        for &id in children {
+            let parent = if located.multiple_parents {
+                closest_parent(&tree.pages, located.ids(), id)
+            } else {
+                located.id()
+            };
 
-        for child in children {
-            let child = tree.groups.list.get_mut(*child);
-
+            let child = tree.groups.list.get_mut(id);
             let GroupKind::LogicalChild(inherit, logical_parent) = &mut child.kind else {
                 unreachable!()
             };
-            *logical_parent = located.id();
+            *logical_parent = parent;
 
             // Move the child into its logical parent, so artifact, bbox, and
             // text attributes are inherited.
             if *inherit == Inherit::Yes {
-                child.parent = located.id();
+                child.parent = parent;
             }
         }
     }
@@ -299,6 +300,26 @@ fn visit_group_frame(tree: &mut TreeBuilder, group: &GroupItem) -> SourceResult<
     Ok(())
 }
 
+/// Picks the logical parent of a child among several groups that share a
+/// location, such as the copies of frozen content or a queried element that is
+/// placed again.
+///
+/// A logical child, like a footnote entry or a float, is laid out on the page
+/// of the occurrence it belongs to. So the parent is a group on the child's
+/// page, or else the closest page, and among those the first one that starts
+/// before the child.
+fn closest_parent(
+    pages: &FxHashMap<GroupId, usize>,
+    candidates: &[GroupId],
+    child: GroupId,
+) -> GroupId {
+    let page = |id| pages.get(&id).copied().unwrap_or(0);
+    *candidates
+        .iter()
+        .min_by_key(|&&id| (page(id).abs_diff(page(child)), id > child, id))
+        .unwrap()
+}
+
 fn push_logical_child(tree: &mut TreeBuilder, parent: FrameParent) -> GroupId {
     let id = tree.groups.new_virtual(
         match parent.inherit {
@@ -310,6 +331,7 @@ fn push_logical_child(tree: &mut TreeBuilder, parent: FrameParent) -> GroupId {
     );
 
     tree.logical_children.entry(parent.location).or_default().push(id);
+    tree.pages.insert(id, tree.page);
 
     push_stack_entry(tree, None, id);
     if let Some(stack) = tree.unfinished_stacks.remove(&parent.location) {
@@ -588,6 +610,7 @@ fn push_located(tree: &mut TreeBuilder, elem: &Content, kind: GroupKind) -> Grou
     let span = elem.span();
     let parent = tree.current();
     let id = tree.groups.new_located(loc, parent, span, kind);
+    tree.pages.insert(id, tree.page);
     push_stack_entry(tree, Some(loc), id)
 }
 

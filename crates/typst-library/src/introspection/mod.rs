@@ -2,6 +2,7 @@
 
 mod convergence;
 mod counter;
+mod freeze;
 #[path = "here.rs"]
 mod here_;
 mod introspector;
@@ -18,6 +19,7 @@ mod tag;
 
 pub use self::convergence::*;
 pub use self::counter::*;
+pub use self::freeze::*;
 pub use self::here_::*;
 pub use self::introspector::*;
 pub use self::locate_::*;
@@ -38,6 +40,7 @@ pub fn define(global: &mut Scope) {
     global.define_type::<Counter>();
     global.define_type::<State>();
     global.define_elem::<MetadataElem>();
+    global.define_elem::<FreezeElem>();
     global.define_func::<here>();
     global.define_func::<query>();
     global.define_func::<locate>();

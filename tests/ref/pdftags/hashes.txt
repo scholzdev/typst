@@ -44,6 +44,7 @@ c8fcd9de83cc4fe611c71c70f000fa4b form-basic-pdf-a-3a
 60d328f1f0eda2814e12b0e2fd62dd44 form-basic-pdf-ua-1
 f8f644b3633e6cb2715f102820ec8170 form-tagged-in-button
 b9975da5407ffc5c283fe6fa5a5d94ff form-tagged-in-label
+addc8675db3e25f376881ea734162fdc freeze-footnote-tags
 aedfe180f59a9463e715ae5587a5ef34 grid-headers
 1c7e8427b21e7871f73a528eef89bc49 grid-tags-cell-breaking
 a2c6af5f2ff65534067dc2e2e2f49cc6 grid-tags-internal-grid-layout-breaking-bibliography
@@ -98,7 +99,9 @@ fc3c9a90414a4b2bfc2107147d62f0e4 outline-spacing
 9a7093550fcca04a5454c8fb6d3e5b37 par-basic
 6eaf3eb2752d94ade995f7dd2def6707 par-first-line-indent-all-terms
 b836fcb6f58e8d8fad3d27bff143e098 query-tags-ambiguous-parent-footnote
+b836fcb6f58e8d8fad3d27bff143e098 query-tags-ambiguous-parent-footnote-ua
 bc57da5462e75a7bc449c255e807a01f query-tags-ambiguous-parent-place
+bc57da5462e75a7bc449c255e807a01f query-tags-ambiguous-parent-place-ua
 ae9aa00212182ad8cc986d29ea0539de query-tags-duplicate-heading
 c84ca6499156caae240d49e479012d62 query-tags-duplicate-labelled-element
 28246634e0f372da8d5bf731bdfa820f quote-dir-align

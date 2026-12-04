@@ -397,3 +397,11 @@ What's *up* with *you?*
   t("b")
   block(height: 1fr, metadata("b"))
 }
+
+--- query-within-placed-again paged ---
+// Placing a queried element again must not make it contain everything between
+// its two occurrences.
+#figure(rect(height: 6pt), caption: [Figure]) <fig>
+= Between
+#context query(<fig>).first()
+#context test(query(selector(heading).within(figure)).len(), 0)
