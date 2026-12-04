@@ -44,6 +44,7 @@ c8fcd9de83cc4fe611c71c70f000fa4b form-basic-pdf-a-3a
 60d328f1f0eda2814e12b0e2fd62dd44 form-basic-pdf-ua-1
 f8f644b3633e6cb2715f102820ec8170 form-tagged-in-button
 b9975da5407ffc5c283fe6fa5a5d94ff form-tagged-in-label
+addc8675db3e25f376881ea734162fdc freeze-footnote-tags
 aedfe180f59a9463e715ae5587a5ef34 grid-headers
 1c7e8427b21e7871f73a528eef89bc49 grid-tags-cell-breaking
 a2c6af5f2ff65534067dc2e2e2f49cc6 grid-tags-internal-grid-layout-breaking-bibliography

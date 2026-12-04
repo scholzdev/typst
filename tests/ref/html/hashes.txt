@@ -77,6 +77,8 @@ d8be7380e8386d5eb5bb5af4ab3ece7d form-multiple
 3ed431bf73c0d1328899357f7bf9c42c form-textbox-fixed-width-html
 b13a4b2d15741664c13e52dcde3953f8 form-textbox-max-length
 6be899fd4bb2fee9c8d5dd6ce9947e08 form-textbox-placeholder-html
+03d6223cdc74d310278c06bc8a6f2f5a freeze-counters
+42f07e4e7f56cf466a4ca2e94848ef30 freeze-link
 173d20de89ff8a56303aa8357ec2c323 heading-html-basic
 d0c4bb5bb2c84d647cbe0d797ce04809 html-align
 bfe21508c3982cb37a36296e85cfe206 html-columns

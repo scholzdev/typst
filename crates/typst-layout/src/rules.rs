@@ -8,7 +8,7 @@ use typst_library::foundations::{
     Content, Context, NativeElement, NativeRuleMap, Packed, Resolve, ShowFn, Smart,
     StyleChain, SymbolElem, Synthesize, Target, Value, dict,
 };
-use typst_library::introspection::{Counter, Locator, LocatorLink};
+use typst_library::introspection::{Counter, FreezeElem, Locator, LocatorLink};
 use typst_library::layout::{
     Abs, AlignElem, Alignment, Axes, BlockBody, BlockElem, BoxElem, Celled, ChainElem,
     ChainSlot, ColumnsElem, Em, FixedAlignment, Fr, GridCell, GridChild, GridElem,
@@ -101,6 +101,7 @@ pub fn register(rules: &mut NativeRuleMap) {
     // Layout.
     rules.register(Paged, ALIGN_RULE);
     rules.register(Paged, PAD_RULE);
+    rules.register(Paged, FREEZE_RULE);
     rules.register(Paged, COLUMNS_RULE);
     rules.register(Paged, CHAIN_RULE);
     rules.register(Paged, CHAIN_SLOT_RULE);
@@ -1124,6 +1125,10 @@ const ALIGN_RULE: ShowFn<AlignElem> =
 
 const PAD_RULE: ShowFn<PadElem> = |elem, _, _| {
     Ok(BlockElem::multi_layouter(elem.clone(), crate::pad::layout_pad).pack())
+};
+
+const FREEZE_RULE: ShowFn<FreezeElem> = |elem, _, _| {
+    Ok(BlockElem::multi_layouter(elem.clone(), crate::freeze::layout_freeze).pack())
 };
 
 const COLUMNS_RULE: ShowFn<ColumnsElem> = |elem, _, _| {

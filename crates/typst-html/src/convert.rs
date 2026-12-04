@@ -2,7 +2,7 @@ use ecow::{EcoString, EcoVec, eco_vec};
 use typst_library::diag::{SourceResult, bail, warning};
 use typst_library::engine::Engine;
 use typst_library::foundations::{Content, Packed, StyleChain, Target, TargetElem};
-use typst_library::introspection::{SplitLocator, TagElem};
+use typst_library::introspection::{FreezeElem, Locator, SplitLocator, TagElem};
 use typst_library::layout::{
     Abs, Axes, Axis, BlockBody, BlockElem, BoxElem, HElem, PageNextElem, PageThisElem,
     Region, Size, Spacing, VElem,
@@ -138,6 +138,16 @@ fn handle(
         handle_box(converter, elem, styles)?;
     } else if let Some(elem) = child.to_packed::<BlockElem>() {
         handle_block(converter, elem, styles)?;
+    } else if let Some(elem) = child.to_packed::<FreezeElem>() {
+        let primary = elem.primary(converter.engine, styles);
+        let children = html_block_fragment(
+            converter.engine,
+            &elem.body,
+            Locator::synthesize(primary),
+            styles,
+            converter.whitespace,
+        )?;
+        push_block(converter, children, elem.span());
     } else if let Some(elem) = child.to_packed::<FrameElem>() {
         let locator = converter.locator.next(&elem.span());
         let style = TargetElem::target.set(Target::Paged).wrap();
@@ -468,23 +478,26 @@ fn handle_block(
             styles,
             converter.whitespace,
         )?;
+    }
 
-        if let Some(node) = to_lone_element(&mut children)
-            && make_block_level(node).is_ok()
-        {
-            converter.extend(children);
-            return Ok(());
-        }
+    push_block(converter, children, elem.span());
+    Ok(())
+}
+
+/// Pushes the children of a block-level element: a lone element on its own,
+/// everything else in a `<div>`.
+fn push_block(converter: &mut Converter, mut children: EcoVec<HtmlNode>, span: Span) {
+    if let Some(node) = to_lone_element(&mut children)
+        && make_block_level(node).is_ok()
+    {
+        converter.extend(children);
+        return;
     }
 
     converter.push(
         // TODO: This is rather incomplete.
-        HtmlElement::new(tag::div)
-            .with_children(children)
-            .spanned(elem.span()),
+        HtmlElement::new(tag::div).with_children(children).spanned(span),
     );
-
-    Ok(())
 }
 
 /// Ensures a lone HTML element/frame renders as its own block.

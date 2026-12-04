@@ -5,6 +5,7 @@ mod document;
 mod find;
 mod flow;
 mod form;
+mod freeze;
 mod grid;
 mod image;
 mod inline;
