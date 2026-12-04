@@ -159,6 +159,13 @@ See #metadata(none) <t8>
   list.item(link(it.location(), it.body))
 }
 
+--- link-html-placed-again html ---
+// An element that is queried and placed again keeps its location. Links lead to
+// its first occurrence, which alone gets the ID.
+= Target <target>
+#context query(<target>).first()
+#link(<target>)[Go]
+
 --- link-html-id-existing html ---
 // Test that linking reuses the existing ID, if any.
 #html.div[

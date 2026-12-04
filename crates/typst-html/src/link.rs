@@ -130,6 +130,7 @@ fn traverse_frame(
             FrameItem::Tag(Tag::Start(elem, _)) => {
                 let loc = elem.location().unwrap();
                 if targets.contains(&loc)
+                    && !work.ids.contains_key(&loc)
                     && let Some(DocumentPosition::Html(position)) =
                         generator.introspector().position(loc)
                     && let Some(InnerHtmlPosition::Frame(point)) = position.details()
@@ -164,7 +165,14 @@ impl Work {
 
     /// Marks the element with the given location and label as in need of an
     /// ID. A subsequent call to `drain` will call `f`.
+    ///
+    /// Only the first element with a location gets an ID. Later ones, such as
+    /// copies of frozen content, share its location and links lead to the
+    /// first.
     fn enqueue(&mut self, loc: Location, label: Option<Label>) {
+        if self.ids.contains_key(&loc) || self.queue.iter().any(|&(l, _)| l == loc) {
+            return;
+        }
         self.queue.push_back((loc, label));
     }
 
