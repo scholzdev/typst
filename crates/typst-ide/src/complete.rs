@@ -336,7 +336,7 @@ fn import_item_completions<'a>(
     }
 }
 
-/// Complete set and show rules.
+/// Complete set, show, and revoke rules.
 fn complete_rules(ctx: &mut CompletionContext) -> bool {
     // We don't want to complete directly behind the keyword.
     if !ctx.leaf.kind().is_trivia() {
@@ -344,6 +344,19 @@ fn complete_rules(ctx: &mut CompletionContext) -> bool {
     }
 
     let Some(prev) = ctx.leaf.prev_leaf() else { return false };
+
+    // Behind the revoke keyword: "revoke |" or "revoke set |".
+    if matches!(prev.kind(), SyntaxKind::Revoke)
+        || (matches!(prev.kind(), SyntaxKind::Set)
+            && matches!(prev.parent_kind(), Some(SyntaxKind::RevokeRule)))
+    {
+        ctx.from = ctx.cursor;
+        ctx.scope_completions(
+            false,
+            |value| matches!(value, Value::Func(func) if func.to_element().is_some()),
+        );
+        return true;
+    }
 
     // Behind the set keyword: "set |".
     if matches!(prev.kind(), SyntaxKind::Set) {
@@ -960,6 +973,18 @@ fn code_completions(ctx: &mut CompletionContext, hash: bool) {
         "show rule (everything)",
         "show: ${}",
         "Transforms everything that follows.",
+    );
+
+    ctx.snippet_completion(
+        "revoke rule",
+        "revoke ${}",
+        "Disables earlier show rules for an element.",
+    );
+
+    ctx.snippet_completion(
+        "revoke set rule",
+        "revoke set ${}",
+        "Resets an element's properties to their defaults.",
     );
 
     ctx.snippet_completion(
@@ -1696,6 +1721,20 @@ mod tests {
         test("#i", -1).must_include(["int", "if conditional"]);
         test("$#$", -2).must_include(["int", "if conditional"]);
         test("$#i$", -2).must_include(["int", "if conditional"]);
+    }
+
+    #[test]
+    fn test_autocomplete_revoke_rule() {
+        test("#revoke ", -1)
+            .must_include(["heading", "raw"])
+            .must_exclude(["calc", "int"])
+            .at("raw")
+            .must_apply_as(None);
+        test("#revoke set ", -1)
+            .must_include(["heading", "text"])
+            .must_exclude(["calc"])
+            .at("text")
+            .must_apply_as(None);
     }
 
     #[test]
