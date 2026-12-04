@@ -32,7 +32,7 @@ use typst_library::model::{
 };
 use typst_library::routines::{Arenas, FragmentKind, Pair, RealizationKind};
 use typst_library::text::{
-    DropCapElem, LinebreakElem, SmartQuoteElem, SpaceElem, TextElem,
+    DropCapElem, LinebreakElem, SmartQuoteElem, SpaceElem, TextElem, WarichuElem,
 };
 use typst_syntax::{Span, Spanned};
 use typst_utils::{ListSet, SliceExt, SmallBitSet};
@@ -1080,6 +1080,7 @@ static PAR: GroupingRule = GroupingRule {
             || elem == InlineElem::ELEM
             || elem == BoxElem::ELEM
             || elem == DropCapElem::ELEM
+            || elem == WarichuElem::ELEM
         {
             GroupingEffect::Trigger
         } else if elem == SpaceElem::ELEM {

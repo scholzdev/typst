@@ -162,6 +162,7 @@ pub fn line<'a>(
     let mut items = Items::new();
 
     collect_items(&mut items, engine, p, range, &trim);
+    merge_warichu(&mut items);
 
     // Add a hyphen at the line start, if a previous dash should be repeated.
     if let Some(pred) = pred
@@ -234,6 +235,32 @@ fn collect_items<'a>(
         && let Some((idx, fallback)) = fallback
     {
         items.push(fallback, idx);
+    }
+}
+
+/// Sets the units of each warichu note in the line as one block.
+fn merge_warichu(items: &mut Items) {
+    let mut i = 0;
+    while i < items.len() {
+        let Item::Warichu(piece) = &*items[i].1 else {
+            i += 1;
+            continue;
+        };
+        let layout = piece.layout.clone();
+        let mut units = piece.unit..piece.unit + 1;
+        let mut idx = items[i].0;
+        let mut j = i + 1;
+        while let Some((next_idx, entry)) = items.get(j)
+            && let Item::Warichu(next) = &**entry
+            && Arc::ptr_eq(&next.layout, &layout)
+        {
+            units = units.start.min(next.unit)..units.end.max(next.unit + 1);
+            idx = idx.min(*next_idx);
+            j += 1;
+        }
+        let block = Item::Frame(layout.build(units));
+        items.splice(i..j, [(idx, block.into())]);
+        i += 1;
     }
 }
 
@@ -632,6 +659,10 @@ pub fn commit<'l>(
             }
             Item::Frame(frame) => {
                 push(&mut offset, frame.clone(), idx);
+            }
+            Item::Warichu(piece) => {
+                let unit = piece.unit;
+                push(&mut offset, piece.layout.build(unit..unit + 1), idx);
             }
             Item::Tag(tag) => {
                 let mut frame = Frame::soft(Size::zero());

@@ -942,6 +942,19 @@ fn breakpoints(p: &Preparation, mut f: impl FnMut(usize, Breakpoint)) {
     }
 }
 
+/// The line break opportunities within a standalone run of text, as byte
+/// offsets strictly between its start and end.
+pub(super) fn break_opportunities(text: &str, lang: Lang) -> Vec<usize> {
+    let segmenter = match lang {
+        Lang::CHINESE | Lang::JAPANESE => CJ_SEGMENTER.as_borrowed(),
+        _ => *SEGMENTER,
+    };
+    segmenter
+        .segment_str(text)
+        .filter(|&point| point > 0 && point < text.len())
+        .collect()
+}
+
 /// Heuristically attempts to find the next URL scheme in the given text.
 ///
 /// Anything matching this grammar rule that is also followed by '://', is

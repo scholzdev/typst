@@ -10,6 +10,7 @@ mod prepare;
 mod ruby;
 mod shape;
 mod shaping;
+mod warichu;
 
 use std::sync::Arc;
 

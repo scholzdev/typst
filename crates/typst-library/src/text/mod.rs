@@ -16,6 +16,7 @@ mod shift;
 mod smallcaps_;
 mod smartquote;
 mod space;
+mod warichu;
 
 pub use self::case::*;
 pub use self::deco::*;
@@ -31,6 +32,7 @@ pub use self::shift::*;
 pub use self::smallcaps_::*;
 pub use self::smartquote::*;
 pub use self::space::*;
+pub use self::warichu::*;
 
 use std::fmt::{self, Debug, Formatter};
 use std::hash::Hash;
@@ -71,6 +73,7 @@ pub(super) fn define(global: &mut Scope) {
     global.define_elem::<SmallcapsElem>();
     global.define_elem::<RawElem>();
     global.define_elem::<RubyElem>();
+    global.define_elem::<WarichuElem>();
     global.define_elem::<DropCapElem>();
     global.define_func::<lower>();
     global.define_func::<upper>();

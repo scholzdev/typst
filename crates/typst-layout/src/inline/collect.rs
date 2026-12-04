@@ -8,11 +8,12 @@ use typst_library::model::{LinkElem, LinkMarker, Linkage};
 use typst_library::routines::Pair;
 use typst_library::text::{
     DropCapElem, LinebreakElem, SmartQuoteElem, SmartQuoter, SmartQuotes, SpaceElem,
-    TextElem, is_default_ignorable,
+    TextElem, WarichuElem, is_default_ignorable,
 };
 use typst_syntax::Span;
 use typst_utils::Numeric;
 
+use super::warichu::{WarichuLayout, WarichuPiece, layout_note};
 use super::*;
 use crate::modifiers::layout_and_modify_without_links;
 
@@ -42,6 +43,8 @@ pub enum Item<'a> {
     Fractional(Fr, Option<(&'a Packed<BoxElem>, Locator<'a>, StyleChain<'a>)>),
     /// Layouted inline-level content.
     Frame(Frame),
+    /// One unit of a warichu note. Lines merge their units into one block.
+    Warichu(WarichuPiece),
     /// A tag.
     Tag(&'a Tag),
     /// An item that is invisible and needs to be skipped, e.g. a Unicode
@@ -89,7 +92,7 @@ impl<'a> Item<'a> {
             Self::Absolute(_, _) | Self::Indent(_) | Self::Fractional(_, _) => {
                 SPACING_REPLACE
             }
-            Self::Frame(_) => OBJ_REPLACE,
+            Self::Frame(_) | Self::Warichu(_) => OBJ_REPLACE,
             Self::Tag(_) | Self::Event(_) => "",
             Self::Skip(s) => s,
         }
@@ -106,6 +109,7 @@ impl<'a> Item<'a> {
             Self::Text(shaped) => shaped.width(),
             Self::Absolute(v, _) | Self::Indent(v) => *v,
             Self::Frame(frame) => frame.width(),
+            Self::Warichu(piece) => piece.width(),
             Self::Fractional(_, _) | Self::Tag(_) | Self::Event(_) => Abs::zero(),
             Self::Skip(_) => Abs::zero(),
         }
@@ -273,6 +277,22 @@ pub fn collect<'a>(
             }
 
             collector.push_item(Item::Skip(POP_ISOLATE));
+        } else if let Some(elem) = child.to_packed::<WarichuElem>() {
+            let loc = locator.next(&elem.span());
+            let note = layout_and_modify_without_links(styles, |styles| {
+                layout_note(elem, engine, loc, styles)
+            })?;
+            let layout = Arc::new(WarichuLayout::new(note, elem, styles));
+            if let Some(open) = elem.open.get_ref(styles) {
+                collector.push_text(open, styles);
+            }
+            for unit in 0..layout.units() {
+                let layout = layout.clone();
+                collector.push_item(Item::Warichu(WarichuPiece { layout, unit }));
+            }
+            if let Some(close) = elem.close.get_ref(styles) {
+                collector.push_text(close, styles);
+            }
         } else if let Some(elem) = child.to_packed::<BoxElem>() {
             let loc = locator.next(&elem.span());
             if let Sizing::Fr(v) = elem.width.get(styles) {
