@@ -206,6 +206,13 @@ impl FileLoader for TestFiles {
     }
 }
 
+/// Whether the standard library has `priel`, which only builds with priel
+/// itself.
+pub fn has_priel() -> bool {
+    let base = singleton!(TestBase, TestBase::default());
+    base.lib.base.global.scope().get("priel").is_some()
+}
+
 /// The extended standard library for testing.
 fn library() -> Library {
     // Set page width to 120pt with 10pt margins, so that the inner page is

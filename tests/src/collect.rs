@@ -88,6 +88,7 @@ bitflags! {
         const LARGE = 1 << 0;
         const EMPTY = 1 << 1;
         const TRACE = 1 << 2;
+        const PRIEL = 1 << 3;
     }
 }
 
@@ -98,6 +99,9 @@ pub struct Attrs {
     pub empty: bool,
     /// Whether to insert diagnostic traces as test annotations.
     pub trace: bool,
+    /// Whether the test needs the `priel` function, which only builds with
+    /// priel itself. Without it, the test is skipped.
+    pub priel: bool,
     pub features: Option<Features>,
     /// Tolerance for image comparisons. Render tests are not 100% reproducible.
     /// By default, we allow a byte difference of 1, but in rare cases, we need
@@ -661,6 +665,7 @@ impl<'a> Parser<'a> {
 
             if !ARGS.implied_stages().intersects(attrs.implied_stages())
                 || !selected(&name, self.path.canonicalize().unwrap())
+                || (attrs.priel && !crate::world::has_priel())
             {
                 self.collector.skipped += 1;
                 continue;
@@ -727,6 +732,7 @@ impl<'a> Parser<'a> {
                 "large" => self.set_attr(attr_name, &mut flags, AttrFlags::LARGE),
                 "empty" => self.set_attr(attr_name, &mut flags, AttrFlags::EMPTY),
                 "trace" => self.set_attr(attr_name, &mut flags, AttrFlags::TRACE),
+                "priel" => self.set_attr(attr_name, &mut flags, AttrFlags::PRIEL),
                 "features" => {
                     let Some(params) = attr_params.take() else {
                         self.error("expected parameter for `features`");
@@ -772,6 +778,7 @@ impl<'a> Parser<'a> {
             large: flags.contains(AttrFlags::LARGE),
             empty: flags.contains(AttrFlags::EMPTY),
             trace: flags.contains(AttrFlags::TRACE),
+            priel: flags.contains(AttrFlags::PRIEL),
             features,
             stages,
             tolerance,

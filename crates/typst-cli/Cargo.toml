@@ -115,6 +115,10 @@ sqlite = ["typst-library/sqlite"]
 # Adds the `parquet` function.
 parquet = ["typst-library/parquet"]
 
+# Adds the `priel` function. Needs priel, which is not published, patched
+# over a stand-in, see `crates/typst-data/README.md`.
+priel = ["typst-library/priel"]
+
 [lints]
 workspace = true
 

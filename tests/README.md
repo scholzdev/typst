@@ -147,6 +147,11 @@ attributes are currently defined:
 - `empty`: Indicates that a test shouldn't produce any non-trivial output. If it
   does anyway, it will fail.
 - `trace`: Check the trace points of errors using `// Trace:` notes.
+- `priel`: The test uses the `priel` function, which only exists when Typst is
+  built with priel (see `crates/typst-data/README.md`). Elsewhere, the test is
+  skipped. Run these tests with
+  `cargo test -p typst-tests --test tests --features typst-library/priel`
+  and the patch that README describes.
 
 There are, broadly speaking, three kinds of tests:
 

@@ -8,6 +8,8 @@
 pub mod csv;
 #[cfg(feature = "parquet")]
 pub mod parquet;
+#[cfg(feature = "priel")]
+pub mod priel;
 #[cfg(feature = "sqlite")]
 pub mod sqlite;
 

@@ -1852,6 +1852,7 @@ b22ad83cec84a2cfc626e731e4f0e490 place-wrap-rtl
 0c8f36ecf7fea062c4d2b635f955d34f polygon
 826c9e72f64d6cce4b4238f0690049f4 polygon-line-join
 95f98242c526cdffd96bba950efd1b45 presentation-selectors
+0fe05b6c1718c5cdff9690535761a428 priel
 062fb14866cd92283f7b3eb2202f9723 query-complex
 2d46756fec3f23bb1d82c74caa0030cf query-list-of-figures
 7837177d1ba2a90f0cab3c1d0338188b query-quote

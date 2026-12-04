@@ -1,7 +1,7 @@
 [workspace]
 members = ["crates/*", "docs", "tests", "tests/bench", "tests/fuzz", "tests/wrapper"]
 default-members = ["crates/typst-cli"]
-exclude = ["vendor"]
+exclude = ["vendor", "crates/typst-data/priel"]
 resolver = "2"
 
 [workspace.package]

@@ -13,9 +13,10 @@ keywords = { workspace = true }
 readme = { workspace = true }
 
 [dependencies]
-csv = { workspace = true }
 bytes = { workspace = true, optional = true }
+csv = { workspace = true }
 parquet = { workspace = true, optional = true }
+priel = { path = "priel", optional = true }
 rusqlite = { workspace = true, optional = true }
 
 [features]
@@ -23,6 +24,9 @@ rusqlite = { workspace = true, optional = true }
 sqlite = ["dep:rusqlite"]
 # Reads Apache Parquet files.
 parquet = ["dep:parquet", "dep:bytes"]
+# Runs queries in the priel pipeline language. Needs the real priel patched
+# over the stand-in in `priel/`, see README.md.
+priel = ["dep:priel"]
 
 [lints]
 workspace = true

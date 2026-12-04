@@ -1,0 +1,13 @@
+# A stand-in for priel, which is not published, so that Cargo can resolve
+# typst-data's optional `priel` dependency on machines without priel. Patch it
+# with the real crate to build the engine, see crates/typst-data/README.md.
+[package]
+name = "priel"
+version = "0.5.0"
+edition = "2024"
+publish = false
+links = "priel-stub"
+build = "build.rs"
+
+[lib]
+path = "src/lib.rs"

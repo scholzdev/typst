@@ -80,6 +80,9 @@ xmlwriter = { workspace = true }
 sqlite = ["dep:typst-data", "typst-data/sqlite"]
 # Adds `parquet`, which reads Apache Parquet files.
 parquet = ["dep:typst-data", "typst-data/parquet"]
+# Adds `priel`, which runs queries in the priel pipeline language. Needs the
+# real priel patched over a stand-in, see `crates/typst-data/README.md`.
+priel = ["dep:typst-data", "typst-data/priel"]
 
 [dev-dependencies]
 typst-dev-assets = { workspace = true }
