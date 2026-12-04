@@ -1,8 +1,12 @@
 //! Lets function definitions that directly follow each other call each other.
 
+use ecow::eco_format;
+use typst_library::World;
+use typst_library::diag::HintedString;
 use typst_library::foundations::{
     Binding, Capturer, ClosureGroup, ClosureNode, Func, Value, WorldBindingExt,
 };
+use typst_syntax::SyntaxKind;
 use typst_syntax::ast::{self, AstNode};
 
 use crate::{CapturesVisitor, Vm};
@@ -108,4 +112,73 @@ fn link(vm: &mut Vm, names: &[ast::Ident]) {
             vm.scopes.top.bind(name.get().clone(), binding);
         }
     }
+}
+
+/// Adds hints to an `unknown variable` error if the variable is defined
+/// further down in a block around its use.
+#[cold]
+pub fn hint_later_definition(
+    vm: &Vm,
+    ident: ast::Ident,
+    mut error: HintedString,
+) -> HintedString {
+    if vm.scopes.get_binding(ident.get()).is_ok() {
+        return error;
+    }
+
+    let Some(source) = ident.span().id().and_then(|id| vm.world().source(id).ok()) else {
+        return error;
+    };
+    let Some(mut node) = source.find(ident.span()) else { return error };
+
+    while let Some(parent) = node.parent().cloned() {
+        if matches!(parent.kind(), SyntaxKind::Code | SyntaxKind::Markup) {
+            let mut sibling = node.next_sibling();
+            while let Some(next) = sibling {
+                if let Some(binding) = next.cast::<ast::LetBinding>()
+                    && binding
+                        .kind()
+                        .bindings()
+                        .iter()
+                        .any(|name| name.get() == ident.get())
+                {
+                    let line = source.lines().byte_to_line(next.offset()).unwrap_or(0);
+                    error.hint(eco_format!(
+                        "`{}` is only defined later, on line {}",
+                        ident.get(),
+                        line + 1,
+                    ));
+                    // In the same group, the name was used in a default or
+                    // type hint, which are evaluated on definition.
+                    let group = ast::function_group(
+                        parent
+                            .get()
+                            .children()
+                            .skip(node.index())
+                            .filter_map(|n| n.cast()),
+                    );
+                    if is_function_definition(node.cast())
+                        && is_function_definition(next.cast())
+                        && group.iter().all(|name| name.get() != ident.get())
+                    {
+                        error.hint(
+                            "function definitions that directly follow each other \
+                             can call each other",
+                        );
+                    }
+                    return error;
+                }
+                sibling = next.next_sibling();
+            }
+        }
+        node = parent;
+    }
+
+    error
+}
+
+/// Whether this is a `let f(..) = ..` binding.
+fn is_function_definition(binding: Option<ast::LetBinding>) -> bool {
+    binding
+        .is_some_and(|binding| matches!(binding.kind(), ast::LetBindingKind::Closure(_)))
 }

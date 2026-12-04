@@ -157,6 +157,36 @@ $ cancel(std.rect()) $
 #test(is-even(4), true)
 #test(is-odd(4), false)
 
+--- recursion-mutual-interrupted eval ---
+// Another statement ends the group.
+// Error: 45-51 unknown variable `is-odd`
+// Hint: 45-51 if you meant to use subtraction, try adding spaces around the minus sign: `is - odd`
+// Hint: 45-51 `is-odd` is only defined later, on line 4
+// Hint: 45-51 function definitions that directly follow each other can call each other
+#let is-even(n) = if n == 0 { true } else { is-odd(n - 1) }
+#let x = 1
+#let is-odd(n) = if n == 0 { false } else { is-even(n - 1) }
+#is-even(1)
+
+--- recursion-mutual-call-before-definition eval ---
+// Error: 2-7 unknown variable `later`
+// Hint: 2-7 `later` is only defined later, on line 2
+#later()
+#let later() = 1
+
+--- recursion-mutual-default eval ---
+// Defaults are evaluated where a function is defined.
+// Error: 19-23 unknown variable `next`
+// Hint: 19-23 `next` is only defined later, on line 3
+#let first(value: next) = value
+#let next() = 1
+
+--- recursion-unknown-variable eval ---
+// A name that is defined nowhere gets no extra hint.
+// Error: 18-25 unknown variable `nowhere`
+#let missing() = nowhere
+#missing()
+
 --- recursion-mutual-context paged ---
 // Context expressions inside a function see the group, too.
 #let shown() = context later()

@@ -12,7 +12,7 @@ use typst_syntax::ast::{self, AstNode};
 use typst_syntax::{DiagSpan, Span, SubRange};
 use typst_utils::singleton;
 
-use crate::hoist::Hoister;
+use crate::hoist::{Hoister, hint_later_definition};
 use crate::{CapturesVisitor, Eval, FlowEvent, Vm};
 
 impl Eval for ast::Code<'_> {
@@ -168,7 +168,8 @@ impl Eval for ast::Ident<'_> {
 
     fn eval(self, vm: &mut Vm) -> SourceResult<Self::Output> {
         let span = self.span();
-        vm.scopes.get(&self, vm.engine.binding_guard(span)).at(span).cloned()
+        let value = vm.scopes.get(&self, vm.engine.binding_guard(span)).cloned();
+        value.map_err(|error| hint_later_definition(vm, self, error)).at(span)
     }
 }
 
