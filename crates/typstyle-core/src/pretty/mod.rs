@@ -269,6 +269,7 @@ impl<'a> PrettyPrinter<'a> {
             Expr::DestructAssignment(da) => self.convert_destruct_assignment(ctx, da),
             Expr::SetRule(s) => self.convert_set_rule(ctx, s),
             Expr::ShowRule(s) => self.convert_show_rule(ctx, s),
+            Expr::RevokeRule(r) => self.convert_revoke_rule(ctx, r),
             Expr::Contextual(c) => self.convert_contextual(ctx, c),
             Expr::Conditional(c) => self.convert_conditional(ctx, c),
             Expr::WhileLoop(w) => self.convert_while_loop(ctx, w),

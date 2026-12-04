@@ -349,6 +349,22 @@ impl<'a> PrettyPrinter<'a> {
         })
     }
 
+    /// Converts a `revoke` rule, `revoke [set] selector [if condition]`.
+    pub(super) fn convert_revoke_rule(
+        &'a self,
+        ctx: Context,
+        revoke_rule: RevokeRule<'a>,
+    ) -> ArenaDoc<'a> {
+        self.convert_flow_like(ctx, revoke_rule.to_untyped(), |ctx, child| {
+            if let Some(expr) = child.cast() {
+                // selector or condition
+                FlowItem::spaced(self.convert_expr(ctx, expr))
+            } else {
+                FlowItem::none()
+            }
+        })
+    }
+
     /// Convert a flow-like structure with given item producer.
     pub(super) fn convert_flow_like(
         &'a self,

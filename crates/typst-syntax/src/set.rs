@@ -60,7 +60,7 @@ macro_rules! syntax_set {
 pub(crate) use syntax_set;
 
 /// Syntax kinds that can start a statement.
-pub const STMT: SyntaxSet = syntax_set!(Let, Set, Show, Import, Include, Return);
+pub const STMT: SyntaxSet = syntax_set!(Let, Set, Show, Revoke, Import, Include, Return);
 
 /// Syntax kinds that can start a math expression.
 pub const MATH_EXPR: SyntaxSet = syntax_set!(
@@ -106,6 +106,7 @@ pub const ATOMIC_CODE_EXPR: SyntaxSet = syntax_set!(
     Let,
     Set,
     Show,
+    Revoke,
     Context,
     If,
     Match,

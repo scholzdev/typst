@@ -111,3 +111,47 @@ We started Project in 2019
 and are still working on it.
 Project is progressing badly.
 ```
+
+= Revoke rules <revoke-rules>
+Sometimes, a rule from further up in the document is in the way. A template might underline all links, but one section needs plain links. With a _revoke rule,_ you can switch off rules for the rest of the current block or file. It consists of the `{revoke}` keyword followed by a selector. All show rules for elements matching the selector that were defined before the revoke rule are ignored, both transformational and show-set rules. Show rules defined after the revoke rule apply as usual.
+
+```example
+#show raw: set text(red)
+#show raw: it => box(stroke: 0.5pt, inset: 2pt, it)
+
+`styled`
+#[
+  #revoke raw
+  `plain`
+  #show raw: set text(blue)
+  `blue`
+]
+`styled again`
+```
+
+The selector decides which elements the rules are revoked for, not which rules are revoked. For example, `{revoke heading.where(level: 1)}` switches off all earlier show rules for level-1 headings, including those defined with `{show heading: ..}`, while the rules keep applying to all other headings. A revoke rule also works inside of a show rule. This way, you can switch off rules for the descendants of an element:
+
+```example
+#show strong: set text(red)
+#show link: revoke strong
+
+*Red* and #link("https://typst.app")[*black*].
+```
+
+A revoke rule in a show-set rule like `{show link: revoke strong}` also switches off the earlier rules for the matched element itself. In a show rule with a function like `{show link: it => { revoke strong; it }}`, the revoke rule only affects the content the function returns: The element `it` already has the styles of earlier show-set rules applied.
+
+With `{revoke set}` followed by an element function, you can likewise switch off all earlier set rules for that element. Its properties fall back to their default values, until later set rules change them again. Show-set rules that set properties of the element are switched off, too.
+
+```example
+#set text(fill: blue, size: 14pt)
+#set heading(numbering: "1.")
+= Numbered
+#[
+  #revoke set text
+  #revoke set heading
+  = Plain
+  Default text
+]
+```
+
+Like set rules, revoke rules can be made conditional with `{if}`: `{revoke raw if plain}`. They never switch off the built-in styling of an element: A heading stays bold and raw text stays monospaced after `{revoke heading}` and `{revoke raw}`.

@@ -220,6 +220,8 @@ pub enum SyntaxKind {
     Set,
     /// The `show` keyword.
     Show,
+    /// The `revoke` keyword.
+    Revoke,
     /// The `context` keyword.
     Context,
     /// The `if` keyword.
@@ -299,6 +301,8 @@ pub enum SyntaxKind {
     SetRule,
     /// A show rule: `show heading: it => emph(it.body)`.
     ShowRule,
+    /// A revoke rule: `revoke raw` or `revoke set heading`.
+    RevokeRule,
     /// A contextual expression: `context text.lang`.
     Contextual,
     /// An if-else conditional: `if x { y } else { z }`.
@@ -377,6 +381,7 @@ impl SyntaxKind {
             Self::LetBinding
                 | Self::SetRule
                 | Self::ShowRule
+                | Self::RevokeRule
                 | Self::ModuleImport
                 | Self::ModuleInclude
         )
@@ -394,6 +399,7 @@ impl SyntaxKind {
                 | Self::Let
                 | Self::Set
                 | Self::Show
+                | Self::Revoke
                 | Self::Context
                 | Self::If
                 | Self::Else
@@ -533,6 +539,7 @@ impl SyntaxKind {
             Self::Let => "keyword `let`",
             Self::Set => "keyword `set`",
             Self::Show => "keyword `show`",
+            Self::Revoke => "keyword `revoke`",
             Self::Context => "keyword `context`",
             Self::If => "keyword `if`",
             Self::Else => "keyword `else`",
@@ -572,6 +579,7 @@ impl SyntaxKind {
             Self::LetBinding => "`let` expression",
             Self::SetRule => "`set` expression",
             Self::ShowRule => "`show` expression",
+            Self::RevokeRule => "`revoke` expression",
             Self::Contextual => "`context` expression",
             Self::Conditional => "`if` expression",
             Self::MatchExpr => "`match` expression",
@@ -744,6 +752,7 @@ impl SyntaxKind {
             Self::Let => Known(Code),
             Self::Set => Known(Code),
             Self::Show => Known(Code),
+            Self::Revoke => Known(Code),
             Self::Context => Known(Code),
             Self::If => Known(Code),
             Self::Else => Known(Code),
@@ -784,6 +793,7 @@ impl SyntaxKind {
             Self::LetBinding => Known(Code),
             Self::SetRule => Known(Code),
             Self::ShowRule => Known(Code),
+            Self::RevokeRule => Known(Code),
             Self::Contextual => Known(Code),
             Self::Conditional => Known(Code),
             Self::MatchExpr => Known(Code),
