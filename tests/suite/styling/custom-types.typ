@@ -161,3 +161,11 @@
 }
 #show item: set text(green)
 #group([Fruit], (item[Apple], item[Pear]))
+
+--- custom-type-html html ---
+// The default show rule applies to every target.
+#let type badge(body) = {
+  show: it => if target() == "html" { html.span(class: "badge", it.body) } else { it.body }
+}
+#let type point(x, y)
+#badge[A] #point(1, 2)
