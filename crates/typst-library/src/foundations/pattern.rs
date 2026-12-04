@@ -132,7 +132,7 @@ impl Pattern {
 
         for pattern in self.alternatives() {
             if let Self::Type(ty) = pattern
-                && let Some(converted) = convert(*ty, &value)
+                && let Some(converted) = convert(ty, &value)
             {
                 return Ok(converted);
             }
@@ -144,7 +144,7 @@ impl Pattern {
     /// Describes the pattern for error messages and autocompletion.
     pub fn cast_info(&self) -> CastInfo {
         match self {
-            Self::Type(ty) => CastInfo::Type(*ty),
+            Self::Type(ty) => CastInfo::Type(ty.clone()),
             Self::Selector(selector) => {
                 CastInfo::Value(selector.clone().into_value(), "")
             }
@@ -198,20 +198,20 @@ fn check_matchable(selector: &Selector) -> HintedStrResult<()> {
 /// would, for the types whose native parameters accept other types.
 ///
 /// These are the conversions of the `primitive!` casts in `value.rs`.
-fn convert(ty: Type, value: &Value) -> Option<Value> {
+fn convert(ty: &Type, value: &Value) -> Option<Value> {
     fn via<T: NativeType + FromValue + IntoValue>(value: &Value) -> Option<Value> {
         T::from_value(value.clone()).ok().map(IntoValue::into_value)
     }
 
-    let via = if ty == Type::of::<f64>() {
+    let via = if *ty == Type::of::<f64>() {
         via::<f64>
-    } else if ty == Type::of::<Rel<Length>>() {
+    } else if *ty == Type::of::<Rel<Length>>() {
         via::<Rel<Length>>
-    } else if ty == Type::of::<Str>() {
+    } else if *ty == Type::of::<Str>() {
         via::<Str>
-    } else if ty == Type::of::<Content>() {
+    } else if *ty == Type::of::<Content>() {
         via::<Content>
-    } else if ty == Type::of::<Func>() {
+    } else if *ty == Type::of::<Func>() {
         via::<Func>
     } else {
         return None;

@@ -91,7 +91,7 @@ pub(crate) fn access_dict<'a>(
                     | Value::Args(_)
             ) {
                 bail!(span, "cannot mutate fields on {ty}");
-            } else if typst_library::foundations::fields_on(ty).is_empty() {
+            } else if typst_library::foundations::fields_on(&ty).is_empty() {
                 bail!(span, "{ty} does not have accessible fields");
             } else {
                 // type supports static fields, which don't yet have

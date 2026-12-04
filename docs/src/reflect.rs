@@ -70,7 +70,7 @@ pub fn binding(scope: ToScope, name: EcoString) -> Option<Dict> {
 pub fn describe(value: Value) -> Option<Dict> {
     match &value {
         Value::Func(func) => Some(describe_func(func)),
-        Value::Type(ty) => Some(describe_ty(*ty)),
+        Value::Type(ty) => Some(describe_ty(ty.clone())),
         Value::Symbol(symbol) => Some(describe_symbol(symbol)),
         _ => None,
     }
@@ -129,7 +129,7 @@ fn describe_ty(ty: Type) -> Dict {
         "title" => ty.title(),
         "since" => ty.since(),
         "docs" => ty.docs(),
-        "def-site" => describe_def_site(ty.def_site()),
+        "def-site" => ty.def_site().map(describe_def_site),
         "keywords" => ty.keywords(),
         "constructor" => ty.constructor().ok(),
         "scope" => Module::anonymous(ty.scope().clone()),
@@ -177,7 +177,7 @@ fn describe_cast_info(info: &CastInfo) -> Dict {
         },
         CastInfo::Type(ty) => dict! {
             "kind" => "type",
-            "ty" => *ty,
+            "ty" => ty.clone(),
         },
         CastInfo::Union(infos) => dict! {
             "kind" => "union",

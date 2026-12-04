@@ -10,8 +10,8 @@ use typst_utils::{DefSite, Static};
 
 use crate::diag::{HintedStrResult, StrResult, bail};
 use crate::foundations::{
-    AutoValue, BindingAccess, BindingGuard, Func, NativeFuncData, NoneValue, Repr, Scope,
-    Since, Value, cast, func,
+    AutoValue, BindingAccess, BindingGuard, CustomType, Func, NativeFuncData, NoneValue,
+    Repr, Scope, Since, Value, cast, func,
 };
 
 /// Describes a kind of value.
@@ -62,8 +62,17 @@ use crate::foundations::{
 /// programmatically determine which kind of content you are dealing with, see
 /// @content.func.
 #[ty(scope, cast, since = "0.8.0")]
-#[derive(Copy, Clone, Eq, PartialEq, Hash)]
-pub struct Type(Static<NativeTypeData>);
+#[derive(Clone, Eq, PartialEq, Hash)]
+pub struct Type(TypeInner);
+
+/// The two kinds of types.
+#[derive(Clone, Eq, PartialEq, Hash)]
+enum TypeInner {
+    /// A type defined in Rust.
+    Native(Static<NativeTypeData>),
+    /// A type defined in Typst code with `let type`.
+    Custom(CustomType),
+}
 
 impl Type {
     /// Get the type for `T`.
@@ -72,52 +81,87 @@ impl Type {
     }
 
     /// The type's short name, how it is used in code (e.g. `str`).
-    pub fn short_name(&self) -> &'static str {
-        self.0.name
+    pub fn short_name(&self) -> &str {
+        match &self.0 {
+            TypeInner::Native(native) => native.name,
+            TypeInner::Custom(custom) => custom.name(),
+        }
     }
 
     /// The type's long name, for use in diagnostics (e.g. `string`).
-    pub fn long_name(&self) -> &'static str {
-        self.0.long_name
+    pub fn long_name(&self) -> &str {
+        match &self.0 {
+            TypeInner::Native(native) => native.long_name,
+            TypeInner::Custom(custom) => custom.name(),
+        }
     }
 
     /// The type's title case name, for use in documentation (e.g. `String`).
-    pub fn title(&self) -> &'static str {
-        self.0.title
+    pub fn title(&self) -> &str {
+        match &self.0 {
+            TypeInner::Native(native) => native.title,
+            TypeInner::Custom(custom) => custom.name(),
+        }
     }
 
     /// The version of Typst this type was introduced in.
     pub fn since(&self) -> Option<Since> {
-        self.0.since
+        match &self.0 {
+            TypeInner::Native(native) => native.since,
+            TypeInner::Custom(_) => None,
+        }
     }
 
     /// Documentation for the type (as Markdown).
     pub fn docs(&self) -> &'static str {
-        self.0.docs
+        match &self.0 {
+            TypeInner::Native(native) => native.docs,
+            TypeInner::Custom(_) => "",
+        }
     }
 
-    /// Where the function is type in the Rust source code.
-    pub fn def_site(&self) -> DefSite {
-        self.0.def_site
+    /// Where the type is defined in the Rust source code, if it is native.
+    pub fn def_site(&self) -> Option<DefSite> {
+        match &self.0 {
+            TypeInner::Native(native) => Some(native.def_site),
+            TypeInner::Custom(_) => None,
+        }
     }
 
     /// Search keywords for the type.
     pub fn keywords(&self) -> &'static [&'static str] {
-        self.0.keywords
+        match &self.0 {
+            TypeInner::Native(native) => native.keywords,
+            TypeInner::Custom(_) => &[],
+        }
+    }
+
+    /// The type's definition, if it was defined in Typst code.
+    pub fn to_custom(&self) -> Option<&CustomType> {
+        match &self.0 {
+            TypeInner::Native(_) => None,
+            TypeInner::Custom(custom) => Some(custom),
+        }
     }
 
     /// This type's constructor function.
     pub fn constructor(&self) -> StrResult<Func> {
-        self.0
-            .constructor
-            .as_ref()
-            .map(|lazy| Func::from(*lazy))
-            .ok_or_else(|| eco_format!("type {self} does not have a constructor"))
+        match &self.0 {
+            TypeInner::Native(native) => native
+                .constructor
+                .as_ref()
+                .map(|lazy| Func::from(*lazy))
+                .ok_or_else(|| eco_format!("type {self} does not have a constructor")),
+            TypeInner::Custom(_) => bail!("type {self} does not have a constructor"),
+        }
     }
 
     /// The type's associated scope that holds sub-definitions.
-    pub fn scope(&self) -> &'static Scope {
-        &(self.0).0.scope
+    pub fn scope(&self) -> &Scope {
+        match &self.0 {
+            TypeInner::Native(native) => &native.0.scope,
+            TypeInner::Custom(custom) => custom.scope(),
+        }
     }
 
     /// Get a field from this type's scope, if possible.
@@ -125,7 +169,7 @@ impl Type {
         &self,
         field: &str,
         guard: impl BindingGuard,
-    ) -> HintedStrResult<&'static Value> {
+    ) -> HintedStrResult<&Value> {
         match self.scope().get(field) {
             Some(binding) => binding
                 .read(guard)
@@ -235,7 +279,13 @@ pub struct NativeTypeData {
 
 impl From<&'static NativeTypeData> for Type {
     fn from(data: &'static NativeTypeData) -> Self {
-        Self(Static(data))
+        Self(TypeInner::Native(Static(data)))
+    }
+}
+
+impl From<CustomType> for Type {
+    fn from(custom: CustomType) -> Self {
+        Self(TypeInner::Custom(custom))
     }
 }
 

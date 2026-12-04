@@ -310,9 +310,10 @@ fn eval_field_callee(
     let guard = vm.engine.binding_guard(field_span);
 
     let mut is_method_call = false;
-    let callee_value = if let Some(method) = target.ty().scope().get(field) {
+    let target_ty = target.ty();
+    let callee_value = if let Some(method) = target_ty.scope().get(field) {
         is_method_call = true;
-        let ty = target.ty().short_name();
+        let ty = target_ty.short_name();
         method
             .read(guard)
             .or_cannot(format_args!("call method `{field}` on {ty}"))
@@ -463,11 +464,11 @@ fn disallowed_field_call_error(
 
 /// If the value is content, the string "element" and the name of its element
 /// function, or the string "type" and the name of the value's type.
-fn element_or_type_with_name(value: &Value) -> (&'static str, &'static str) {
+fn element_or_type_with_name(value: &Value) -> (&'static str, EcoString) {
     if let Value::Content(content) = value {
-        ("element", content.elem().name())
+        ("element", content.elem().name().into())
     } else {
-        ("type", value.ty().long_name())
+        ("type", value.ty().long_name().into())
     }
 }
 

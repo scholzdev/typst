@@ -166,8 +166,9 @@ fn field_access_completions(
     value: &Value,
     styles: &Option<Styles>,
 ) {
+    let value_ty = value.ty();
     let scopes = {
-        let ty = value.ty().scope();
+        let ty = value_ty.scope();
         let elem = match value {
             Value::Content(content) => Some(content.elem().scope()),
             _ => None,
@@ -195,7 +196,7 @@ fn field_access_completions(
         }
     }
 
-    for &field in fields_on(value.ty()) {
+    for &field in fields_on(&value.ty()) {
         // Complete the field name along with its value. Notes:
         // 1. No parentheses since function fields cannot currently be called
         // with method syntax;
@@ -622,7 +623,7 @@ fn param_value_completions(ctx: &mut CompletionContext, func: &Func, param: &Par
 /// itself would insert the wrong kind of value.
 fn hint_completions(ctx: &mut CompletionContext, hint: &Pattern) {
     match hint {
-        Pattern::Type(ty) => ctx.cast_completions(&CastInfo::Type(*ty)),
+        Pattern::Type(ty) => ctx.cast_completions(&CastInfo::Type(ty.clone())),
         Pattern::Value(value) => {
             ctx.value_completion_full(None, value, false, None, None);
         }
