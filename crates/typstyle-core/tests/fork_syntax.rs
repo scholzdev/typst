@@ -1,6 +1,6 @@
 //! Tests for the syntax this fork adds to Typst: `match` expressions,
-//! or-patterns, typed patterns, `is` type hints, and the `is`, `is not`, and
-//! `|` operators.
+//! or-patterns, typed patterns, `is` type hints, the `is`, `is not`, and `|`
+//! operators, and `let type` definitions.
 
 use typstyle_core::{Config, Typstyle};
 
@@ -146,4 +146,35 @@ fn type_operators() {
         "#let y = x is not str and x is int | none\n",
     );
     check(80, "#let y = x not in (1, 2)", "#let y = x not in (1, 2)\n");
+}
+
+#[test]
+fn type_definitions() {
+    check(80, "#let   type  point( x ,y )", "#let type point(x, y)\n");
+    check(
+        80,
+        "#let type point(x is int,y is int,label:none)",
+        "#let type point(x is int, y is int, label: none)\n",
+    );
+    check(
+        80,
+        "#let type point(x,y)={let zero=point(0,0)\nshow:it=>[(#it.x, #it.y)]}",
+        "\
+#let type point(x, y) = {
+  let zero = point(0, 0)
+  show: it => [(#it.x, #it.y)]
+}
+",
+    );
+    check(
+        30,
+        "#let type callout(body, kind is \"info\" | \"warning\": \"info\")",
+        "\
+#let type callout(
+  body,
+  kind is \"info\"
+    | \"warning\": \"info\",
+)
+",
+    );
 }

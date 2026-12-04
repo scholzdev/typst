@@ -152,7 +152,7 @@ impl Type {
                 .as_ref()
                 .map(|lazy| Func::from(*lazy))
                 .ok_or_else(|| eco_format!("type {self} does not have a constructor")),
-            TypeInner::Custom(_) => bail!("type {self} does not have a constructor"),
+            TypeInner::Custom(custom) => Ok(Func::from(custom.clone())),
         }
     }
 

@@ -5,9 +5,9 @@ use ecow::{EcoString, eco_format};
 use rustc_hash::FxHashSet;
 use serde::{Deserialize, Serialize};
 use typst::foundations::{
-    AsOutput, AutoValue, CastInfo, ClosureParamInfo, Func, Label, NoneValue, Output,
-    ParamInfo, Pattern, Repr, SilentBindingGuard, StyleChain, Styles, Type, Value,
-    WorldBindingExt, fields_on, repr,
+    AsOutput, AutoValue, CastInfo, ClosureParamInfo, Content, Func, Label, NoneValue,
+    Output, ParamInfo, Pattern, Repr, SilentBindingGuard, StyleChain, Styles, Type,
+    Value, WorldBindingExt, fields_on, repr,
 };
 use typst::layout::{Alignment, Dir};
 use typst::syntax::ast::AstNode;
@@ -167,14 +167,29 @@ fn field_access_completions(
     styles: &Option<Styles>,
 ) {
     let value_ty = value.ty();
+    let content_ty = Type::of::<Content>();
+    let custom = value_ty.to_custom().is_some();
     let scopes = {
-        let ty = value_ty.scope();
+        // Instances of custom types have the methods of content. The functions
+        // in their type's scope are completed below.
+        let ty = if custom { content_ty.scope() } else { value_ty.scope() };
         let elem = match value {
-            Value::Content(content) => Some(content.elem().scope()),
+            Value::Content(content) if !custom => Some(content.elem().scope()),
             _ => None,
         };
         elem.into_iter().chain(Some(ty))
     };
+
+    // Every function in the scope of a custom type can be called as a method.
+    if custom {
+        for (name, binding) in value_ty.scope().iter() {
+            if let Ok(value) = binding.read(ctx.binding_guard())
+                && let Value::Func(_) = value
+            {
+                ctx.call_completion(name.clone(), value);
+            }
+        }
+    }
 
     // Autocomplete methods from the element's or type's scope. We only complete
     // those which have a `self` parameter.
@@ -1703,6 +1718,14 @@ mod tests {
     fn test_autocomplete_array_method() {
         test("#().", -1).must_include(["insert", "remove", "len", "all"]);
         test("#{ let x = (1, 2, 3); x. }", -3).must_include(["at", "push", "pop"]);
+    }
+
+    /// Instances of custom types complete their type's functions, the methods
+    /// of content, and their fields.
+    #[test]
+    fn test_autocomplete_custom_type() {
+        let text = "#let type point(x, y) = { let norm(p) = p.x }\n#point(1, 2).";
+        test(text, -1).must_include(["norm", "fields", "func", "x", "y"]);
     }
 
     /// Test that extra spaces before a '.' don't cause autocompletion in markup

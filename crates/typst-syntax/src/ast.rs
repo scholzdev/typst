@@ -2511,13 +2511,15 @@ node! {
     struct LetBinding
 }
 
-/// The kind of a let binding, either a normal one or a closure.
+/// The kind of a let binding: a normal one, a closure, or a type definition.
 #[derive(Debug)]
 pub enum LetBindingKind<'a> {
     /// A normal binding: `let x = 1`.
     Normal(Pattern<'a>),
     /// A closure binding: `let f(x) = 1`.
     Closure(Ident<'a>),
+    /// A type definition: `let type point(x, y) = { .. }`.
+    Type(TypeDef<'a>),
 }
 
 impl<'a> LetBindingKind<'a> {
@@ -2526,6 +2528,7 @@ impl<'a> LetBindingKind<'a> {
         match self {
             LetBindingKind::Normal(pattern) => pattern.bindings(),
             LetBindingKind::Closure(ident) => vec![ident],
+            LetBindingKind::Type(def) => vec![def.name()],
         }
     }
 }
@@ -2533,6 +2536,10 @@ impl<'a> LetBindingKind<'a> {
 impl<'a> LetBinding<'a> {
     /// The kind of the let binding.
     pub fn kind(self) -> LetBindingKind<'a> {
+        if let Some(def) = self.0.try_cast_first::<TypeDef>() {
+            return LetBindingKind::Type(def);
+        }
+
         match self.0.cast_first() {
             Pattern::Normal(Expr::Closure(closure)) => {
                 LetBindingKind::Closure(closure.name().unwrap_or_else(Ident::placeholder))
@@ -2549,7 +2556,34 @@ impl<'a> LetBinding<'a> {
             }
             LetBindingKind::Normal(_) => self.0.try_cast_first(),
             LetBindingKind::Closure(_) => self.0.try_cast_first(),
+            LetBindingKind::Type(_) => Option::None,
         }
+    }
+}
+
+node! {
+    /// A type definition in a let binding: `type point(x, y) = { .. }`.
+    struct TypeDef
+}
+
+impl<'a> TypeDef<'a> {
+    /// The name of the type.
+    pub fn name(self) -> Ident<'a> {
+        self.0
+            .children()
+            .filter_map(SyntaxNode::cast)
+            .nth(1)
+            .unwrap_or_else(Ident::placeholder)
+    }
+
+    /// The fields of the type, written as parameters.
+    pub fn params(self) -> Params<'a> {
+        self.0.cast_first()
+    }
+
+    /// The body of the type, which defines its scope and default show rule.
+    pub fn body(self) -> Option<CodeBlock<'a>> {
+        self.0.try_cast_last()
     }
 }
 

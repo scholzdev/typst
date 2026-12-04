@@ -193,9 +193,33 @@ impl<'a> PrettyPrinter<'a> {
         self.convert_flow_like(ctx, let_binding.to_untyped(), |ctx, child| {
             if child.kind() == SyntaxKind::Eq {
                 FlowItem::spaced(self.arena.text("="))
+            } else if let Some(def) = child.cast() {
+                FlowItem::spaced(self.convert_type_def(ctx, def))
             } else if let Some(pattern) = child.cast() {
                 // Must try pattern before expr
                 FlowItem::spaced(self.convert_pattern(ctx, pattern))
+            } else {
+                FlowItem::none()
+            }
+        })
+    }
+
+    /// Converts a type definition, `type name(fields) = { body }`.
+    fn convert_type_def(&'a self, ctx: Context, def: TypeDef<'a>) -> ArenaDoc<'a> {
+        let mut seen_keyword = false;
+        self.convert_flow_like(ctx, def.to_untyped(), |ctx, child| {
+            if child.kind() == SyntaxKind::Eq {
+                FlowItem::spaced(self.arena.text("="))
+            } else if let Some(ident) = child.cast::<Ident>() {
+                if seen_keyword.replace(true) {
+                    FlowItem::spaced_tight(self.convert_ident(ident))
+                } else {
+                    FlowItem::spaced(self.arena.text("type"))
+                }
+            } else if let Some(params) = child.cast() {
+                FlowItem::tight_spaced(self.convert_params(ctx, params, false))
+            } else if let Some(block) = child.cast() {
+                FlowItem::spaced(self.convert_code_block(ctx, block))
             } else {
                 FlowItem::none()
             }

@@ -134,6 +134,17 @@ fn test_used_binding() {
     assert_eq!(lint("#let t = int\n#match 2 { n is t => n, _ => none }"), []);
     assert_eq!(lint("#{ let _x = 1 }"), []);
     assert_eq!(lint("#{ let x = (a: 1); x.a = 2 }"), []);
+    assert_eq!(lint("#let n = 1\n#let type p(x is int: n)\n#p()"), []);
+    assert_eq!(lint("#let type p(x) = { let zero = p(0) }\n#p.zero"), []);
+    assert_eq!(lint("#let type p(x) = { let helper = 1 }\n#p(1)"), []);
+}
+
+#[test]
+fn test_unused_type() {
+    assert_eq!(
+        lint("#let type p(x) = { let zero = p(0) }"),
+        [lint_found("unused-binding", "p")]
+    );
 }
 
 #[test]

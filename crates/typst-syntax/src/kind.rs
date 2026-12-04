@@ -337,6 +337,8 @@ pub enum SyntaxKind {
     TypeHint,
     /// A destructuring assignment expression: `(x, y) = (1, 2)`.
     DestructAssignment,
+    /// A type definition in a let binding: `type point(x, y) = { .. }`.
+    TypeDef,
 }
 
 impl SyntaxKind {
@@ -591,6 +593,7 @@ impl SyntaxKind {
             Self::TypedPattern => "typed pattern",
             Self::TypeHint => "type hint",
             Self::DestructAssignment => "destructuring assignment expression",
+            Self::TypeDef => "type definition",
         }
     }
 }
@@ -803,6 +806,7 @@ impl SyntaxKind {
             Self::TypedPattern => Known(Code),
             Self::TypeHint => Known(Code),
             Self::DestructAssignment => Known(Code),
+            Self::TypeDef => Known(Code),
         }
     }
 }

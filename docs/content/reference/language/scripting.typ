@@ -187,6 +187,45 @@ The `{is}` operator tests whether a value matches a type pattern exactly, withou
 
 In a `{match}` arm, `{n is int}` fits only values that match exactly. Because `|` separates the arm's alternatives, a union in a match arm needs parentheses: `{n is (int | float)}`.
 
+= Custom types <custom-types>
+With `{let type}`, you can define your own type. Its parameter list declares the type's _fields._ Calling the type creates an _instance_ of it, which is content and can be placed in the document like any other element.
+
+```example
+#let type point(x is int | float, y is int | float)
+
+#let p = point(1, 2)
+#p.x, #p.y \
+#type(p) \
+#(p is point)
+```
+
+A positional parameter is a required field. A named parameter is an optional field whose value is the default if a call doesn't set it. Fields can have @reference:scripting:type-hints[type hints], which are checked and applied when an instance is created. A type cannot have an argument sink or destructure its parameters. As with other content, `{p.fields()}` returns the fields that were set and `{p.has("x")}` checks for one.
+
+The optional body of a type, written as a code block after `{=}`, defines its scope. Every binding in it can be accessed on the type, and every function in it can be called as a method on an instance, which is then passed as the first argument. Within the body, the type is available under its name.
+
+```example
+#let type point(x, y) = {
+  let zero = point(0, 0)
+  let add(a, b) = point(a.x + b.x, a.y + b.y)
+}
+
+#let p = point(1, 2).add(point(3, 4))
+#p.x, #p.y \
+#(point.zero == point(0, 0))
+```
+
+A `{show}` rule without a selector in the body is the type's _default show rule._ It is a function that receives the instance and returns what it looks like in the document. It runs with @reference:context[context]. Without a default show rule, an instance shows its representation.
+
+```example
+#let type badge(body, fill: aqua) = {
+  show: it => box(fill: it.fill, inset: 3pt, it.body)
+}
+
+#badge[New] #badge(fill: yellow)[Beta]
+```
+
+Two types are equal if they come from the same definition with the same captured values. Evaluating a definition again, for example in a function that is called twice, yields the same type. Besides bindings and the default show rule, the body cannot produce a value.
+
 = Loops <loops>
 With loops, you can repeat content or compute something iteratively. Typst supports two types of loops: `{for}` and `{while}` loops. The former iterate over a specified collection whereas the latter iterate as long as a condition stays fulfilled. Just like blocks, loops _join_ the results from each iteration into one value.
 

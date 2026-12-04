@@ -7,7 +7,7 @@ use std::sync::{Arc, LazyLock};
 
 use comemo::{Tracked, TrackedMut};
 use ecow::{EcoString, eco_format};
-use either::Either;
+
 use typst_syntax::{Span, Spanned, SyntaxNode, ast};
 use typst_utils::{DefSite, LazyHash, Static, singleton};
 
@@ -16,9 +16,9 @@ use crate::diag::{
 };
 use crate::engine::Engine;
 use crate::foundations::{
-    Args, BindingAccess, BindingGuard, Bytes, CastInfo, Content, Context, Element,
-    FromValue, IntoArgs, Pattern, PluginFunc, Repr, Scope, Selector, Since, Type, Value,
-    cast, scope, ty,
+    Args, BindingAccess, BindingGuard, Bytes, CastInfo, Content, Context, CustomType,
+    Element, FromValue, IntoArgs, Pattern, PluginFunc, Repr, Scope, Selector, Since,
+    Type, Value, cast, scope, ty,
 };
 
 /// A mapping from argument values to a return value.
@@ -160,6 +160,8 @@ enum FuncInner {
     Plugin(Arc<PluginFunc>),
     /// A nested function with pre-applied arguments.
     With(Arc<With>),
+    /// The constructor of a custom type.
+    Custom(CustomType),
 }
 
 impl FuncInner {
@@ -171,6 +173,7 @@ impl FuncInner {
             Self::Closure(closure) => closure.params_span,
             Self::Plugin(_) => Span::detached(),
             Self::With(with) => with.params_span,
+            Self::Custom(_) => Span::detached(),
         }
     }
 }
@@ -201,6 +204,7 @@ impl Func {
             FuncInner::Closure(closure) => closure.name(),
             FuncInner::Plugin(func) => Some(func.name()),
             FuncInner::With(with) => with.func.name(),
+            FuncInner::Custom(ty) => Some(ty.name()),
         }
     }
 
@@ -214,6 +218,7 @@ impl Func {
             FuncInner::Closure(_) => None,
             FuncInner::Plugin(_) => None,
             FuncInner::With(with) => with.func.title(),
+            FuncInner::Custom(_) => None,
         }
     }
 
@@ -225,6 +230,7 @@ impl Func {
             FuncInner::Closure(_) => None,
             FuncInner::Plugin(_) => None,
             FuncInner::With(with) => with.func.since(),
+            FuncInner::Custom(_) => None,
         }
     }
 
@@ -236,6 +242,7 @@ impl Func {
             FuncInner::Closure(_) => None,
             FuncInner::Plugin(_) => None,
             FuncInner::With(with) => with.func.docs(),
+            FuncInner::Custom(_) => None,
         }
     }
 
@@ -248,22 +255,21 @@ impl Func {
     }
 
     /// Get details about this function's parameters if available.
-    pub fn params(&self) -> impl Iterator<Item = ParamInfo> {
+    pub fn params(&self) -> Box<dyn Iterator<Item = ParamInfo> + '_> {
         match &self.inner {
             FuncInner::Native(native) => {
-                Either::Left(native.0.params.iter().map(ParamInfo::Native))
+                Box::new(native.0.params.iter().map(ParamInfo::Native))
             }
             FuncInner::Element(elem) => {
-                Either::Left(elem.params().iter().map(ParamInfo::Native))
+                Box::new(elem.params().iter().map(ParamInfo::Native))
             }
             FuncInner::Closure(closure) => {
-                Either::Right(Either::Left(closure.params().map(ParamInfo::Closure)))
+                Box::new(closure.params().map(ParamInfo::Closure))
             }
-            FuncInner::Plugin(_) => {
-                Either::Right(Either::Right([ParamInfo::Plugin].into_iter()))
-            }
+            FuncInner::Plugin(_) => Box::new([ParamInfo::Plugin].into_iter()),
             // TODO: We could take into account the known arguments.
             FuncInner::With(with) => with.func.params(),
+            FuncInner::Custom(ty) => Box::new(ty.params()),
         }
     }
 
@@ -276,7 +282,7 @@ impl Func {
     pub fn returns(&self) -> Option<&'static CastInfo> {
         match &self.inner {
             FuncInner::Native(native) => Some(&native.0.returns),
-            FuncInner::Element(_) => {
+            FuncInner::Element(_) | FuncInner::Custom(_) => {
                 Some(singleton!(CastInfo, CastInfo::Type(Type::of::<Content>())))
             }
             FuncInner::Closure(_) => None,
@@ -293,6 +299,7 @@ impl Func {
             FuncInner::Closure(_) => &[],
             FuncInner::Plugin(_) => &[],
             FuncInner::With(with) => with.func.keywords(),
+            FuncInner::Custom(_) => &[],
         }
     }
 
@@ -315,6 +322,7 @@ impl Func {
             FuncInner::Closure(_) => None,
             FuncInner::Plugin(_) => None,
             FuncInner::With(with) => with.func.scope(),
+            FuncInner::Custom(_) => None,
         }
     }
 
@@ -429,6 +437,11 @@ impl Func {
                 args.items = with.args.items.iter().cloned().chain(args.items).collect();
                 with.func.call_impl(engine, context, args)
             }
+            FuncInner::Custom(ty) => {
+                let value = ty.construct(&mut args, context.styles().ok())?;
+                args.finish()?;
+                Ok(Value::Content(value))
+            }
         }
     }
 
@@ -534,6 +547,7 @@ impl Repr for Func {
             FuncInner::Closure(closure) => closure.name().unwrap_or(DEFAULT).into(),
             FuncInner::Plugin(func) => func.name().clone(),
             FuncInner::With(_) => DEFAULT.into(),
+            FuncInner::Custom(ty) => ty.name().into(),
         }
     }
 }
@@ -583,6 +597,12 @@ impl From<Element> for Func {
 impl From<Closure> for Func {
     fn from(closure: Closure) -> Self {
         FuncInner::Closure(Arc::new(LazyHash::new(closure))).into()
+    }
+}
+
+impl From<CustomType> for Func {
+    fn from(ty: CustomType) -> Self {
+        FuncInner::Custom(ty).into()
     }
 }
 

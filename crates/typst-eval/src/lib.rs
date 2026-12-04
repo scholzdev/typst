@@ -6,6 +6,7 @@ mod access;
 mod binding;
 mod call;
 mod code;
+mod custom;
 mod flow;
 mod import;
 mod markup;

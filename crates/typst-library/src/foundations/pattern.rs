@@ -104,7 +104,11 @@ impl Pattern {
     /// The style chain is used to resolve fields of selectors with `where`.
     pub fn test(&self, value: &Value, styles: Option<StyleChain>) -> bool {
         match self {
-            Self::Type(ty) => value.ty() == *ty,
+            Self::Type(ty) => {
+                value.ty() == *ty
+                    || (matches!(value, Value::Content(_))
+                        && *ty == Type::of::<Content>())
+            }
             Self::Selector(selector) => {
                 matches!(value, Value::Content(content) if selector.matches(content, styles))
             }

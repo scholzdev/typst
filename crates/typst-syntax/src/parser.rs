@@ -814,7 +814,20 @@ fn let_binding(p: &mut Parser) {
     let mut closure = false;
     let mut other = false;
 
-    if p.eat_if(SyntaxKind::Ident) {
+    if p.at(SyntaxKind::Ident) && p.current_text() == "type" {
+        p.eat();
+        if p.at(SyntaxKind::Ident) && !p.had_newline() {
+            type_def(p, m2);
+            p.wrap(m, SyntaxKind::LetBinding);
+            return;
+        }
+        if p.directly_at(SyntaxKind::LeftParen) {
+            params(p);
+            closure = true;
+        } else if binding_type_hint(p, m2, false) {
+            p.wrap(m2, SyntaxKind::TypedPattern);
+        }
+    } else if p.eat_if(SyntaxKind::Ident) {
         if p.directly_at(SyntaxKind::LeftParen) {
             params(p);
             closure = true;
@@ -839,6 +852,27 @@ fn let_binding(p: &mut Parser) {
     }
 
     p.wrap(m, SyntaxKind::LetBinding);
+}
+
+/// Parses the rest of a type definition after `let type`:
+/// `point(x is int, y is int: 0) = { .. }`.
+fn type_def(p: &mut Parser, m: Marker) {
+    p.assert(SyntaxKind::Ident);
+    if p.directly_at(SyntaxKind::LeftParen) {
+        params(p);
+    } else {
+        p.expected("parameters");
+    }
+
+    if p.eat_if(SyntaxKind::Eq) {
+        if p.at(SyntaxKind::LeftBrace) {
+            code_block(p);
+        } else {
+            p.expected("code block");
+        }
+    }
+
+    p.wrap(m, SyntaxKind::TypeDef);
 }
 
 /// Parses a set rule: `set text(...)`.

@@ -7,8 +7,8 @@ use ecow::{EcoString, eco_format};
 use typst_utils::DefSite;
 
 use crate::foundations::{
-    Container, Content, FieldVtable, Fold, FoldFn, IntoValue, NativeElement, Packed,
-    Property, Reflect, Repr, Resolve, StyleChain, Styles,
+    Container, Content, CustomElem, FieldVtable, Fold, FoldFn, IntoValue, NativeElement,
+    Packed, Property, Reflect, Repr, Resolve, StyleChain, Styles,
 };
 
 /// An accessor for the `I`-th field of the element `E`. Values of this type are
@@ -577,7 +577,10 @@ impl FieldAccessError {
     /// Formats the error message given the content and the field name.
     #[cold]
     pub fn message(self, content: &Content, field: &str) -> EcoString {
-        let elem_name = content.elem().name();
+        let elem_name = match content.to_packed::<CustomElem>() {
+            Some(custom) => custom.ty.name(),
+            None => content.elem().name(),
+        };
         match self {
             FieldAccessError::Unknown => {
                 eco_format!("{elem_name} does not have field {}", field.repr())

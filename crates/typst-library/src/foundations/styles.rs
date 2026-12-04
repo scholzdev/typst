@@ -1053,6 +1053,7 @@ impl NativeRuleMap {
             // ContextElem is as special as SequenceElem and StyledElem and
             // could, in theory, also be special cased in realization.
             rules.register(target, crate::foundations::CONTEXT_RULE);
+            rules.register(target, crate::foundations::CUSTOM_RULE);
 
             // CounterDisplayElem only exists because the compiler can't
             // currently express the equivalent of `context

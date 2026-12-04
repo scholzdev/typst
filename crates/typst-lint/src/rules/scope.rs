@@ -118,6 +118,9 @@ impl Resolver {
             }
 
             Some(ast::Expr::LetBinding(binding)) => {
+                if let ast::LetBindingKind::Type(def) = binding.kind() {
+                    self.visit_type_def(def);
+                }
                 if let Some(init) = binding.init() {
                     self.visit(init.to_untyped());
                 }
@@ -221,6 +224,26 @@ impl Resolver {
             }
             ast::Pattern::Normal(_) | ast::Pattern::Placeholder(_) => {}
         }
+    }
+
+    /// Visits a type definition. Its field hints and defaults are evaluated
+    /// first. The body sees the type under its name, and its bindings are
+    /// members of the type, so they are never reported as unused.
+    fn visit_type_def(&mut self, def: ast::TypeDef) {
+        for param in def.params().children() {
+            if let Some(hint) = param.hint() {
+                self.visit(hint.to_untyped());
+            }
+            if let ast::Param::Named(named) = param {
+                self.visit(named.expr().to_untyped());
+            }
+        }
+
+        let Some(body) = def.body() else { return };
+        self.enter();
+        self.define(def.name(), Kind::Other);
+        self.visit(body.body().to_untyped());
+        self.scopes.pop();
     }
 
     fn enter(&mut self) {
