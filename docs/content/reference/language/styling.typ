@@ -103,6 +103,9 @@ Instead of a function, the right-hand side of a show rule can also take a litera
 - *Label:* `{show <intro>: ..}` \
   Select and transform elements that have the specified label. See the documentation of the @label[`label` type] for more details.
 
+- *Within an ancestor:* `{show raw.within(figure): ..}` \
+  Transform only elements that are contained in an element matching another selector. See the documentation of @selector.within[`within`] for more details.
+
 ```example
 #show "Project": smallcaps
 #show "badly": "great"

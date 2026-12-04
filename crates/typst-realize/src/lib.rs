@@ -7,6 +7,7 @@
 use std::borrow::Cow;
 use std::cell::LazyCell;
 use std::slice::SliceIndex;
+use std::sync::Arc;
 
 use arrayvec::ArrayVec;
 use bumpalo::Bump;
@@ -18,8 +19,9 @@ use typst_library::diag::{At, SourceResult, bail, warning};
 use typst_library::engine::Engine;
 use typst_library::foundations::{
     Chainable, Content, Context, ContextElem, Element, NativeElement, NativeShowRule,
-    Packed, Recipe, RecipeIndex, Selector, SequenceElem, ShowSet, Style, StyleChain,
-    StyledElem, Styles, SymbolElem, Synthesize, Target, TargetElem, Transformation,
+    Packed, Recipe, RecipeIndex, Regex, Selector, SequenceElem, ShowSet, Style,
+    StyleChain, StyledElem, Styles, SymbolElem, Synthesize, Target, TargetElem,
+    Transformation,
 };
 use typst_library::introspection::{LocationKey, SplitLocator, Tag, TagElem, TagFlags};
 use typst_library::layout::{
@@ -179,6 +181,9 @@ struct Verdict<'a> {
     map: Styles,
     /// An optional show rule transformation to apply to the element.
     step: Option<ShowStep<'a>>,
+    /// The ancestor selectors of the active `within` show rules. Only
+    /// collected for elements that aren't prepared yet.
+    ancestors: Vec<&'a Arc<Selector>>,
 }
 
 /// A show rule transformation to apply to the element.
@@ -366,7 +371,8 @@ fn visit_show_rules<'a>(
     styles: StyleChain<'a>,
 ) -> SourceResult<bool> {
     // Determines whether and how to proceed with show rule application.
-    let Some(Verdict { prepared, mut map, step }) = verdict(s.engine, content, styles)
+    let Some(Verdict { prepared, mut map, step, ancestors }) =
+        verdict(s.engine, content, styles)
     else {
         return Ok(false);
     };
@@ -379,6 +385,7 @@ fn visit_show_rules<'a>(
     let mut tags = None;
     if !prepared {
         tags = prepare(s.engine, s.locator, output.to_mut(), &mut map, styles)?;
+        mark_ancestor(&output, &ancestors, styles, &mut map);
     }
 
     // Apply a show rule step, if there is one.
@@ -452,6 +459,7 @@ fn verdict<'a>(
     let prepared = elem.is_prepared();
     let mut map = Styles::new();
     let mut step = None;
+    let mut ancestors = Vec::new();
 
     // Do pre-synthesis on a cloned element to be able to match on synthesized
     // fields before real synthesis runs (during preparation). It's really
@@ -475,6 +483,10 @@ fn verdict<'a>(
     let depth = LazyCell::new(|| styles.recipes().count());
 
     for (r, recipe) in styles.recipes().enumerate() {
+        if !prepared && let Some(selector) = recipe.selector() {
+            selector.visit_ancestors(&mut |ancestor| ancestors.push(ancestor));
+        }
+
         // We're not interested in recipes that don't match.
         if !recipe
             .selector()
@@ -536,7 +548,7 @@ fn verdict<'a>(
         return None;
     }
 
-    Some(Verdict { prepared, map, step })
+    Some(Verdict { prepared, map, step, ancestors })
 }
 
 /// This is only executed the first time an element is visited.
@@ -596,6 +608,22 @@ fn prepare(
     elem.mark_prepared();
 
     Ok(tags)
+}
+
+/// Marks the element's output as being within it for each ancestor selector
+/// of an active `within` show rule that matches the element.
+fn mark_ancestor(
+    elem: &Content,
+    ancestors: &[&Arc<Selector>],
+    styles: StyleChain,
+    map: &mut Styles,
+) {
+    let Some(loc) = elem.location() else { return };
+    for (i, &ancestor) in ancestors.iter().enumerate() {
+        if !ancestors[..i].contains(&ancestor) && ancestor.matches(elem, Some(styles)) {
+            map.push(Style::Ancestor(ancestor.clone(), loc));
+        }
+    }
 }
 
 /// Handles a styled element.
@@ -1350,7 +1378,7 @@ fn find_regex_match_in_str<'a>(
     for entry in styles.entries() {
         let recipe = match &**entry {
             Style::Recipe(recipe) => recipe,
-            Style::Property(_) => continue,
+            Style::Property(_) | Style::Ancestor(..) => continue,
             Style::Revocation(index) => {
                 revoked.insert(index.0);
                 continue;
@@ -1358,7 +1386,10 @@ fn find_regex_match_in_str<'a>(
         };
         r += 1;
 
-        let Some(Selector::Regex(regex)) = recipe.selector() else { continue };
+        let Some(regex) = recipe.selector().and_then(|sel| regex_selector(sel, styles))
+        else {
+            continue;
+        };
         let Some(m) = regex.find(text) else { continue };
 
         // Make sure we don't get any empty matches.
@@ -1390,6 +1421,18 @@ fn find_regex_match_in_str<'a>(
         recipe,
         styles,
     })
+}
+
+/// The regex of a regex selector, possibly restricted with `within`, that
+/// applies to text with the given styles.
+fn regex_selector<'a>(selector: &'a Selector, styles: StyleChain) -> Option<&'a Regex> {
+    match selector {
+        Selector::Regex(regex) => Some(regex),
+        Selector::Within { selector, ancestor } => {
+            regex_selector(selector, styles).filter(|_| styles.is_within(ancestor, None))
+        }
+        _ => None,
+    }
 }
 
 /// Visit a regular expression match and any surrounding textual elements.

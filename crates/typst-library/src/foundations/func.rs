@@ -17,8 +17,8 @@ use crate::diag::{
 use crate::engine::Engine;
 use crate::foundations::{
     Args, BindingAccess, BindingGuard, Bytes, CastInfo, Content, Context, Element,
-    FromValue, IntoArgs, Pattern, PluginFunc, Repr, Scope, Selector, Since, Type, Value,
-    cast, scope, ty,
+    FromValue, IntoArgs, LocatableSelector, Pattern, PluginFunc, Repr, Scope, Selector,
+    Since, Type, Value, cast, scope, ty,
 };
 
 /// A mapping from argument values to a return value.
@@ -516,6 +516,34 @@ impl Func {
             .collect::<StrResult<smallvec::SmallVec<_>>>()?;
 
         Ok(element.where_(fields))
+    }
+
+    /// Returns a selector that filters for elements belonging to this function
+    /// that are contained within an element matching the `ancestor` selector.
+    ///
+    /// This is a shorthand for
+    /// `{selector(func).within(ancestor)}`. See @selector.within for details.
+    ///
+    /// ```example
+    /// #show raw.within(figure): set text(red)
+    ///
+    /// Inline `raw` text.
+    /// #figure(
+    ///   `raw` + [ in a figure],
+    ///   caption: [The caption],
+    /// )
+    /// ```
+    #[func(since = "unreleased")]
+    pub fn within(
+        self,
+        /// Only elements that are descendants of an element matching this
+        /// selector are selected.
+        ancestor: LocatableSelector,
+    ) -> StrResult<Selector> {
+        let element = self
+            .to_element()
+            .ok_or("`within()` can only be called on element functions")?;
+        Ok(Selector::Elem(element, None).within(ancestor))
     }
 }
 

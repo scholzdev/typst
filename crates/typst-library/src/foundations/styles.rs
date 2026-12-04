@@ -1,6 +1,7 @@
 use std::any::{Any, TypeId};
 use std::fmt::{self, Debug, Formatter};
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 use std::{mem, ptr};
 
 use comemo::Tracked;
@@ -17,7 +18,7 @@ use crate::foundations::{
     Content, Context, Element, Field, Func, NativeElement, OneOrMultiple, Packed,
     RefableProperty, Repr, Selector, SettableProperty, Target, Value, cast, ty,
 };
-use crate::introspection::TagElem;
+use crate::introspection::{Location, TagElem};
 
 /// A list of style properties.
 #[ty(cast)]
@@ -103,7 +104,7 @@ impl Styles {
             match &mut **entry {
                 Style::Property(property) => property.outside = true,
                 Style::Recipe(recipe) => recipe.outside = true,
-                Style::Revocation(_) => {}
+                Style::Revocation(_) | Style::Ancestor(..) => {}
             }
         }
         self
@@ -232,6 +233,10 @@ pub enum Style {
     /// place we need it for the moment. Normal show rules use guards directly
     /// on elements instead.
     Revocation(RecipeIndex),
+    /// Marks the styled content as being within the element at the location,
+    /// which matches the selector. Only added for the ancestor selectors of
+    /// active `within` show rules.
+    Ancestor(Arc<Selector>, Location),
 }
 
 impl Style {
@@ -256,7 +261,7 @@ impl Style {
         match self {
             Self::Property(property) => property.span,
             Self::Recipe(recipe) => recipe.span,
-            Self::Revocation(_) => Span::detached(),
+            Self::Revocation(_) | Self::Ancestor(..) => Span::detached(),
         }
     }
 
@@ -269,7 +274,7 @@ impl Style {
                 Some(Selector::Elem(elem, _)) => Some(elem),
                 _ => None,
             },
-            Style::Revocation(_) => None,
+            Style::Revocation(_) | Style::Ancestor(..) => None,
         }
     }
 
@@ -279,7 +284,7 @@ impl Style {
         match self {
             Self::Property(property) => property.liftable,
             Self::Recipe(_) => true,
-            Self::Revocation(_) => false,
+            Self::Revocation(_) | Self::Ancestor(..) => false,
         }
     }
 
@@ -289,7 +294,7 @@ impl Style {
         match self {
             Self::Property(property) => property.outside,
             Self::Recipe(recipe) => recipe.outside,
-            Self::Revocation(_) => false,
+            Self::Revocation(_) | Self::Ancestor(..) => false,
         }
     }
 
@@ -305,6 +310,9 @@ impl Debug for Style {
             Self::Property(property) => property.fmt(f),
             Self::Recipe(recipe) => recipe.fmt(f),
             Self::Revocation(guard) => guard.fmt(f),
+            Self::Ancestor(selector, loc) => {
+                write!(f, "Ancestor({}, {loc:?})", selector.repr())
+            }
         }
     }
 }
@@ -725,6 +733,18 @@ impl<'a> StyleChain<'a> {
     /// Iterate over the recipes in the chain.
     pub fn recipes(self) -> impl Iterator<Item = &'a Recipe> {
         self.entries().filter_map(|style| style.recipe())
+    }
+
+    /// Whether the chain marks its content as being within an element that
+    /// matches the `ancestor` selector, other than the element at `exclude`.
+    pub fn is_within(self, ancestor: &Arc<Selector>, exclude: Option<Location>) -> bool {
+        self.entries().any(|style| match &**style {
+            Style::Ancestor(selector, loc) => {
+                (Arc::ptr_eq(selector, ancestor) || selector == ancestor)
+                    && Some(*loc) != exclude
+            }
+            _ => false,
+        })
     }
 
     /// Iterate over the links of the chain.

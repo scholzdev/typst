@@ -9,10 +9,12 @@ use typst_syntax::Span;
 use crate::diag::{At, HintedStrResult, SourceResult, StrResult, bail};
 use crate::engine::Engine;
 use crate::foundations::{
-    CastInfo, Content, Context, Dict, Element, FromValue, Func, Label, Reflect, Regex,
-    Repr, Str, StyleChain, Symbol, Type, Value, cast, func, repr, scope, ty,
+    CastInfo, Content, Context, Dict, Element, FromValue, Func, Label, NativeElement,
+    Reflect, Regex, Repr, Str, StyleChain, Symbol, Type, Value, cast, func, repr, scope,
+    ty,
 };
 use crate::introspection::{Location, QueryUniqueIntrospection};
+use crate::model::ParElem;
 
 /// A helper macro to create a field selector used in [`Selector::Elem`]
 #[macro_export]
@@ -98,8 +100,6 @@ pub enum Selector {
     /// Matches all matches of `selector` after `start`.
     After { selector: Arc<Self>, start: Arc<Self>, inclusive: bool },
     /// Matches all matches of `selector` that are strictly within `ancestor`.
-    ///
-    /// This is not yet exposed, but used internally.
     Within { selector: Arc<Self>, ancestor: Arc<Self> },
 }
 
@@ -146,11 +146,38 @@ impl Selector {
                 selectors.iter().all(move |sel| sel.matches(target, styles))
             }
             Self::Location(location) => target.location() == Some(*location),
+            Self::Within { selector, ancestor } => {
+                selector.matches(target, styles)
+                    && styles.is_some_and(|styles| {
+                        styles.is_within(ancestor, target.location())
+                    })
+            }
             // Not supported here.
-            Self::Regex(_)
-            | Self::Before { .. }
-            | Self::After { .. }
-            | Self::Within { .. } => false,
+            Self::Regex(_) | Self::Before { .. } | Self::After { .. } => false,
+        }
+    }
+
+    /// Calls `f` with the ancestor selector of each `within` in this selector.
+    pub fn visit_ancestors<'a>(&'a self, f: &mut impl FnMut(&'a Arc<Self>)) {
+        match self {
+            Self::Within { selector, ancestor } => {
+                f(ancestor);
+                selector.visit_ancestors(f);
+                ancestor.visit_ancestors(f);
+            }
+            Self::Or(selectors) | Self::And(selectors) => {
+                for selector in selectors {
+                    selector.visit_ancestors(f);
+                }
+            }
+            Self::Before { selector, .. } | Self::After { selector, .. } => {
+                selector.visit_ancestors(f);
+            }
+            Self::Elem(..)
+            | Self::Location(_)
+            | Self::Label(_)
+            | Self::Regex(_)
+            | Self::Can(_) => {}
         }
     }
 }
@@ -279,8 +306,33 @@ impl Selector {
     ///   ```
     /// )
     ///
-    /// _Note:_ This selector is currently only supported with introspection
-    /// functions, not in show rules.
+    /// In show rules, the selector applies to everything that the ancestor
+    /// shows, including content laid out later, like the body of a figure.
+    /// A few differences to queries apply there:
+    /// - The show rule must already be in effect where the ancestor appears.
+    ///   A rule written inside the ancestor's own content does not see it.
+    /// - Paragraphs cannot be ancestors, because a paragraph is only formed
+    ///   after its content was shown. To style something in a particular
+    ///   paragraph, give it a labelled container and select within the label
+    ///   instead.
+    /// - Footnote entries are laid out with the styles of the page, so they
+    ///   are not within the footnote's ancestors.
+    ///
+    /// #example(
+    ///   title: "Styling elements within other elements",
+    ///   ```
+    ///   #show selector(emph).within(heading): set text(blue)
+    ///   #show raw.within(figure): set text(red)
+    ///
+    ///   = Some _emphasized_ heading
+    ///   An _emphasized_ word and `raw` text.
+    ///
+    ///   #figure(
+    ///     `let x = 1`,
+    ///     caption: [Code with `raw` text],
+    ///   )
+    ///   ```
+    /// )
     #[func(since = "0.15.0")]
     pub fn within(
         self,
@@ -517,6 +569,10 @@ impl FromValue for ShowableSelector {
                         validate(selector, true)?;
                     }
                 }
+                Selector::Within { selector, ancestor } => {
+                    validate(selector, nested)?;
+                    validate_ancestor(ancestor)?;
+                }
                 Selector::Regex(_)
                 | Selector::Location(_)
                 | Selector::Can(_)
@@ -524,12 +580,37 @@ impl FromValue for ShowableSelector {
                 | Selector::After { .. } => {
                     bail!("this selector cannot be used with show")
                 }
-                Selector::Within { .. } => {
+            }
+            Ok(())
+        }
+
+        fn validate_ancestor(selector: &Selector) -> HintedStrResult<()> {
+            match selector {
+                Selector::Elem(elem, _) if *elem == ParElem::ELEM => {
                     bail!(
-                        "this selector cannot currently be used with show";
-                        hint: "support for this is planned for the future";
+                        "show rules cannot select elements within paragraphs";
+                        hint: "paragraphs are only formed after their content was shown";
+                        hint: "try wrapping the content in a labelled block and \
+                               selecting within the label instead";
                     )
                 }
+                Selector::Or(list) | Selector::And(list) => {
+                    for selector in list {
+                        validate_ancestor(selector)?;
+                    }
+                }
+                Selector::Within { selector, ancestor } => {
+                    validate_ancestor(selector)?;
+                    validate_ancestor(ancestor)?;
+                }
+                Selector::Before { .. } | Selector::After { .. } => {
+                    bail!("this selector cannot be used as an ancestor in show rules")
+                }
+                Selector::Elem(..)
+                | Selector::Location(_)
+                | Selector::Label(_)
+                | Selector::Regex(_)
+                | Selector::Can(_) => {}
             }
             Ok(())
         }
