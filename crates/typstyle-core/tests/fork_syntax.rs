@@ -1,6 +1,6 @@
 //! Tests for the syntax this fork adds to Typst: `match` expressions,
-//! or-patterns, typed patterns, `is` type hints, and the `is`, `is not`, and
-//! `|` operators.
+//! or-patterns, typed patterns, `is` type hints, the `is`, `is not`, and
+//! `|` operators, and revoke rules.
 
 use typstyle_core::{Config, Typstyle};
 
@@ -146,4 +146,21 @@ fn type_operators() {
         "#let y = x is not str and x is int | none\n",
     );
     check(80, "#let y = x not in (1, 2)", "#let y = x not in (1, 2)\n");
+}
+
+#[test]
+fn revoke_rules() {
+    check(80, "#revoke   raw", "#revoke raw\n");
+    check(80, "#revoke  set   heading", "#revoke set heading\n");
+    check(
+        80,
+        "#revoke heading.where( level:1 )  if  plain",
+        "#revoke heading.where(level: 1) if plain\n",
+    );
+    check(
+        80,
+        "#show link:it=>{revoke underline;it}",
+        "#show link: it => {\n  revoke underline\n  it\n}\n",
+    );
+    check(80, "#show link:revoke  underline", "#show link: revoke underline\n");
 }

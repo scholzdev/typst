@@ -104,6 +104,7 @@ impl Styles {
             match &mut **entry {
                 Style::Property(property) => property.outside = true,
                 Style::Recipe(recipe) => recipe.outside = true,
+                Style::Revoke(revoke) => revoke.outside = true,
                 Style::Revocation(_) | Style::Ancestor(..) => {}
             }
         }
@@ -227,6 +228,8 @@ pub enum Style {
     Property(Property),
     /// A show rule recipe.
     Recipe(Recipe),
+    /// Disables show or set rules from further out in the chain.
+    Revoke(Revoke),
     /// Disables a specific show rule recipe.
     ///
     /// Note: This currently only works for regex recipes since it's the only
@@ -261,6 +264,7 @@ impl Style {
         match self {
             Self::Property(property) => property.span,
             Self::Recipe(recipe) => recipe.span,
+            Self::Revoke(revoke) => revoke.span,
             Self::Revocation(_) | Self::Ancestor(..) => Span::detached(),
         }
     }
@@ -274,6 +278,11 @@ impl Style {
                 Some(Selector::Elem(elem, _)) => Some(elem),
                 _ => None,
             },
+            Style::Revoke(revoke) => match revoke.target {
+                RevokeTarget::Show(Selector::Elem(elem, _)) => Some(elem),
+                RevokeTarget::Show(_) => None,
+                RevokeTarget::Set(elem) => Some(elem),
+            },
             Style::Revocation(_) | Style::Ancestor(..) => None,
         }
     }
@@ -284,6 +293,7 @@ impl Style {
         match self {
             Self::Property(property) => property.liftable,
             Self::Recipe(_) => true,
+            Self::Revoke(_) => true,
             Self::Revocation(_) | Self::Ancestor(..) => false,
         }
     }
@@ -294,6 +304,7 @@ impl Style {
         match self {
             Self::Property(property) => property.outside,
             Self::Recipe(recipe) => recipe.outside,
+            Self::Revoke(revoke) => revoke.outside,
             Self::Revocation(_) | Self::Ancestor(..) => false,
         }
     }
@@ -309,6 +320,7 @@ impl Debug for Style {
         match self {
             Self::Property(property) => property.fmt(f),
             Self::Recipe(recipe) => recipe.fmt(f),
+            Self::Revoke(revoke) => revoke.fmt(f),
             Self::Revocation(guard) => guard.fmt(f),
             Self::Ancestor(selector, loc) => {
                 write!(f, "Ancestor({}, {loc:?})", selector.repr())
@@ -326,6 +338,12 @@ impl From<Property> for Style {
 impl From<Recipe> for Style {
     fn from(recipe: Recipe) -> Self {
         Self::Recipe(recipe)
+    }
+}
+
+impl From<Revoke> for Style {
+    fn from(revoke: Revoke) -> Self {
+        Self::Revoke(revoke)
     }
 }
 
@@ -366,6 +384,11 @@ impl Property {
     /// Whether this property is the given one.
     pub fn is(&self, elem: Element, id: u8) -> bool {
         self.elem == elem && self.id == id
+    }
+
+    /// The element the property belongs to.
+    pub fn elem(&self) -> Element {
+        self.elem
     }
 
     /// Whether this property belongs to the given element.
@@ -549,6 +572,73 @@ impl Debug for Recipe {
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 pub struct RecipeIndex(pub usize);
 
+/// A revoke rule, which disables show or set rules from further out in the
+/// style chain for the rest of its scope.
+#[derive(Clone, PartialEq, Hash)]
+pub struct Revoke {
+    /// What the rule revokes.
+    target: RevokeTarget,
+    /// The span that errors are reported with.
+    span: Span,
+    /// Whether the rule was applied outside of any show rule.
+    outside: bool,
+    /// For a revoke rule in a show-set rule, the index of that show rule.
+    /// The revoke rule then only disables the show rules defined before it,
+    /// even though it lands further in than all show rules in the chain.
+    before: Option<RecipeIndex>,
+}
+
+/// What a [`Revoke`] rule disables.
+#[derive(Debug, Clone, PartialEq, Hash)]
+pub enum RevokeTarget {
+    /// Show rules, both transformational and show-set, for elements matching
+    /// the selector.
+    Show(Selector),
+    /// Set rules and show-set styles for the element's properties.
+    Set(Element),
+}
+
+impl Revoke {
+    /// Create a new revoke rule.
+    pub fn new(target: RevokeTarget, span: Span) -> Self {
+        Self { target, span, outside: false, before: None }
+    }
+
+    /// Limits the rule to the show rules before the show-set rule with the
+    /// given index, which holds this rule.
+    pub fn before(self, index: RecipeIndex) -> Self {
+        Self { before: Some(index), ..self }
+    }
+
+    /// Whether this applies to the show rule with the given index from
+    /// further out in the chain.
+    pub fn covers(&self, index: RecipeIndex) -> bool {
+        self.before.is_none_or(|before| index.0 < before.0)
+    }
+
+    /// The selector whose show rules this disables, if it revokes show rules.
+    pub fn show_selector(&self) -> Option<&Selector> {
+        match &self.target {
+            RevokeTarget::Show(selector) => Some(selector),
+            RevokeTarget::Set(_) => None,
+        }
+    }
+
+    /// Whether this disables outer set rules for the given element.
+    pub fn revokes_set(&self, elem: Element) -> bool {
+        matches!(self.target, RevokeTarget::Set(revoked) if revoked == elem)
+    }
+}
+
+impl Debug for Revoke {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        match &self.target {
+            RevokeTarget::Show(selector) => write!(f, "Revoke({selector:?})"),
+            RevokeTarget::Set(elem) => write!(f, "Revoke(set {})", elem.name()),
+        }
+    }
+}
+
 /// A show rule transformation that can be applied to a match.
 #[derive(Clone, PartialEq, Hash)]
 pub enum Transformation {
@@ -672,10 +762,7 @@ impl<'a> StyleChain<'a> {
 
     /// Whether there is a style for the given field of the given element.
     pub fn has<E: NativeElement, const I: u8>(&self, _: Field<E, I>) -> bool {
-        let elem = E::ELEM;
-        self.entries()
-            .filter_map(|style| style.property())
-            .any(|property| property.is(elem, I))
+        self.properties(E::ELEM, I).next().is_some()
     }
 
     /// Retrieves a reference to a field, also taking into account the
@@ -705,10 +792,15 @@ impl<'a> StyleChain<'a> {
         self.properties(func, id).next()
     }
 
-    /// Iterate over all values for the given property in the chain.
+    /// Iterate over all values for the given property in the chain, up to
+    /// the innermost `revoke set` rule for the element.
     fn properties(self, func: Element, id: u8) -> impl Iterator<Item = &'a Block> {
         self.entries()
-            .filter_map(|style| style.property())
+            .map_while(move |style| match &**style {
+                Style::Revoke(revoke) if revoke.revokes_set(func) => None,
+                style => Some(style.property()),
+            })
+            .flatten()
             .filter(move |property| property.is(func, id))
             .map(|property| &property.value)
     }

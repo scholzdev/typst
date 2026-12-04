@@ -323,6 +323,14 @@ Within code blocks and expressions, new expressions can start without a leading 
   [`{show: template}`],
   [@reference:styling:show-rules[Styling]],
 
+  [Revoke rule],
+  [`{revoke raw}`],
+  [@reference:styling:revoke-rules[Styling]],
+
+  [Revoke-set rule],
+  [`{revoke set text}`],
+  [@reference:styling:revoke-rules[Styling]],
+
   [Context expression],
   [`{context text.lang}`],
   [@reference:context[Context]],

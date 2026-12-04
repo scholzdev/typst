@@ -735,6 +735,7 @@ fn code_primary(p: &mut Parser, atomic: bool) {
         SyntaxKind::Let => let_binding(p),
         SyntaxKind::Set => set_rule(p),
         SyntaxKind::Show => show_rule(p),
+        SyntaxKind::Revoke => revoke_rule(p),
         SyntaxKind::Context => contextual(p, atomic),
         SyntaxKind::If => conditional(p),
         SyntaxKind::Match => match_expr(p),
@@ -877,6 +878,18 @@ fn show_rule(p: &mut Parser) {
     }
 
     p.wrap(m, SyntaxKind::ShowRule);
+}
+
+/// Parses a revoke rule: `revoke raw` or `revoke set heading`.
+fn revoke_rule(p: &mut Parser) {
+    let m = p.marker();
+    p.assert(SyntaxKind::Revoke);
+    p.eat_if(SyntaxKind::Set);
+    code_expr(p);
+    if p.eat_if(SyntaxKind::If) {
+        code_expr(p);
+    }
+    p.wrap(m, SyntaxKind::RevokeRule);
 }
 
 /// Parses a contextual expression: `context text.lang`.

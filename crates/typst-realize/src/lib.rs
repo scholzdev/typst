@@ -13,13 +13,13 @@ use arrayvec::ArrayVec;
 use bumpalo::Bump;
 use bumpalo::collections::{CollectIn, String as BumpString, Vec as BumpVec};
 use comemo::Track;
-use ecow::EcoString;
+use ecow::{EcoString, eco_format};
 use typst_html::HtmlElem;
 use typst_library::diag::{At, SourceResult, bail, warning};
 use typst_library::engine::Engine;
 use typst_library::foundations::{
     Chainable, Content, Context, ContextElem, Element, NativeElement, NativeShowRule,
-    Packed, Recipe, RecipeIndex, Regex, Selector, SequenceElem, ShowSet, Style,
+    Packed, Recipe, RecipeIndex, Regex, Revoke, Selector, SequenceElem, ShowSet, Style,
     StyleChain, StyledElem, Styles, SymbolElem, Synthesize, Target, TargetElem,
     Transformation,
 };
@@ -483,10 +483,31 @@ fn verdict<'a>(
     // top of the chain as the chain might grow to the bottom.
     let depth = LazyCell::new(|| styles.recipes().count());
 
-    for (r, recipe) in styles.recipes().enumerate() {
+    // Revoke rules seen so far. They disable the recipes further out.
+    let mut revokes: Vec<&Revoke> = Vec::new();
+    // Revoke rules from show-set rules, for the map. They only disable the
+    // recipes defined before their show-set rule.
+    let mut revoke_map = Styles::new();
+    let mut r = 0;
+
+    for entry in styles.entries() {
+        let recipe = match &**entry {
+            Style::Recipe(recipe) => recipe,
+            Style::Revoke(revoke) => {
+                revokes.push(revoke);
+                continue;
+            }
+            Style::Property(_) | Style::Revocation(_) | Style::Ancestor(..) => continue,
+        };
+        r += 1;
+
         if !prepared && let Some(selector) = recipe.selector() {
             selector.visit_ancestors(&mut |ancestor| ancestors.push(ancestor));
         }
+
+        // The index of this recipe. We subtract 1 from r because we already
+        // incremented it.
+        let index = || RecipeIndex(*depth - (r - 1));
 
         // We're not interested in recipes that don't match.
         if !recipe
@@ -496,10 +517,30 @@ fn verdict<'a>(
             continue;
         }
 
+        // Skip recipes that an inner revoke rule disables for this element.
+        if revokes.iter().any(|revoke| {
+            revoke.show_selector().is_some_and(|selector| {
+                revoke.covers(index()) && selector.matches(elem, Some(styles))
+            })
+        }) {
+            continue;
+        }
+
         // Special handling for show-set rules.
         if let Transformation::Style(transform) = recipe.transform() {
             if !prepared {
-                map.apply(transform.clone());
+                map.apply(show_set_styles(transform, &revokes, index));
+            }
+            // Revoke rules in show-set rules, like `show link: revoke
+            // underline`, also disable the rules further out for the element
+            // itself.
+            for style in transform.iter() {
+                if let Style::Revoke(revoke) = style {
+                    revokes.push(revoke);
+                    if !prepared {
+                        revoke_map.apply_one(revoke.clone().before(index()).into());
+                    }
+                }
             }
             continue;
         }
@@ -510,7 +551,7 @@ fn verdict<'a>(
         }
 
         // Check whether this show rule was already applied to the element.
-        let index = RecipeIndex(*depth - r);
+        let index = index();
         if elem.is_guarded(index) {
             continue;
         }
@@ -525,6 +566,10 @@ fn verdict<'a>(
             break;
         }
     }
+
+    // Revoke rules from show-set rules go further out than the other styles in
+    // the map, so that they do not revoke show-set styles defined after them.
+    map.apply(revoke_map);
 
     // If we found no user-defined rule, also consider the built-in show rule.
     if step.is_none() {
@@ -550,6 +595,34 @@ fn verdict<'a>(
     }
 
     Some(Verdict { prepared, map, step, ancestors })
+}
+
+/// The styles of the show-set rule with the given index that go into the
+/// map: All but its revoke rules, which go into the map separately, and the
+/// properties of elements whose set rules an inner `revoke set` rule disables.
+fn show_set_styles(
+    styles: &Styles,
+    revokes: &[&Revoke],
+    index: impl Fn() -> RecipeIndex,
+) -> Styles {
+    let skipped = |style: &Style| match style {
+        Style::Revoke(_) => true,
+        Style::Property(property) => revokes
+            .iter()
+            .any(|revoke| revoke.revokes_set(property.elem()) && revoke.covers(index())),
+        Style::Recipe(_) | Style::Revocation(_) | Style::Ancestor(..) => false,
+    };
+
+    if styles.iter().any(skipped) {
+        styles
+            .as_slice()
+            .iter()
+            .filter(|style| !skipped(style))
+            .cloned()
+            .collect()
+    } else {
+        styles.clone()
+    }
 }
 
 /// This is only executed the first time an element is visited.
@@ -581,7 +654,24 @@ fn prepare(
     // Apply built-in show-set rules. User-defined show-set rules are already
     // considered in the map built while determining the verdict.
     if let Some(show_settable) = elem.with::<dyn ShowSet>() {
-        map.apply(show_settable.show_set(styles));
+        // Revoke rules from show-set rules lead the map. They stay further out
+        // than the built-in show-set styles, which they never revoke.
+        let builtin = show_settable.show_set(styles);
+        let revokes = map
+            .iter()
+            .take_while(|style| matches!(style, Style::Revoke(_)))
+            .count();
+        if revokes == 0 {
+            map.apply(builtin);
+        } else {
+            let (revokes, rest) = map.as_slice().split_at(revokes);
+            *map = revokes
+                .iter()
+                .chain(builtin.as_slice())
+                .chain(rest)
+                .cloned()
+                .collect();
+        }
     }
 
     // If necessary, generated "synthesized" fields (which are derived from
@@ -1377,6 +1467,7 @@ fn find_regex_match_in_str<'a>(
 ) -> Option<RegexMatch<'a>> {
     let mut r = 0;
     let mut revoked = SmallBitSet::new();
+    let mut revokes: Vec<&Revoke> = Vec::new();
     let mut leftmost: Option<(regex::Match, RecipeIndex, &Recipe)> = None;
 
     let depth = LazyCell::new(|| styles.recipes().count());
@@ -1385,6 +1476,10 @@ fn find_regex_match_in_str<'a>(
         let recipe = match &**entry {
             Style::Recipe(recipe) => recipe,
             Style::Property(_) | Style::Ancestor(..) => continue,
+            Style::Revoke(revoke) => {
+                revokes.push(revoke);
+                continue;
+            }
             Style::Revocation(index) => {
                 revoked.insert(index.0);
                 continue;
@@ -1396,7 +1491,18 @@ fn find_regex_match_in_str<'a>(
         else {
             continue;
         };
-        let Some(m) = regex.find(text) else { continue };
+
+        // Skip matches that an inner revoke rule disables for the matched
+        // text. We subtract 1 from r because we already incremented it.
+        let revoked_text = |m: &regex::Match| {
+            revokes.iter().any(|revoke| {
+                revoke.show_selector().is_some_and(|selector| {
+                    revoke.covers(RecipeIndex(*depth - (r - 1)))
+                        && revokes_text(selector, m.as_str(), styles)
+                })
+            })
+        };
+        let Some(m) = regex.find_iter(text).find(|m| !revoked_text(m)) else { continue };
 
         // Make sure we don't get any empty matches.
         if m.range().is_empty() {
@@ -1439,6 +1545,31 @@ fn regex_selector<'a>(selector: &'a Selector, styles: StyleChain) -> Option<&'a 
         }
         _ => None,
     }
+}
+
+/// Whether a revoke rule's selector disables regex show rules for the given
+/// matched text. The selector is matched against a text element holding the
+/// text, and a text or regex selector must match all of it.
+fn revokes_text(selector: &Selector, text: &str, styles: StyleChain) -> bool {
+    match selector {
+        Selector::Regex(regex) => anchored(regex).is_some_and(|re| re.is_match(text)),
+        Selector::Or(selectors) => {
+            selectors.iter().any(|sel| revokes_text(sel, text, styles))
+        }
+        Selector::And(selectors) => {
+            selectors.iter().all(|sel| revokes_text(sel, text, styles))
+        }
+        Selector::Elem(elem, _) if *elem == TextElem::ELEM => {
+            selector.matches(&TextElem::packed(text), Some(styles))
+        }
+        _ => false,
+    }
+}
+
+/// The regex anchored at both ends, so that it only matches a whole text.
+#[comemo::memoize]
+fn anchored(regex: &Regex) -> Option<Regex> {
+    Regex::new(&eco_format!("^(?:{})$", regex.as_str())).ok()
 }
 
 /// Visit a regular expression match and any surrounding textual elements.
