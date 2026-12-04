@@ -71,6 +71,7 @@ impl SystemWorld {
                 typst_svg::FORMAT,
                 typst_render::FORMAT,
                 typst_bundle::FORMAT,
+                typst_docx::FORMAT,
             ])
             .with_inputs(inputs)
             .with_features(features)

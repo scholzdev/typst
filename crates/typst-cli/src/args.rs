@@ -851,6 +851,9 @@ pub enum OutputFormat {
     Html,
     Bundle,
     Epub,
+    Docx,
+    #[value(alias = "markdown")]
+    Md,
 }
 
 impl OutputFormat {

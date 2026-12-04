@@ -163,6 +163,13 @@ pub trait FormatElement: NativeElement {
 pub trait Populate: Debug + Any + Send + Sync + 'static {
     /// Populate this type with details from the given local styles.
     fn populate(&mut self, styles: Spanned<StyleChain>);
+
+    /// Populate this type with the page settings in the given styles.
+    ///
+    /// This is called for top-level page set rules in HTML export, which
+    /// otherwise ignores them, so that formats built on top of HTML export can
+    /// still respect the page size and margins.
+    fn populate_page(&mut self, _styles: StyleChain) {}
 }
 
 impl Populate for () {
@@ -227,6 +234,14 @@ impl DocumentFormatOptions {
     pub fn populate(&mut self, styles: Spanned<StyleChain>) {
         for o in self.0.make_mut() {
             o.populate(styles);
+        }
+    }
+
+    /// Populate the format options with the page settings in the given
+    /// styles.
+    pub fn populate_page(&mut self, styles: StyleChain) {
+        for o in self.0.make_mut() {
+            o.0.populate_page(styles);
         }
     }
 }

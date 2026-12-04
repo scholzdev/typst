@@ -127,6 +127,13 @@ impl CompileConfig {
                 Some(ext) if ext.eq_ignore_ascii_case("svg") => OutputFormat::Svg,
                 Some(ext) if ext.eq_ignore_ascii_case("html") => OutputFormat::Html,
                 Some(ext) if ext.eq_ignore_ascii_case("epub") => OutputFormat::Epub,
+                Some(ext) if ext.eq_ignore_ascii_case("docx") => OutputFormat::Docx,
+                Some(ext)
+                    if ext.eq_ignore_ascii_case("md")
+                        || ext.eq_ignore_ascii_case("markdown") =>
+                {
+                    OutputFormat::Md
+                }
                 _ => bail!(
                     "could not infer output format for path {}.\n\
                      consider providing the format manually with `--format/-f`",
@@ -149,6 +156,8 @@ impl CompileConfig {
                     OutputFormat::Html => "html",
                     OutputFormat::Bundle => "",
                     OutputFormat::Epub => "epub",
+                    OutputFormat::Docx => "docx",
+                    OutputFormat::Md => "md",
                 },
             ))
         });
@@ -406,6 +415,8 @@ fn compile_and_export(
         OutputFormat::Bundle => typst::compile::<Bundle>(world)
             .and_then(|bundle| export_bundle(bundle, config)),
         OutputFormat::Epub => crate::epub::compile_and_export(world, config),
+        OutputFormat::Docx => crate::docx::compile_and_export(world, config),
+        OutputFormat::Md => crate::markdown::compile_and_export(world, config),
     }
 }
 
@@ -440,7 +451,11 @@ fn export_paged(
         OutputFormat::Svg => export_image(document, config, ImageExportFormat::Svg)
             .at(Span::detached())
             .into(),
-        OutputFormat::Html | OutputFormat::Bundle | OutputFormat::Epub => unreachable!(),
+        OutputFormat::Html
+        | OutputFormat::Bundle
+        | OutputFormat::Epub
+        | OutputFormat::Docx
+        | OutputFormat::Md => unreachable!(),
     }
 }
 

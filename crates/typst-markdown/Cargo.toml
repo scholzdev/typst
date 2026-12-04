@@ -1,0 +1,32 @@
+[package]
+name = "typst-markdown"
+description = "Markdown exporter for Typst."
+version = { workspace = true }
+rust-version = { workspace = true }
+authors = { workspace = true }
+edition = { workspace = true }
+homepage = { workspace = true }
+repository = { workspace = true }
+license = { workspace = true }
+categories = { workspace = true }
+keywords = { workspace = true }
+readme = { workspace = true }
+
+[dependencies]
+typst-html = { workspace = true }
+typst-layout = { workspace = true }
+typst-library = { workspace = true }
+typst-macros = { workspace = true }
+typst-svg = { workspace = true }
+typst-timing = { workspace = true }
+base64 = { workspace = true }
+ecow = { workspace = true }
+rustc-hash = { workspace = true }
+
+[dev-dependencies]
+typst = { workspace = true }
+typst-assets = { workspace = true, features = ["fonts"] }
+pulldown-cmark = { workspace = true }
+
+[lints]
+workspace = true

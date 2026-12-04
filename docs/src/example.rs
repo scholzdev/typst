@@ -315,6 +315,7 @@ static EXAMPLE_LIBRARY: LazyLock<LazyHash<Library>> = LazyLock::new(|| {
         typst_svg::FORMAT,
         typst_render::FORMAT,
         typst_bundle::FORMAT,
+        typst_docx::FORMAT,
     ])
     .with_features(Features::all())
     .build();

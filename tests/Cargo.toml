@@ -15,6 +15,7 @@ harness = false
 typst = { workspace = true }
 typst-assets = { workspace = true, features = ["fonts"] }
 typst-bundle = { workspace = true }
+typst-docx = { workspace = true }
 typst-dev-assets = { workspace = true }
 typst-eval = { workspace = true }
 typst-html = { workspace = true }

@@ -682,6 +682,9 @@ fn visit_styled<'a>(
                         s.outside = true;
                     }
                     Target::Html => {
+                        if let RealizationKind::Document { options, .. } = &mut s.kind {
+                            options.populate_page(full);
+                        }
                         s.engine.sink.warn(warning!(
                             style.span(),
                             "page set rule was ignored during HTML export"

@@ -217,6 +217,7 @@ fn library() -> Library {
         typst_svg::FORMAT,
         typst_render::FORMAT,
         typst_bundle::FORMAT,
+        typst_docx::FORMAT,
     ])
     .with_features(Features::all())
     .build();
