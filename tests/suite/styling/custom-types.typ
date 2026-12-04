@@ -162,6 +162,13 @@
 #show item: set text(green)
 #group([Fruit], (item[Apple], item[Pear]))
 
+--- custom-type-show-set-own-field paged empty ---
+// A show-set rule can set the fields of the type it selects.
+#let type callout(body, kind: "info")
+#show callout: set callout(kind: "warning")
+#show callout: it => test(it.kind, "warning")
+#callout[A]
+
 --- custom-type-html html ---
 // The default show rule applies to every target.
 #let type badge(body) = {

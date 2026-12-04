@@ -2,7 +2,7 @@ use ecow::EcoVec;
 use typst_library::diag::{At, SourceResult, bail};
 use typst_library::foundations::{
     Capturer, CustomBody, CustomField, CustomType, CustomTypeDef, Func, Pattern, Type,
-    Value,
+    Value, custom_field_id,
 };
 use typst_syntax::ast::{self, AstNode};
 
@@ -96,6 +96,10 @@ fn eval_fields(vm: &mut Vm, params: ast::Params) -> SourceResult<EcoVec<CustomFi
             }
             None => None,
         };
+
+        if custom_field_id(fields.len()).is_none() {
+            bail!(param.span(), "a type can have at most {} fields", fields.len());
+        }
 
         fields.push(CustomField {
             name: ident.get().clone(),
