@@ -6,8 +6,16 @@ mod cbor_;
 mod csv_;
 #[path = "json.rs"]
 mod json_;
+#[cfg(feature = "parquet")]
+#[path = "parquet.rs"]
+mod parquet_;
 #[path = "read.rs"]
 mod read_;
+#[cfg(any(feature = "sqlite", feature = "parquet"))]
+mod rows;
+#[cfg(feature = "sqlite")]
+#[path = "sqlite.rs"]
+mod sqlite_;
 #[path = "toml.rs"]
 mod toml_;
 #[path = "xml.rs"]
@@ -18,7 +26,13 @@ mod yaml_;
 pub use self::cbor_::*;
 pub use self::csv_::*;
 pub use self::json_::*;
+#[cfg(feature = "parquet")]
+pub use self::parquet_::*;
 pub use self::read_::*;
+#[cfg(any(feature = "sqlite", feature = "parquet"))]
+use self::rows::rows;
+#[cfg(feature = "sqlite")]
+pub use self::sqlite_::*;
 pub use self::toml_::*;
 pub use self::xml_::*;
 pub use self::yaml_::*;
@@ -40,6 +54,10 @@ pub(super) fn define(global: &mut Scope) {
     global.define_func::<yaml>();
     global.define_func::<cbor>();
     global.define_func::<xml>();
+    #[cfg(feature = "sqlite")]
+    global.define_func::<sqlite>();
+    #[cfg(feature = "parquet")]
+    global.define_func::<parquet>();
     global.reset_category();
 }
 

@@ -1,0 +1,7 @@
+region,product,amount,date
+North,Tea,120.5,2024-01-15
+South,Coffee,80,2024-01-20
+North,Coffee,200,2024-02-03
+East,Tea,45.25,2024-02-11
+South,Tea,150,2024-03-01
+East,Coffee,310,2024-03-09

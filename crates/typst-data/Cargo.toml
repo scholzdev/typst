@@ -1,0 +1,27 @@
+[package]
+name = "typst-data"
+description = "Database and query-engine data sources for Typst."
+version = { workspace = true }
+rust-version = { workspace = true }
+authors = { workspace = true }
+edition = { workspace = true }
+homepage = { workspace = true }
+repository = { workspace = true }
+license = { workspace = true }
+categories = { workspace = true }
+keywords = { workspace = true }
+readme = { workspace = true }
+
+[dependencies]
+bytes = { workspace = true, optional = true }
+parquet = { workspace = true, optional = true }
+rusqlite = { workspace = true, optional = true }
+
+[features]
+# Reads SQLite databases. Compiles SQLite from C.
+sqlite = ["dep:rusqlite"]
+# Reads Apache Parquet files.
+parquet = ["dep:parquet", "dep:bytes"]
+
+[lints]
+workspace = true

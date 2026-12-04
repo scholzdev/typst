@@ -14,6 +14,7 @@ readme = { workspace = true }
 
 [dependencies]
 typst-assets = { workspace = true }
+typst-data = { workspace = true, optional = true }
 typst-macros = { workspace = true }
 typst-syntax = { workspace = true }
 typst-timing = { workspace = true }
@@ -73,6 +74,12 @@ usvg = { workspace = true }
 utf8_iter = { workspace = true }
 wasmi = { workspace = true }
 xmlwriter = { workspace = true }
+
+[features]
+# Adds `sqlite`, which runs SQL queries against SQLite databases.
+sqlite = ["dep:typst-data", "typst-data/sqlite"]
+# Adds `parquet`, which reads Apache Parquet files.
+parquet = ["dep:typst-data", "typst-data/parquet"]
 
 [dev-dependencies]
 typst-dev-assets = { workspace = true }
