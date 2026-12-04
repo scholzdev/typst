@@ -7,12 +7,13 @@ use typst_library::layout::{
 use typst_library::model::{LinkElem, LinkMarker, Linkage};
 use typst_library::routines::Pair;
 use typst_library::text::{
-    DropCapElem, LinebreakElem, SmartQuoteElem, SmartQuoter, SmartQuotes, SpaceElem,
-    TextElem, WarichuElem, is_default_ignorable,
+    DropCapElem, LinebreakElem, RubyElem, SmartQuoteElem, SmartQuoter, SmartQuotes,
+    SpaceElem, TextElem, WarichuElem, is_default_ignorable,
 };
 use typst_syntax::Span;
 use typst_utils::Numeric;
 
+use super::ruby::{RubySegment, layout_ruby};
 use super::warichu::{WarichuLayout, WarichuPiece, layout_note};
 use super::*;
 use crate::modifiers::layout_and_modify_without_links;
@@ -45,6 +46,8 @@ pub enum Item<'a> {
     Frame(Frame),
     /// One unit of a warichu note. Lines merge their units into one block.
     Warichu(WarichuPiece),
+    /// A segment of ruby. Lines let it overhang neighboring kana.
+    Ruby(RubySegment),
     /// A tag.
     Tag(&'a Tag),
     /// An item that is invisible and needs to be skipped, e.g. a Unicode
@@ -92,7 +95,7 @@ impl<'a> Item<'a> {
             Self::Absolute(_, _) | Self::Indent(_) | Self::Fractional(_, _) => {
                 SPACING_REPLACE
             }
-            Self::Frame(_) | Self::Warichu(_) => OBJ_REPLACE,
+            Self::Frame(_) | Self::Warichu(_) | Self::Ruby(_) => OBJ_REPLACE,
             Self::Tag(_) | Self::Event(_) => "",
             Self::Skip(s) => s,
         }
@@ -110,6 +113,7 @@ impl<'a> Item<'a> {
             Self::Absolute(v, _) | Self::Indent(v) => *v,
             Self::Frame(frame) => frame.width(),
             Self::Warichu(piece) => piece.width(),
+            Self::Ruby(segment) => segment.frame.width(),
             Self::Fractional(_, _) | Self::Tag(_) | Self::Event(_) => Abs::zero(),
             Self::Skip(_) => Abs::zero(),
         }
@@ -276,6 +280,17 @@ pub fn collect<'a>(
                 }
             }
 
+            collector.push_item(Item::Skip(POP_ISOLATE));
+        } else if let Some(elem) = child.to_packed::<RubyElem>() {
+            collector.push_item(Item::Skip(LTR_ISOLATE));
+            let loc = locator.next(&elem.span());
+            let segments = layout_and_modify_without_links(styles, |styles| {
+                layout_ruby(elem, engine, loc, styles, region)
+            })?;
+            for mut segment in segments {
+                apply_shift(&engine.world, &mut segment.frame, styles);
+                collector.push_item(Item::Ruby(segment));
+            }
             collector.push_item(Item::Skip(POP_ISOLATE));
         } else if let Some(elem) = child.to_packed::<WarichuElem>() {
             let loc = locator.next(&elem.span());

@@ -39,6 +39,20 @@
 #set ruby(size: 6pt)
 #ruby[漢字][かんじ]
 
+--- ruby-overhang paged ---
+// Wide annotations overhang kana, but not kanji or the ends of a line.
+#set page(width: auto)
+#set text(font: "Noto Serif CJK JP", lang: "ja")
+#set ruby(overhang: true)
+あの#ruby[京][きょう]へ \
+漢#ruby[都][みやこ]字 \
+#ruby[京][きょう]へ。あの#ruby[京][きょう] \
+の#ruby[東京][とうきょうと]へ
+
+--- ruby-overhang-off paged ---
+#set text(font: "Noto Serif CJK JP", lang: "ja")
+あの#ruby[京][きょう]へ
+
 --- ruby-show-rule paged ---
 // Show rules see the fields and can restyle the annotation.
 #set text(font: "Noto Serif CJK JP", lang: "ja")

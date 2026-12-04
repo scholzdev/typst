@@ -1916,6 +1916,8 @@ fcd52d1b71ab674946d9981f349787a8 repeat-unboxed
 6e16f5ecd92ea6c7d458b53d66a9ab64 ruby-group
 e96ea24bff679793be3c7d87e6d209b8 ruby-line-start-end
 05aae9b5311640ff62b33f86981afe31 ruby-mono
+d1114dc2202b788af97faaf8136b3e8b ruby-overhang
+83a1ed7d82dd14aca5372d49509f1a87 ruby-overhang-off
 34259f53d7b52a74d6d5b2f24d05c52f ruby-position-bottom
 8389cb778e847ce6b4d7112153de09c5 ruby-show-rule
 2376cc88f61b0b59c9ebf26523d0e8be ruby-size
