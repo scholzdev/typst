@@ -7,9 +7,9 @@ use super::block_exprs;
 use crate::{File, walk};
 
 pub const DOCS: &str = "\
-A set or show rule at the end of a conditional's block, which has no effect.
+A set, show, or revoke rule at the end of a conditional's block, which has no effect.
 
-Set and show rules only style the content that follows them in the same \
+Set, show, and revoke rules only style the content that follows them in the same \
 block. Write `set text(red) if draft` to apply a set rule conditionally to \
 the rest of the document.";
 
@@ -38,18 +38,26 @@ fn inspect(
         let keyword = match expr {
             ast::Expr::SetRule(_) => "set",
             ast::Expr::ShowRule(_) => "show",
+            ast::Expr::RevokeRule(_) => "revoke",
             _ => continue,
         };
         let message =
             eco_format!("`{keyword}` inside `if` has no effect outside the block");
-        let hint = match (condition, exprs.as_slice()) {
-            (Some(condition), [ast::Expr::SetRule(set)]) if set.condition().is_none() => {
-                eco_format!(
-                    "use `{} if {}`",
-                    set.to_untyped().full_text(),
-                    condition.to_untyped().full_text()
-                )
+        let rule = match exprs.as_slice() {
+            [ast::Expr::SetRule(set)] if set.condition().is_none() => {
+                Some(set.to_untyped())
             }
+            [ast::Expr::RevokeRule(revoke)] if revoke.condition().is_none() => {
+                Some(revoke.to_untyped())
+            }
+            _ => None,
+        };
+        let hint = match (condition, rule) {
+            (Some(condition), Some(rule)) => eco_format!(
+                "use `{} if {}`",
+                rule.full_text(),
+                condition.to_untyped().full_text()
+            ),
             _ => "set and show rules only apply to the rest of the block they are in"
                 .into(),
         };
@@ -64,6 +72,7 @@ fn is_inert(expr: &ast::Expr) -> bool {
         expr,
         ast::Expr::SetRule(_)
             | ast::Expr::ShowRule(_)
+            | ast::Expr::RevokeRule(_)
             | ast::Expr::LetBinding(_)
             | ast::Expr::ModuleImport(_)
     )

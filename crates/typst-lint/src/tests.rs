@@ -76,6 +76,16 @@ fn test_if_set() {
 }
 
 #[test]
+fn test_if_revoke() {
+    assert_eq!(lint("#if draft { revoke raw }"), [lint_found("if-set", "revoke raw")]);
+    assert_eq!(
+        hints("#if draft { revoke set text }"),
+        ["use `revoke set text if draft`"]
+    );
+    assert_eq!(lint("#if draft { revoke raw; [Draft] }"), []);
+}
+
+#[test]
 fn test_if_set_with_content_after() {
     assert_eq!(lint("#if draft { set text(red); [Draft] }"), []);
     assert_eq!(lint("#if draft [#set text(red)\n Draft]"), []);
