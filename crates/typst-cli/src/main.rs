@@ -4,6 +4,7 @@ mod compile;
 mod completions;
 mod deps;
 mod doc;
+mod docx;
 mod download;
 mod epub;
 mod eval;

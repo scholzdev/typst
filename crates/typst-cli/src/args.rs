@@ -851,6 +851,7 @@ pub enum OutputFormat {
     Html,
     Bundle,
     Epub,
+    Docx,
 }
 
 impl OutputFormat {
