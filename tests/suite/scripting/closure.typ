@@ -105,6 +105,7 @@
 // Don't leak environment.
 #{
   // Error: 16-17 unknown variable `x`
+  // Hint: 16-17 `x` is only defined later, on line 4
   let func() = x
   let x = "hi"
   func()

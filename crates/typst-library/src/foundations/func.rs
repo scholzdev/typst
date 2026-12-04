@@ -3,6 +3,7 @@ pub use typst_macros::func;
 use typst_syntax::ast::AstNode;
 
 use std::fmt::{self, Debug, Formatter};
+use std::hash::{Hash, Hasher};
 use std::sync::{Arc, LazyLock};
 
 use comemo::{Tracked, TrackedMut};
@@ -111,6 +112,26 @@ use crate::foundations::{
 /// ]
 /// ```
 ///
+/// = Functions that call each other <mutual-recursion>
+/// A function can call itself, and function definitions that directly follow
+/// each other can also call each other, regardless of their order. Only
+/// whitespace and comments may separate them. Any other statement in between
+/// ends the group, and a function can then only call the functions defined
+/// above it.
+///
+/// Within a group, a function only reaches a later one if the name meant
+/// nothing where the function was defined. If a variable or a function of the
+/// same name already existed, the function keeps using that one, just like it
+/// would without the group. Default values of parameters are still evaluated
+/// where the function is defined, so they cannot use later functions.
+///
+/// ```example
+/// #let is-even(n) = if n == 0 { true } else { is-odd(n - 1) }
+/// #let is-odd(n) = if n == 0 { false } else { is-even(n - 1) }
+///
+/// 10 is #if is-even(10) [even] else [odd].
+/// ```
+///
 /// = Importing functions <importing-functions>
 /// Functions can be imported from one file
 /// (@reference:scripting:modules[`module`]) into another using `{import}`. For
@@ -201,6 +222,14 @@ impl Func {
             FuncInner::Closure(closure) => closure.name(),
             FuncInner::Plugin(func) => Some(func.name()),
             FuncInner::With(with) => with.func.name(),
+        }
+    }
+
+    /// The user-defined closure this function is, if it is one.
+    pub fn as_closure(&self) -> Option<&Closure> {
+        match &self.inner {
+            FuncInner::Closure(closure) => Some(closure),
+            _ => None,
         }
     }
 
@@ -809,7 +838,7 @@ pub struct NativeParamInfo {
 }
 
 /// Distinguishes between variants of closures.
-#[derive(Debug, Hash)]
+#[derive(Debug, Clone, Hash)]
 pub enum ClosureNode {
     /// A regular closure. Must always be castable to a `ast::Closure`.
     Closure(SyntaxNode),
@@ -819,7 +848,7 @@ pub enum ClosureNode {
 }
 
 /// A user-defined closure.
-#[derive(Debug, Hash)]
+#[derive(Debug, Clone)]
 pub struct Closure {
     /// The closure's syntax node.
     pub node: ClosureNode,
@@ -835,6 +864,35 @@ pub struct Closure {
     pub num_pos_params: usize,
     /// The span of the function parameters.
     pub params_span: Span,
+    /// The group of function definitions this closure calls into, with its
+    /// own index in the group.
+    pub group: Option<(ClosureGroup, usize)>,
+}
+
+impl Hash for Closure {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        // A grouped closure is fully determined by its group and index, and
+        // hashing only those keeps rebuilding it on each call cheap.
+        self.group.hash(state);
+        if self.group.is_some() {
+            return;
+        }
+        let Self {
+            node,
+            defaults,
+            hints,
+            captured,
+            num_pos_params,
+            params_span,
+            group: _,
+        } = self;
+        node.hash(state);
+        defaults.hash(state);
+        hints.hash(state);
+        captured.hash(state);
+        num_pos_params.hash(state);
+        params_span.hash(state);
+    }
 }
 
 impl Closure {
@@ -897,6 +955,65 @@ impl Closure {
 cast! {
     Closure,
     self => Value::Func(self.into()),
+}
+
+/// Function definitions that directly follow each other in a block and may
+/// call each other regardless of their order.
+///
+/// Members are stored as they were defined, without the group. A member that
+/// calls other members is rebuilt with the group whenever it is looked up, so
+/// members never contain each other and hashing them terminates.
+#[derive(Debug, Clone, PartialEq, Hash)]
+pub struct ClosureGroup(Arc<LazyHash<Vec<GroupMember>>>);
+
+/// A member of a [`ClosureGroup`].
+#[derive(Debug, PartialEq, Hash)]
+struct GroupMember {
+    /// The function as defined, without the group.
+    func: Func,
+    /// The indices of the members this one calls through the group.
+    links: Vec<usize>,
+}
+
+impl ClosureGroup {
+    /// Groups closures, where `links[i]` holds the indices of the members the
+    /// `i`-th closure calls through the group.
+    pub fn new(funcs: Vec<Func>, links: Vec<Vec<usize>>) -> Self {
+        let members = funcs
+            .into_iter()
+            .zip(links)
+            .map(|(func, links)| GroupMember { func, links })
+            .collect();
+        Self(Arc::new(LazyHash::new(members)))
+    }
+
+    /// The function value of the member with the given index.
+    pub fn member(&self, index: usize) -> Func {
+        let member = &self.0[index];
+        match &member.func.inner {
+            FuncInner::Closure(closure) if !member.links.is_empty() => {
+                let closure = Closure {
+                    group: Some((self.clone(), index)),
+                    ..Closure::clone(closure)
+                };
+                Func::from(closure).spanned(member.func.span)
+            }
+            _ => member.func.clone(),
+        }
+    }
+
+    /// The members the member with the given index calls, with the names they
+    /// were defined under.
+    pub fn links(&self, index: usize) -> impl Iterator<Item = (ast::Ident<'_>, Func)> {
+        self.0[index].links.iter().filter_map(|&link| {
+            let FuncInner::Closure(closure) = &self.0[link].func.inner else {
+                return None;
+            };
+            let ClosureNode::Closure(node) = &closure.node else { return None };
+            let name = node.cast::<ast::Closure>()?.name()?;
+            Some((name, self.member(link)))
+        })
+    }
 }
 
 /// Details about a closure parameter, including its type hint if it has one.

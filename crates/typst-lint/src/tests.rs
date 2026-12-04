@@ -137,6 +137,22 @@ fn test_used_binding() {
 }
 
 #[test]
+fn test_function_group() {
+    let parity = "#let is-even(n) = if n == 0 { true } else { is-odd(n - 1) }\n\
+                  #let is-odd(n) = if n == 0 { false } else { is-even(n - 1) }\n";
+    assert_eq!(lint(&format!("{parity}#is-even(2)")), []);
+    assert_eq!(lint("#{ let f() = g(); let g() = 1; f() }"), []);
+    assert_eq!(
+        lint("#{ let f() = g(); let x = 1; let g() = x; f() }"),
+        [lint_found("unused-binding", "g")]
+    );
+    assert_eq!(
+        lint("#let f() = { let a() = b(); let b() = g(); a() }\n#let g() = 1\n#f()"),
+        []
+    );
+}
+
+#[test]
 fn test_top_level_binding_outside_main() {
     let library = source("lib.typ", "#let helper = 1\n#{ let local = 2 }");
     assert_eq!(

@@ -230,7 +230,7 @@ node! {
 
 impl<'a> Markup<'a> {
     /// The expressions.
-    pub fn exprs(self) -> impl DoubleEndedIterator<Item = Expr<'a>> {
+    pub fn exprs(self) -> impl DoubleEndedIterator<Item = Expr<'a>> + Clone {
         let mut was_stmt = false;
         self.0
             .children()
@@ -1685,7 +1685,7 @@ node! {
 
 impl<'a> Code<'a> {
     /// The list of expressions contained in the code.
-    pub fn exprs(self) -> impl DoubleEndedIterator<Item = Expr<'a>> {
+    pub fn exprs(self) -> impl DoubleEndedIterator<Item = Expr<'a>> + Clone {
         self.0.children().filter_map(SyntaxNode::cast)
     }
 }
@@ -2551,6 +2551,31 @@ impl<'a> LetBinding<'a> {
             LetBindingKind::Closure(_) => self.0.try_cast_first(),
         }
     }
+}
+
+/// Returns the names of the function definitions (`let f(..) = ..`) that open
+/// the given expressions of a block and directly follow each other.
+///
+/// Such a group of definitions may call each other regardless of their order.
+/// Only spaces and paragraph breaks may separate them, and a name that is
+/// already part of the group ends it.
+pub fn function_group<'a>(exprs: impl IntoIterator<Item = Expr<'a>>) -> Vec<Ident<'a>> {
+    let mut names: Vec<Ident<'a>> = vec![];
+    for expr in exprs {
+        match expr {
+            Expr::Space(_) | Expr::Parbreak(_) => {}
+            Expr::LetBinding(binding) => match binding.kind() {
+                LetBindingKind::Closure(name)
+                    if names.iter().all(|other| other.get() != name.get()) =>
+                {
+                    names.push(name);
+                }
+                _ => break,
+            },
+            _ => break,
+        }
+    }
+    names
 }
 
 node! {

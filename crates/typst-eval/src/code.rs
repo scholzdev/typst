@@ -12,6 +12,7 @@ use typst_syntax::ast::{self, AstNode};
 use typst_syntax::{DiagSpan, Span, SubRange};
 use typst_utils::singleton;
 
+use crate::hoist::{Hoister, hint_later_definition};
 use crate::{CapturesVisitor, Eval, FlowEvent, Vm};
 
 impl Eval for ast::Code<'_> {
@@ -25,10 +26,11 @@ impl Eval for ast::Code<'_> {
 /// Evaluate a stream of expressions.
 fn eval_code<'a>(
     vm: &mut Vm,
-    exprs: &mut impl Iterator<Item = ast::Expr<'a>>,
+    exprs: &mut (impl Iterator<Item = ast::Expr<'a>> + Clone),
 ) -> SourceResult<Value> {
     let flow = vm.flow.take();
     let mut output = Value::None;
+    let mut hoister = Hoister::default();
 
     while let Some(expr) = exprs.next() {
         let span = expr.span();
@@ -58,6 +60,7 @@ fn eval_code<'a>(
             _ => expr.eval(vm)?,
         };
 
+        hoister.evaluated(vm, expr, exprs.clone());
         output = ops::join(output, value).at(span)?;
 
         if let Some(event) = &vm.flow {
@@ -165,7 +168,8 @@ impl Eval for ast::Ident<'_> {
 
     fn eval(self, vm: &mut Vm) -> SourceResult<Self::Output> {
         let span = self.span();
-        vm.scopes.get(&self, vm.engine.binding_guard(span)).at(span).cloned()
+        let value = vm.scopes.get(&self, vm.engine.binding_guard(span)).cloned();
+        value.map_err(|error| hint_later_definition(vm, self, error)).at(span)
     }
 }
 
@@ -408,6 +412,7 @@ impl Eval for ast::Contextual<'_> {
             captured,
             num_pos_params: 0,
             params_span: Span::detached(),
+            group: None,
         };
 
         let func = Func::from(closure).spanned(body.span());

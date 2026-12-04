@@ -2,7 +2,7 @@
 
 use ecow::EcoString;
 use typst_syntax::ast::AstNode;
-use typst_syntax::{Span, SyntaxNode, ast};
+use typst_syntax::{Span, SyntaxKind, SyntaxNode, ast};
 
 /// What kind of definition introduced a name.
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
@@ -39,6 +39,8 @@ pub fn resolve(root: &SyntaxNode, is_main: bool) -> Resolution {
     let mut resolver = Resolver {
         scopes: vec![vec![]],
         resolution: Resolution::default(),
+        groups: 0,
+        misses: vec![],
     };
     resolver.visit(root);
     let top = resolver.scopes.pop().unwrap_or_default();
@@ -57,10 +59,19 @@ pub fn resolve(root: &SyntaxNode, is_main: bool) -> Resolution {
 struct Resolver {
     scopes: Vec<Vec<Definition>>,
     resolution: Resolution,
+    /// How many groups of function definitions are being visited.
+    groups: usize,
+    /// Names that referred to nothing while a group was visited.
+    misses: Vec<EcoString>,
 }
 
 impl Resolver {
     fn visit(&mut self, node: &SyntaxNode) {
+        if matches!(node.kind(), SyntaxKind::Code | SyntaxKind::Markup) {
+            self.visit_block(node);
+            return;
+        }
+
         match node.cast() {
             Some(ast::Expr::Ident(ident)) => {
                 self.refer(ident.get());
@@ -190,6 +201,45 @@ impl Resolver {
         }
     }
 
+    /// Visits the statements of a block, where function definitions that
+    /// directly follow each other can refer to each other.
+    fn visit_block(&mut self, node: &SyntaxNode) {
+        let mut group = vec![];
+        let mut remaining = 0;
+        let mut mark = 0;
+        for (i, child) in node.children().enumerate() {
+            let is_definition = child.cast::<ast::LetBinding>().is_some_and(|binding| {
+                matches!(binding.kind(), ast::LetBindingKind::Closure(_))
+            });
+            if is_definition && remaining == 0 {
+                group = ast::function_group(
+                    node.children().skip(i).filter_map(SyntaxNode::cast),
+                );
+                if group.len() > 1 {
+                    remaining = group.len();
+                    mark = self.misses.len();
+                    self.groups += 1;
+                }
+            }
+
+            self.visit(child);
+
+            if is_definition && remaining > 0 {
+                remaining -= 1;
+                if remaining == 0 {
+                    self.groups -= 1;
+                    for name in self.misses.split_off(mark) {
+                        if group.iter().any(|member| *member.get() == name) {
+                            self.refer(&name);
+                        } else if self.groups > 0 {
+                            self.misses.push(name);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// Visits the type hints in a pattern, which are evaluated before its
     /// bindings are defined.
     fn visit_hints(&mut self, pattern: ast::Pattern) {
@@ -264,7 +314,12 @@ impl Resolver {
                 def.used = true;
                 true
             }
-            None => false,
+            None => {
+                if self.groups > 0 {
+                    self.misses.push(name.into());
+                }
+                false
+            }
         }
     }
 }
