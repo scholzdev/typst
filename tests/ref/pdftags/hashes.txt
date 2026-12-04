@@ -98,7 +98,9 @@ fc3c9a90414a4b2bfc2107147d62f0e4 outline-spacing
 9a7093550fcca04a5454c8fb6d3e5b37 par-basic
 6eaf3eb2752d94ade995f7dd2def6707 par-first-line-indent-all-terms
 b836fcb6f58e8d8fad3d27bff143e098 query-tags-ambiguous-parent-footnote
+b836fcb6f58e8d8fad3d27bff143e098 query-tags-ambiguous-parent-footnote-ua
 bc57da5462e75a7bc449c255e807a01f query-tags-ambiguous-parent-place
+bc57da5462e75a7bc449c255e807a01f query-tags-ambiguous-parent-place-ua
 ae9aa00212182ad8cc986d29ea0539de query-tags-duplicate-heading
 c84ca6499156caae240d49e479012d62 query-tags-duplicate-labelled-element
 28246634e0f372da8d5bf731bdfa820f quote-dir-align

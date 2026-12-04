@@ -449,13 +449,20 @@ fn close_group(tree: &mut Tree, surface: &mut Surface, id: GroupId) -> GroupId {
             let loc = elem.location().unwrap();
             // Insert logical children when closing the logical parent, so they
             // are at the end of the group. In some cases there might be
-            // multiple parent groups with the same location, only insert the
-            // children for the first parent group.
-            if let Some(located) = tree.groups.by_loc(&loc)
-                && located.id() == id
-                && let Some(children) = tree.logical_children.get(&loc)
-            {
-                tree.groups.push_groups(id, children);
+            // multiple parent groups with the same location, each of them
+            // receives the children that were assigned to it.
+            if let Some(children) = tree.logical_children.get(&loc) {
+                let own: SmallVec<[GroupId; 4]> = children
+                    .iter()
+                    .copied()
+                    .filter(|&child| {
+                        matches!(
+                            tree.groups.get(child).kind,
+                            GroupKind::LogicalChild(_, parent) if parent == id
+                        )
+                    })
+                    .collect();
+                tree.groups.push_groups(id, &own);
             }
 
             tree.groups.push_group(direct_parent, id);

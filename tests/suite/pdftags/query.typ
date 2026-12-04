@@ -12,10 +12,10 @@
 
 #context query(<figure>).at(0)
 
---- query-tags-ambiguous-parent-place-error pdftags ---
+--- query-tags-ambiguous-parent-place-ua pdftags ---
+// Several groups with the same location are a valid logical parent: the
+// float's frame attaches to the group on its page.
 #set pdf(standard: "ua-1")
-// Error: 2-43 PDF/UA-1 error: ambiguous logical parent
-// Hint: 2-43 please report this as a bug
 #place(float: true, top + left)[something] <placed>
 
 #context query(<placed>).join()
@@ -25,10 +25,8 @@
 
 #context query(<placed>).join()
 
---- query-tags-ambiguous-parent-footnote-error pdftags ---
+--- query-tags-ambiguous-parent-footnote-ua pdftags ---
 #set pdf(standard: "ua-1")
-// Error: 2-21 PDF/UA-1 error: ambiguous logical parent
-// Hint: 2-21 please report this as a bug
 #footnote[something] <note>
 
 #context query(<note>).join()
