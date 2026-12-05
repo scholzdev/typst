@@ -106,6 +106,22 @@ impl Eval for ast::OptionalType<'_> {
     }
 }
 
+impl Eval for ast::FuncType<'_> {
+    type Output = Value;
+
+    fn eval(self, vm: &mut Vm) -> SourceResult<Self::Output> {
+        let mut params = EcoVec::new();
+        for param in self.params() {
+            let value = param.eval(vm)?;
+            params.push(Pattern::new(value).at(param.span())?);
+        }
+        let returns = self.returns();
+        let value = returns.eval(vm)?;
+        let returns = Pattern::new(value).at(returns.span())?;
+        Ok(Value::dynamic(Pattern::func(params, returns)))
+    }
+}
+
 /// Test a value against a pattern with `is` or `is not`.
 fn apply_is(binary: ast::Binary, vm: &mut Vm, expected: bool) -> SourceResult<Value> {
     let lhs = binary.lhs().eval(vm)?;

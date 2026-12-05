@@ -346,6 +346,15 @@ mod tests {
     }
 
     #[test]
+    fn test_signature_help_function_types() {
+        let def =
+            "#let apply(f: (int, str) -> bool, g: int -> int -> int) -> bool = true\n";
+        let label = "apply(f: (int, str) -> bool, g: int -> int -> int) -> bool";
+        assert_eq!(test(&format!("{def}#apply(‸)")).unwrap().label, label);
+        assert_eq!(test(&format!("{def}#if false {{ apply(‸) }}")).unwrap().label, label);
+    }
+
+    #[test]
     fn test_signature_help_typst_edition() {
         let help = test("// @edition typst\n#let f(a, key: 1) = a\n#f(‸)").unwrap();
         assert_eq!(help.label, "f(a, key = 1)");

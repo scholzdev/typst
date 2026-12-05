@@ -3,7 +3,8 @@
 //! `|` operators, revoke and unset rules, `type` and `enum` declarations,
 //! constant path patterns, patterns after `is` in `if` and
 //! `while` conditions, `try` expressions, the none operators `??`, `?.`, and
-//! `T?`, return types, constructor patterns, and `private let`.
+//! `T?`, return types, function types, constructor patterns, and
+//! `private let`.
 
 use typstyle_core::{Config, Typstyle};
 
@@ -439,6 +440,19 @@ fn return_types() {
 ",
     );
     check(80, "#let f(x) -> /* type */ int = x", "#let f(x) -> /* type */ int = x\n");
+}
+
+#[test]
+fn function_types() {
+    check(
+        80,
+        "#let g:int->bool=x=>x>0\n#let f(h:(int,str)->bool,k:()->content)->int->int=x=>x\n#(f is(int->bool)|none)",
+        "\
+#let g: int -> bool = x => x > 0
+#let f(h: (int, str) -> bool, k: () -> content) -> int -> int = x => x
+#(f is (int -> bool) | none)
+",
+    );
 }
 
 #[test]

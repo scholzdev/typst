@@ -206,6 +206,23 @@ impl<'a> PrettyPrinter<'a> {
         })
     }
 
+    /// Converts a function type: `(int, str) -> bool`.
+    pub(super) fn convert_func_type(
+        &'a self,
+        ctx: Context,
+        ty: FuncType<'a>,
+    ) -> ArenaDoc<'a> {
+        self.convert_flow_like(ctx, ty.to_untyped(), |ctx, child| {
+            if child.kind() == SyntaxKind::ThinArrow {
+                FlowItem::spaced(self.arena.text("->"))
+            } else if let Some(expr) = child.cast() {
+                FlowItem::spaced(self.convert_expr(ctx, expr))
+            } else {
+                FlowItem::none()
+            }
+        })
+    }
+
     /// Converts a `let` binding, with or without an initial value.
     pub(super) fn convert_let_binding(
         &'a self,

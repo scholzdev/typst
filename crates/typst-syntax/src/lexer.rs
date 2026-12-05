@@ -965,7 +965,12 @@ impl Lexer<'_> {
     }
 
     fn ident(&mut self, start: usize) -> SyntaxKind {
-        self.s.eat_while(is_id_continue);
+        // A hyphen before `>` starts an arrow, as in `int->bool`.
+        while self.s.peek().is_some_and(is_id_continue)
+            && !(self.s.peek() == Some('-') && self.s.scout(1) == Some('>'))
+        {
+            self.s.eat();
+        }
         let ident = self.s.from(start);
 
         let prev = self.s.get(0..start);

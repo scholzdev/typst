@@ -232,7 +232,27 @@ A type pattern can be
 - an element function such as `{heading}`, a selector such as `{heading.where(level: 1)}`, or a label, which matches content that the selector would match,
 - any other value, such as `{"left"}`, which matches values equal to it,
 - several type patterns joined with `|`, such as `{int | none}`, which matches a value if any of them does,
-- an optional type such as `{int?}`, which is short for `{int | none}`.
+- an optional type such as `{int?}`, which is short for `{int | none}`,
+- a function type such as `{int -> bool}`, which matches functions that fit it.
+
+A function type lists the types of the positional parameters in parentheses before an arrow and the type of the result after it: `{(int, str) -> bool}` takes two arguments and `{() -> content}` takes none. A single parameter type needs no parentheses, as in `{int -> bool}`. The arrow binds more loosely than `|` and groups to the right, so `{int | str -> bool}` takes a union and `{int -> int -> int}` returns another function. To make a function type optional, wrap it in parentheses: `{(int -> bool)?}`.
+
+A function fits a function type if
+
+- it can be called with as many positional arguments as the type has parameters, where an argument sink takes any number and arguments applied with `{with}` no longer count,
+- each parameter with a type hint accepts the values of the corresponding parameter type, possibly after converting them like an argument,
+- its declared return type, if it has one, allows only values of the result type. For a built-in function, this is the type it documents.
+
+Parameters and results without a type fit anything, and so do the parameters of built-in functions.
+
+```example
+#let apply(f: int -> int, x: int) -> int = f(x)
+#let positive: int -> bool = x => x > 0
+
+#apply(x => x * 2, 3) #positive(-1) #(calc.abs is int -> int) #(((x, y) => x) is int -> int)
+```
+
+Function types are only written where a type is expected: after the colon of a type hint, after `{is}`, and after the `->` of a return type.
 
 A function defined with `{let}` can also declare the type of its result after `->`, as in `{let area(w: length, h: float) -> length = w * h}`. The result is checked whenever the function returns. See @function:return-types[return types].
 
@@ -247,7 +267,7 @@ The `{is}` operator tests whether a value matches a type pattern exactly, withou
 #(heading[A] is heading)
 ```
 
-In a `{match}` arm, `{n is int}` fits only values that match exactly. Because `|` separates the arm's alternatives, a union in a match arm needs parentheses: `{n is (int | float)}`. An optional type does not: `{n is int? => ..}`.
+In a `{match}` arm, `{n is int}` fits only values that match exactly. Because `|` separates the arm's alternatives, a union in a match arm needs parentheses: `{n is (int | float)}`. An optional type does not: `{n is int? => ..}`. A function type does, because the arm's `=>` follows it: `{f is (int -> bool) => ..}`.
 
 == Editions <editions>
 The colon has a different meaning in upstream Typst, where the parameter `{x: 1}` is named and has the default `{1}`. To keep such files working, each file is written in an _edition:_

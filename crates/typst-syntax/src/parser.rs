@@ -698,10 +698,18 @@ fn code_expr_binding(p: &mut Parser, atomic: bool, min_prec: u8, binds: bool) ->
         }
 
         if p.at(SyntaxKind::ThinArrow) {
-            misplaced_return_type(
-                p,
-                "a return type can only follow the parameters of a function",
-            );
+            if p.in_type {
+                if min_prec > ast::BinOp::Union.precedence() {
+                    break;
+                }
+                unreachable_bindings(p, m, &mut bound);
+                func_type(p, m);
+            } else {
+                misplaced_return_type(
+                    p,
+                    "a return type can only follow the parameters of a function",
+                );
+            }
             continue;
         }
 
@@ -784,8 +792,11 @@ fn is_rhs(p: &mut Parser, min_prec: u8, binds: bool) -> bool {
     if p.at(SyntaxKind::LeftParen) {
         // Parentheses destructure if they hold a comma, a named item, or a
         // sink, or nothing at all. Anything else, like `(int | none)`, is an
-        // expression.
-        if destructuring_or_parenthesized(p, PatternMode::Match, &mut seen, false) {
+        // expression, and so are the parameter types of a function type, like
+        // `(int, str) -> bool`.
+        if destructuring_or_parenthesized(p, PatternMode::Match, &mut seen, false)
+            && !p.at(SyntaxKind::ThinArrow)
+        {
             if seen.is_empty() {
                 return false;
             } else if negated {
@@ -1448,9 +1459,10 @@ fn return_stmt(p: &mut Parser) {
 
 /// An expression that starts with a parenthesis.
 fn expr_with_paren(p: &mut Parser, atomic: bool) {
-    if atomic {
+    if atomic || p.in_type {
         // Atomic expressions aren't modified by operators that follow them, so
-        // our first guess of array/dict will be correct.
+        // our first guess of array/dict will be correct. In a type, an arrow
+        // after parentheses makes a function type, not a closure.
         parenthesized_or_array_or_dict(p);
         return;
     }
@@ -1871,8 +1883,32 @@ fn misplaced_return_type(p: &mut Parser, message: &str) {
     );
 }
 
+/// Parses the rest of a function type whose parameter types start at the
+/// marker: `-> bool` after `(int, str)`.
+///
+/// The arrow binds as loosely as `|`, but to the right, so `int | str -> bool`
+/// takes a union and `int -> str -> bool` returns a function.
+fn func_type(p: &mut Parser, m: Marker) {
+    match p[m].kind() {
+        SyntaxKind::Dict => {
+            p[m].convert_to_error("a function type cannot have named parameters");
+            p[m].hint("list the parameter types, as in `(int, str) -> bool`");
+        }
+        SyntaxKind::Array
+            if p[m].children().any(|child| child.kind() == SyntaxKind::Spread) =>
+        {
+            p[m].convert_to_error("a function type cannot have an argument sink");
+        }
+        _ => {}
+    }
+    p.assert(SyntaxKind::ThinArrow);
+    code_expr_prec(p, false, ast::BinOp::Union.precedence());
+    p.wrap(m, SyntaxKind::FuncType);
+}
+
 /// Parses the expression of a type hint or the right-hand side of `is`, in
-/// which a directly following `?` makes a type optional: `int?`.
+/// which a directly following `?` makes a type optional, `int?`, and an arrow
+/// makes a function type, `int -> bool`.
 fn type_expr(p: &mut Parser, atomic: bool, min_prec: u8) {
     let in_type = mem::replace(&mut p.in_type, true);
     code_expr_prec(p, atomic, min_prec);

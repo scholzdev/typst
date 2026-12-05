@@ -333,6 +333,7 @@ pub fn highlight(node: &LinkedNode) -> Option<Tag> {
         SyntaxKind::EnumVariant => None,
         SyntaxKind::TypeHint => None,
         SyntaxKind::OptionalType => None,
+        SyntaxKind::FuncType => None,
         SyntaxKind::ReturnType => None,
         SyntaxKind::DestructAssignment => None,
 

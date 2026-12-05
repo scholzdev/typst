@@ -142,6 +142,10 @@ use crate::foundations::{
 /// Only functions defined with `{let}` can declare a return type. Writing `->`
 /// after the parameters of an @function:unnamed[unnamed function] is an error.
 ///
+/// A parameter, binding, or result can also require a function of a certain
+/// shape with a @reference:scripting:type-hints[function type] like
+/// `{int -> bool}`: `{let compose(f: int -> int, g: int -> int) -> int -> int}`.
+///
 /// = Functions that call each other <mutual-recursion>
 /// A function can call itself, and function definitions that directly follow
 /// each other can also call each other, regardless of their order. Only
@@ -347,6 +351,29 @@ impl Func {
             FuncInner::Closure(_) => None,
             FuncInner::Plugin(_) => None,
             FuncInner::With(with) => with.func.returns(),
+        }
+    }
+
+    /// What the function returns, as far as its definition tells. That is the
+    /// declared return type of a closure and the return type of a native
+    /// function, unless it returns any value.
+    pub fn return_pattern(&self) -> Option<Pattern> {
+        match &self.inner {
+            FuncInner::Closure(closure) => closure.returns.clone(),
+            FuncInner::Custom(ty) => Some(Pattern::Type(ty.instance_type())),
+            FuncInner::With(with) => with.func.return_pattern(),
+            _ => Pattern::from_cast_info(self.returns()?),
+        }
+    }
+
+    /// How many positional arguments `.with` applied to the function.
+    pub fn applied_positional(&self) -> usize {
+        match &self.inner {
+            FuncInner::With(with) => {
+                let applied = with.args.items.iter().filter(|arg| arg.name.is_none());
+                applied.count() + with.func.applied_positional()
+            }
+            _ => 0,
         }
     }
 
@@ -1093,4 +1120,15 @@ pub enum ClosureParamInfo {
     Sink { name: Option<EcoString>, hint: Option<Pattern> },
     /// A named parameter with its name and default value.
     Named { name: EcoString, default: Value, hint: Option<Pattern> },
+}
+
+impl ClosureParamInfo {
+    /// The parameter's declared type, if any.
+    pub fn hint(&self) -> Option<&Pattern> {
+        match self {
+            Self::Pos { hint, .. }
+            | Self::Sink { hint, .. }
+            | Self::Named { hint, .. } => hint.as_ref(),
+        }
+    }
 }

@@ -373,6 +373,8 @@ pub enum SyntaxKind {
     TypeHint,
     /// An optional type, short for a union with `none`: `int?`.
     OptionalType,
+    /// A function type: `(int, str) -> bool`.
+    FuncType,
     /// The return type of a function: `-> length`.
     ReturnType,
     /// A destructuring assignment expression: `(x, y) = (1, 2)`.
@@ -665,6 +667,7 @@ impl SyntaxKind {
             Self::ConstructorPattern => "constructor pattern",
             Self::TypeHint => "type hint",
             Self::OptionalType => "optional type",
+            Self::FuncType => "function type",
             Self::ReturnType => "return type",
             Self::DestructAssignment => "destructuring assignment expression",
             Self::TypeDef => "type definition",
@@ -898,6 +901,7 @@ impl SyntaxKind {
             Self::ConstructorPattern => Known(Code),
             Self::TypeHint => Known(Code),
             Self::OptionalType => Known(Code),
+            Self::FuncType => Known(Code),
             Self::ReturnType => Known(Code),
             Self::DestructAssignment => Known(Code),
             Self::TypeDef => Known(Code),

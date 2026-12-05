@@ -1,9 +1,12 @@
-use ecow::{EcoString, EcoVec};
+use std::sync::Arc;
+
+use ecow::{EcoString, EcoVec, eco_format};
 
 use crate::diag::{HintedStrResult, bail};
 use crate::foundations::{
-    CastInfo, Content, CustomElem, FromValue, Func, IntoValue, NativeType, Regex, Repr,
-    Selector, Str, StyleChain, Type, Value, ops, ty,
+    AutoValue, CastInfo, Content, CustomElem, FromValue, Func, IntoValue, NativeType,
+    NoneValue, ParamInfo, Regex, Repr, Selector, Str, StyleChain, Symbol, Type, Value,
+    ops, repr, ty,
 };
 use crate::layout::{Length, Rel};
 
@@ -15,6 +18,7 @@ use crate::layout::{Length, Rel};
 /// - A type matches values of that type.
 /// - An element function, a matchable selector or a label matches content.
 /// - Any other value matches values equal to it.
+/// - A function type like `int -> bool` matches functions that fit it.
 /// - Alternatives match a value if any of them does.
 #[ty]
 #[derive(Debug, Clone, PartialEq, Hash)]
@@ -25,6 +29,8 @@ pub enum Pattern {
     Selector(Selector),
     /// Matches values equal to this one.
     Value(Value),
+    /// Matches functions that fit this function type.
+    Func(Arc<FuncPattern>),
     /// Matches values any of these alternatives match. Never nested.
     Union(EcoVec<Pattern>),
 }
@@ -75,6 +81,28 @@ impl Pattern {
         Ok(Self::Selector(selector.clone()))
     }
 
+    /// A function type with the given parameter and return types.
+    pub fn func(params: EcoVec<Self>, returns: Self) -> Self {
+        Self::Func(Arc::new(FuncPattern { params, returns }))
+    }
+
+    /// Describes what a native function returns or a parameter takes, unless
+    /// that is any value.
+    pub fn from_cast_info(info: &CastInfo) -> Option<Self> {
+        Some(match info {
+            CastInfo::Any => return None,
+            CastInfo::Value(value, _) => Self::Value(value.clone()),
+            CastInfo::Type(ty) => Self::Type(ty.clone()),
+            CastInfo::Union(infos) => {
+                let mut alternatives = EcoVec::new();
+                for info in infos {
+                    alternatives.extend(Self::from_cast_info(info)?.into_alternatives());
+                }
+                Self::Union(alternatives)
+            }
+        })
+    }
+
     /// Joins two patterns into one that matches values either matches.
     pub fn union(self, other: Self) -> Self {
         let mut alternatives = self.into_alternatives();
@@ -116,9 +144,52 @@ impl Pattern {
                 matches!(value, Value::Content(content) if selector.matches(content, styles))
             }
             Self::Value(expected) => ops::equal(value, expected),
+            Self::Func(ty) => {
+                matches!(value, Value::Func(func) if ty.mismatch(func).is_none())
+            }
             Self::Union(alternatives) => {
                 alternatives.iter().any(|pattern| pattern.test(value, styles))
             }
+        }
+    }
+
+    /// Whether every value that matches the other pattern also matches this
+    /// one, as far as the patterns tell. With `converting`, a value may also
+    /// reach this pattern by the conversion of [`Self::cast`].
+    fn covers(&self, other: &Self, converting: bool) -> bool {
+        other.alternatives().iter().all(|other| {
+            self.alternatives()
+                .iter()
+                .any(|this| this.covers_single(other, converting))
+        })
+    }
+
+    /// Like [`Self::covers`], for patterns that are no unions.
+    fn covers_single(&self, other: &Self, converting: bool) -> bool {
+        let content = Type::of::<Content>();
+        match (self, other) {
+            (Self::Type(a), Self::Type(b)) => {
+                a == b
+                    || (*a == content && b.to_custom().is_some())
+                    || (converting && converts(a, b))
+            }
+            (Self::Type(a), Self::Selector(_)) => *a == content,
+            (Self::Type(a), Self::Func(_)) => *a == Type::of::<Func>(),
+            (Self::Type(a), Self::Value(value)) => {
+                self.test(value, None) || (converting && convert(a, value).is_some())
+            }
+            (Self::Value(value), Self::Type(ty)) => {
+                (*value == Value::None && *ty == Type::of::<NoneValue>())
+                    || (*value == Value::Auto && *ty == Type::of::<AutoValue>())
+            }
+            (Self::Value(a), Self::Value(b)) => ops::equal(a, b),
+            (Self::Selector(a), Self::Selector(b)) => a == b,
+            (Self::Func(a), Self::Func(b)) => {
+                a.params.len() == b.params.len()
+                    && a.params.iter().zip(&b.params).all(|(a, b)| b.covers(a, true))
+                    && a.returns.covers(&b.returns, false)
+            }
+            _ => false,
         }
     }
 
@@ -145,7 +216,17 @@ impl Pattern {
             }
         }
 
-        Err(self.cast_info().error(&value))
+        let mut error = self.cast_info().error(&value);
+        if let Value::Func(func) = &value {
+            for pattern in self.alternatives() {
+                if let Self::Func(ty) = pattern
+                    && let Some(mismatch) = ty.mismatch(func)
+                {
+                    error.hint(mismatch);
+                }
+            }
+        }
+        Err(error)
     }
 
     /// Describes the pattern for error messages and autocompletion.
@@ -156,6 +237,7 @@ impl Pattern {
                 CastInfo::Value(selector.clone().into_value(), "")
             }
             Self::Value(value) => CastInfo::Value(value.clone(), ""),
+            Self::Func(_) => CastInfo::Value(Value::dynamic(self.clone()), ""),
             Self::Union(alternatives) => {
                 CastInfo::Union(alternatives.iter().map(Self::cast_info).collect())
             }
@@ -169,11 +251,117 @@ impl Repr for Pattern {
             Self::Type(ty) => ty.repr(),
             Self::Selector(selector) => selector.repr(),
             Self::Value(value) => value.repr(),
+            Self::Func(ty) => ty.repr(),
             Self::Union(alternatives) => {
-                let pieces: Vec<_> = alternatives.iter().map(Repr::repr).collect();
+                let pieces: Vec<_> = alternatives
+                    .iter()
+                    .map(|pattern| pattern.repr_operand(true))
+                    .collect();
                 pieces.join(" | ").into()
             }
         }
+    }
+}
+
+impl Pattern {
+    /// The representation of the pattern as an operand of `|` or as the only
+    /// parameter type of a function type, where function types need
+    /// parentheses, and unions do too unless `in_union`.
+    fn repr_operand(&self, in_union: bool) -> EcoString {
+        match self {
+            Self::Func(_) => eco_format!("({})", self.repr()),
+            Self::Union(_) if !in_union => eco_format!("({})", self.repr()),
+            _ => self.repr(),
+        }
+    }
+}
+
+/// A function type: `(int, str) -> bool`.
+///
+/// A function fits it if it can take as many positional arguments as the type
+/// has parameters, if each typed parameter accepts the values of the
+/// corresponding parameter type, and if its declared return type only allows
+/// values of the type's return type. Parameters and returns without a type
+/// fit anything.
+#[derive(Debug, Clone, PartialEq, Hash)]
+pub struct FuncPattern {
+    /// The types of the positional parameters.
+    pub params: EcoVec<Pattern>,
+    /// The type of the returned values.
+    pub returns: Pattern,
+}
+
+impl FuncPattern {
+    /// Why the function does not fit the type, if it doesn't.
+    pub fn mismatch(&self, func: &Func) -> Option<EcoString> {
+        let mut fixed = vec![];
+        let mut sink = None;
+        for param in func.params().filter(ParamInfo::positional) {
+            if param.variadic() {
+                sink = Some(param);
+            } else {
+                fixed.push(param);
+            }
+        }
+
+        let fixed = &fixed[func.applied_positional().min(fixed.len())..];
+        let required = fixed.iter().filter(|param| param.required()).count();
+        let count = self.params.len();
+        if count < required || (sink.is_none() && count > fixed.len()) {
+            let takes = match (&sink, required == fixed.len()) {
+                (Some(_), _) => eco_format!("at least {required}"),
+                (None, true) => eco_format!("{required}"),
+                (None, false) => eco_format!("{required} to {}", fixed.len()),
+            };
+            let noun = if takes == "1" { "argument" } else { "arguments" };
+            return Some(eco_format!(
+                "the function takes {takes} positional {noun}, \
+                 but the type has {count}"
+            ));
+        }
+
+        for (i, ty) in self.params.iter().enumerate() {
+            let Some(param) = fixed.get(i).or(sink.as_ref()) else { continue };
+            if let ParamInfo::Closure(info) = param
+                && let Some(hint) = info.v.hint()
+                && !hint.covers(ty, true)
+            {
+                let name = match param.name() {
+                    Some(name) => eco_format!("`{name}`"),
+                    None => eco_format!("{}", i + 1),
+                };
+                return Some(eco_format!(
+                    "parameter {name} takes {}, not {}",
+                    hint.repr(),
+                    ty.repr(),
+                ));
+            }
+        }
+
+        if let Some(returns) = func.return_pattern()
+            && !self.returns.covers(&returns, false)
+        {
+            return Some(eco_format!(
+                "the function returns {}, not {}",
+                returns.repr(),
+                self.returns.repr(),
+            ));
+        }
+
+        None
+    }
+}
+
+impl Repr for FuncPattern {
+    fn repr(&self) -> EcoString {
+        let params = match self.params.as_slice() {
+            [param] => param.repr_operand(false),
+            params => {
+                let pieces: Vec<_> = params.iter().map(Repr::repr).collect();
+                repr::pretty_array_like(&pieces, false).into()
+            }
+        };
+        eco_format!("{params} -> {}", self.returns.repr())
     }
 }
 
@@ -198,6 +386,24 @@ fn check_matchable(selector: &Selector) -> HintedStrResult<()> {
                 hint: "whether content matches it depends on its place in the document"
             )
         }
+    }
+}
+
+/// Whether [`convert`] turns values of the type `from` into the type `to`.
+fn converts(to: &Type, from: &Type) -> bool {
+    let is = |ty: &Type, ty2: Type| *ty == ty2;
+    if is(to, Type::of::<f64>()) {
+        is(from, Type::of::<i64>())
+    } else if is(to, Type::of::<Rel<Length>>()) {
+        is(from, Type::of::<Length>()) || is(from, Type::of::<crate::layout::Ratio>())
+    } else if is(to, Type::of::<Str>()) {
+        is(from, Type::of::<Symbol>())
+    } else if is(to, Type::of::<Content>()) {
+        is(from, Type::of::<NoneValue>())
+            || is(from, Type::of::<Symbol>())
+            || is(from, Type::of::<Str>())
+    } else {
+        false
     }
 }
 
@@ -324,5 +530,30 @@ mod tests {
         let source = include_str!("value.rs");
         let casts = source.matches("\nprimitive! {").count();
         assert_eq!(casts, 27, "update the checks above for new `primitive!` casts");
+    }
+
+    /// Guards the conversions that function types rely on: a type converts
+    /// another exactly if a type pattern converts its values. Conversions to
+    /// functions are left out, as they fail for some values of a type.
+    #[test]
+    fn test_converts_matches_cast() {
+        for target in samples() {
+            let to = target.ty();
+            if to == Type::of::<Func>() {
+                continue;
+            }
+            let pattern = Pattern::Type(to.clone());
+            for value in samples() {
+                let converted = !pattern.test(&value, None)
+                    && pattern.cast(value.clone(), None).is_ok();
+                assert_eq!(
+                    converts(&to, &value.ty()),
+                    converted,
+                    "{} to {}",
+                    value.ty().repr(),
+                    to.repr(),
+                );
+            }
+        }
     }
 }

@@ -265,6 +265,7 @@ impl<'a> PrettyPrinter<'a> {
             Expr::OptionalType(o) => {
                 self.convert_expr(ctx, o.ty()) + self.arena.text("?")
             }
+            Expr::FuncType(ty) => self.convert_func_type(ctx, ty),
             Expr::FieldAccess(fa) => self.convert_field_access(ctx, fa),
             Expr::FuncCall(fc) => self.convert_func_call(ctx, fc),
             Expr::Closure(c) => self.convert_closure(ctx, c),

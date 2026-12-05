@@ -357,6 +357,8 @@ pub enum Expr<'a> {
     Binary(Binary<'a>),
     /// An optional type in a type hint or after `is`: `int?`.
     OptionalType(OptionalType<'a>),
+    /// A function type in a type hint or after `is`: `(int, str) -> bool`.
+    FuncType(FuncType<'a>),
     /// A field access: `properties.age`.
     FieldAccess(FieldAccess<'a>),
     /// An invocation of a function or method: `f(x, y)`.
@@ -471,6 +473,7 @@ impl<'a> AstNode<'a> for Expr<'a> {
             SyntaxKind::Unary => Some(Self::Unary(Unary(node))),
             SyntaxKind::Binary => Some(Self::Binary(Binary(node))),
             SyntaxKind::OptionalType => Some(Self::OptionalType(OptionalType(node))),
+            SyntaxKind::FuncType => Some(Self::FuncType(FuncType(node))),
             SyntaxKind::FieldAccess => Some(Self::FieldAccess(FieldAccess(node))),
             SyntaxKind::FuncCall => Some(Self::FuncCall(FuncCall(node))),
             SyntaxKind::Closure => Some(Self::Closure(Closure(node))),
@@ -551,6 +554,7 @@ impl<'a> AstNode<'a> for Expr<'a> {
             Self::Unary(v) => v.to_untyped(),
             Self::Binary(v) => v.to_untyped(),
             Self::OptionalType(v) => v.to_untyped(),
+            Self::FuncType(v) => v.to_untyped(),
             Self::FieldAccess(v) => v.to_untyped(),
             Self::FuncCall(v) => v.to_untyped(),
             Self::Closure(v) => v.to_untyped(),
@@ -2560,6 +2564,32 @@ impl<'a> OptionalType<'a> {
     /// The type that is made optional: `int`.
     pub fn ty(self) -> Expr<'a> {
         self.0.cast_first()
+    }
+}
+
+node! {
+    /// A function type: `(int, str) -> bool`.
+    struct FuncType
+}
+
+impl<'a> FuncType<'a> {
+    /// The parameter types: `int` and `str` in `(int, str) -> bool`, nothing
+    /// in `() -> content`, and just `int` in `int -> bool`.
+    pub fn params(self) -> impl DoubleEndedIterator<Item = Expr<'a>> {
+        let (items, single) = match self.0.cast_first() {
+            Expr::Array(array) => (Some(array.items()), Option::None),
+            expr => (Option::None, Some(expr)),
+        };
+        let items = items.into_iter().flatten().filter_map(|item| match item {
+            ArrayItem::Pos(expr) => Some(expr),
+            ArrayItem::Spread(_) => Option::None,
+        });
+        items.chain(single)
+    }
+
+    /// The return type: `bool`.
+    pub fn returns(self) -> Expr<'a> {
+        self.0.cast_last()
     }
 }
 

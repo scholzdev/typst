@@ -1,7 +1,7 @@
 use ecow::{EcoString, eco_format};
 use typst::foundations::{
-    CastInfo, ClosureNode, ClosureParamInfo, Func, ParamInfo, Pattern, Repr, Styles,
-    Type, Value, WorldBindingExt,
+    CastInfo, ClosureNode, Func, ParamInfo, Pattern, Repr, Styles, Type, Value,
+    WorldBindingExt,
 };
 use typst::syntax::ast::AstNode;
 use typst::syntax::{LinkedNode, Span, ast};
@@ -245,9 +245,7 @@ impl Signature {
                 settable: info.settable() || (func.to_custom().is_some() && info.named()),
                 ty: match &info {
                     ParamInfo::Native(native) => Some(cast_text(&native.input)),
-                    ParamInfo::Closure(closure) => {
-                        closure_hint(&closure.v).map(Repr::repr)
-                    }
+                    ParamInfo::Closure(closure) => closure.v.hint().map(Repr::repr),
                     ParamInfo::Plugin => None,
                 },
                 default: info.default().map(|value| value.repr()),
@@ -327,7 +325,7 @@ impl SignatureParam {
     /// names in the hint without evaluating it if the value is not known.
     pub fn accepted(&self, world: &dyn IdeWorld) -> Vec<Accepted> {
         if let Some(ParamInfo::Closure(closure)) = &self.info
-            && let Some(pattern) = closure_hint(&closure.v)
+            && let Some(pattern) = closure.v.hint()
         {
             let mut accepted = vec![];
             pattern_accepted(pattern, &mut accepted);
@@ -407,14 +405,6 @@ fn syntax_param(
     }
 }
 
-/// The type hint of a closure parameter.
-fn closure_hint(info: &ClosureParamInfo) -> Option<&Pattern> {
-    let (ClosureParamInfo::Pos { hint, .. }
-    | ClosureParamInfo::Sink { hint, .. }
-    | ClosureParamInfo::Named { hint, .. }) = info;
-    hint.as_ref()
-}
-
 /// What an evaluated type hint accepts. Selectors are left out: they describe
 /// content, and completing the selector itself would insert the wrong kind of
 /// value.
@@ -433,6 +423,7 @@ fn pattern_accepted(pattern: &Pattern, accepted: &mut Vec<Accepted>) {
             }
             _ => accepted.push(Accepted::Type(ty.clone())),
         },
+        Pattern::Func(_) => accepted.push(Accepted::Type(Type::of::<Func>())),
         Pattern::Selector(_) => {}
         Pattern::Union(alternatives) => {
             for alternative in alternatives {
@@ -462,6 +453,7 @@ fn syntax_accepted(
             recurse(accepted, optional.ty());
             accepted.push(Accepted::Value(Value::None));
         }
+        Some(ast::Expr::FuncType(_)) => accepted.push(Accepted::Type(Type::of::<Func>())),
         Some(ast::Expr::Binary(binary)) if binary.op() == ast::BinOp::Union => {
             recurse(accepted, binary.lhs());
             recurse(accepted, binary.rhs());

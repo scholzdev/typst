@@ -160,10 +160,13 @@
 #{ let a = 1; a -> b }
 
 --- return-type-hyphenated-name eval ---
-// Without a space, the hyphen is part of an identifier, as before.
-// Error: 15-17 unknown variable `a-`
-// Hint: 15-17 if you meant to use subtraction, try adding spaces around the minus sign: `a - `
+// Without a space, a hyphen before `>` still starts the arrow instead of
+// ending the identifier.
+// Error: 16-19 a return type can only follow the parameters of a function
+// Hint: 16-19 only a function defined with `let` can declare a return type, as in `let f(x) -> int = ..`
 #{ let a = 1; a->b }
+#let f(x)->int = x
+#test(f(1), 1)
 
 --- return-type-missing eval ---
 // Error: 12 expected expression
