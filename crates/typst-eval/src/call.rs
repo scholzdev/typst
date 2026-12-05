@@ -17,69 +17,97 @@ use typst_syntax::ast::{self, AstNode};
 use typst_syntax::{DiagSpan, Span, Spanned, SyntaxNode};
 use typst_utils::{LazyHash, Protected};
 
+use crate::code::eval_chain_link;
 use crate::{
-    Access, Eval, FlowEvent, Route, Vm, call_method_mut, hint_if_shadowed_std,
-    is_dict_mutating_method, is_mutating_method,
+    Eval, FlowEvent, Route, Vm, access_chain, call_method_mut, has_optional_access,
+    hint_if_shadowed_std, is_dict_mutating_method, is_mutating_method,
 };
 
 impl Eval for ast::FuncCall<'_> {
     type Output = Value;
 
     fn eval(self, vm: &mut Vm) -> SourceResult<Self::Output> {
-        let span = self.span();
-        let callee = self.callee();
+        Ok(eval_call(vm, self)?.unwrap_or(Value::None))
+    }
+}
 
-        vm.engine.route.check_call_depth(span)?;
+/// Evaluates a function call. Yields `None` if an optional access in its
+/// chain short-circuits, in which case the arguments are not evaluated.
+pub(crate) fn eval_call(vm: &mut Vm, call: ast::FuncCall) -> SourceResult<Option<Value>> {
+    let span = call.span();
+    let callee = call.callee();
 
-        // Try to evaluate as a call to an associated function or field.
-        if let ast::Expr::FieldAccess(access) = callee {
-            let target_expr = access.target();
-            let field = access.field();
-            let (target, maybe_args) = if is_mutating_method(field.as_str()) {
-                match maybe_resolve_mutating(vm, target_expr, field, self.args(), span)? {
-                    Ok(value) => return Ok(value),
-                    Err((target, args)) => (target, Some(args)),
-                }
-            } else {
-                (target_expr.eval(vm)?, None)
+    vm.engine.route.check_call_depth(span)?;
+
+    // Try to evaluate as a call to an associated function or field.
+    if let ast::Expr::FieldAccess(access) = callee {
+        return eval_method_call(vm, call, access);
+    }
+
+    // Function call order: we evaluate the callee before the arguments.
+    let Some(callee_value) = eval_chain_link(vm, callee)? else {
+        return Ok(None);
+    };
+    let func = callee_value
+        .cast::<Func>()
+        .map_err(|err| hint_if_shadowed_std(vm, &callee, err))
+        .at(callee.span())?;
+    let args = call.args().eval(vm)?.spanned(span);
+    call_func(vm, func, args, span).map(Some)
+}
+
+/// Evaluates a call whose callee is a field access. Kept apart from
+/// [`eval_call`] so that the stack frame of plain calls, which recursion goes
+/// through, stays small in debug builds.
+fn eval_method_call(
+    vm: &mut Vm,
+    call: ast::FuncCall,
+    access: ast::FieldAccess,
+) -> SourceResult<Option<Value>> {
+    let span = call.span();
+    let callee = call.callee();
+    let target_expr = access.target();
+    let field = access.field();
+    let (target, maybe_args) = if is_mutating_method(field.as_str()) {
+        match maybe_resolve_mutating(vm, access, call.args(), span)? {
+            Ok(value) => return Ok(value),
+            Err((target, args)) => (target, Some(args)),
+        }
+    } else {
+        match eval_chain_link(vm, target_expr)? {
+            Some(Value::None) if access.optional() => return Ok(None),
+            Some(target) => (target, None),
+            None => return Ok(None),
+        }
+    };
+
+    let value = match eval_field_callee(
+        vm,
+        access.to_untyped(),
+        field.as_str(),
+        field.span(),
+        target,
+        false,
+    )? {
+        FieldCallee::Func(func) => {
+            let args = match maybe_args {
+                Some(args) => args,
+                None => call.args().eval(vm)?.spanned(span),
             };
-            match eval_field_callee(
-                vm,
-                access.to_untyped(),
-                field.as_str(),
-                field.span(),
-                target,
-                false,
-            )? {
-                FieldCallee::Func(func) => {
-                    let args = match maybe_args {
-                        Some(args) => args,
-                        None => self.args().eval(vm)?.spanned(span),
-                    };
-                    call_func(vm, func, args, span)
-                }
-                FieldCallee::Method(func, target) => {
-                    let mut args = match maybe_args {
-                        Some(args) => args,
-                        None => self.args().eval(vm)?.spanned(span),
-                    };
-                    // Method calls pass the target as the first argument.
-                    args.insert(0, target_expr.span(), target);
-                    call_func(vm, func, args, span)
-                }
-                FieldCallee::NonFunc(_, err) => Err(err).at(callee.span()),
-            }
-        } else {
-            // Function call order: we evaluate the callee before the arguments.
-            let func = callee
-                .eval(vm)?
-                .cast::<Func>()
-                .map_err(|err| hint_if_shadowed_std(vm, &callee, err))
-                .at(callee.span())?;
-            let args = self.args().eval(vm)?.spanned(span);
             call_func(vm, func, args, span)
         }
-    }
+        FieldCallee::Method(func, target) => {
+            let mut args = match maybe_args {
+                Some(args) => args,
+                None => call.args().eval(vm)?.spanned(span),
+            };
+            // Method calls pass the target as the first argument.
+            args.insert(0, target_expr.span(), target);
+            call_func(vm, func, args, span)
+        }
+        FieldCallee::NonFunc(_, err) => Err(err).at(callee.span()),
+    };
+    value.map(Some)
 }
 
 impl Eval for ast::MathCall<'_> {
@@ -245,21 +273,39 @@ fn call_func(vm: &mut Vm, func: Func, args: Args, span: Span) -> SourceResult<Va
 /// Attempt to resolve a mutating method call by evaluating args and then
 /// attempting to access the target mutably. If the target's type doesn't
 /// support mutating methods (only Array/Dict actually do), returns the
-/// evaluated value and arguments.
+/// evaluated value and arguments. Yields `Ok(None)` if an optional access in
+/// the chain short-circuits.
 ///
 /// This currently causes a number of bad errors due to limitations of the
-/// [`Access`] trait used for mutation.
+/// [`Access`](crate::Access) trait used for mutation.
 fn maybe_resolve_mutating(
     vm: &mut Vm,
-    target: ast::Expr,
-    field: ast::Ident,
+    access: ast::FieldAccess,
     args: ast::Args,
     span: Span,
-) -> SourceResult<Result<Value, (Value, Args)>> {
+) -> SourceResult<Result<Option<Value>, (Value, Args)>> {
+    let target = access.target();
+    let field = access.field();
+    let optional = access.optional();
+
+    // In an optional chain, look at the target before evaluating the
+    // arguments, which are skipped if the chain short-circuits.
+    if (optional || has_optional_access(target))
+        && access_chain(target, vm)?
+            .is_none_or(|value| optional && matches!(value, Value::None))
+    {
+        return Ok(Ok(None));
+    }
+
     // We evaluate the arguments first because `target_expr.access(vm)` mutably
     // borrows `vm`, so we won't be able to call `args.eval(vm)` afterwards.
     let args = args.eval(vm)?.spanned(span);
-    match target.access(vm)? {
+    let target = match access_chain(target, vm)? {
+        Some(Value::None) if optional => return Ok(Ok(None)),
+        Some(target) => target,
+        None => return Ok(Ok(None)),
+    };
+    match target {
         // Skip methods that aren't actually mutating for dictionaries.
         target @ Value::Dict(_) if !is_dict_mutating_method(field.as_str()) => {
             Ok(Err((target.clone(), args)))
@@ -268,7 +314,7 @@ fn maybe_resolve_mutating(
         target @ (Value::Array(_) | Value::Dict(_)) => {
             let value = call_method_mut(target, &field, args, span);
             let point = || Tracepoint::call(field.get().clone());
-            Ok(Ok(value.trace(vm.world(), point, span)?))
+            Ok(Ok(Some(value.trace(vm.world(), point, span)?)))
         }
         target => Ok(Err((target.clone(), args))),
     }

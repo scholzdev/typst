@@ -1,8 +1,8 @@
 //! Tests for the syntax this fork adds to Typst: `match` expressions,
 //! or-patterns, typed patterns, `is` type hints, the `is`, `is not`, and
 //! `|` operators, revoke and unset rules, `let type` definitions, and
-//! `if let` and `while let` with their shorthand `if let a.b`, and `try`
-//! expressions.
+//! `if let` and `while let` with their shorthand `if let a.b`, `try`
+//! expressions, and the none operators `??`, `?.`, and `T?`.
 
 use typstyle_core::{Config, Typstyle};
 
@@ -263,5 +263,32 @@ fn try_catch() {
         80,
         "#{try{let a=1;f(a)}\ncatch err{err.message}}",
         "#{\n  try {\n    let a = 1\n    f(a)\n  } catch err { err.message }\n}\n",
+    );
+}
+
+#[test]
+fn none_operators() {
+    check(
+        80,
+        "#let t=config?.title??\"Untitled\"",
+        "#let t = config?.title ?? \"Untitled\"\n",
+    );
+    check(80, "#(a??b??c)", "#(a ?? b ?? c)\n");
+    check(80, "#x?.y  #x?.f(1) #x\\?.y", "#x?.y  #x?.f(1) #x\\?.y\n");
+    check(80, "#{a?.b.c?.d(1,2)}", "#{ a?.b.c?.d(1, 2) }\n");
+    check(
+        80,
+        "#let f(x is int?,y is (int|str)?:none)=x is int? or y is not str?",
+        "#let f(x is int?, y is (int | str)?: none) = x is int? or y is not str?\n",
+    );
+    check(
+        80,
+        "#let x is color?=none\n#let type box(fill is color?:none)\n#match v{n is int?=>n,_=>0}",
+        "#let x is color? = none\n#let type box(fill is color?: none)\n#match v { n is int? => n, _ => 0 }\n",
+    );
+    check(
+        30,
+        "#{let v=document.settings?.page?.margin?.left??default.margin}",
+        "#{\n  let v = (\n    document\n      .settings\n      ?.page\n      ?.margin\n      ?.left\n      ?? default.margin\n  )\n}\n",
     );
 }

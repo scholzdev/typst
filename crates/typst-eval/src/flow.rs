@@ -4,7 +4,7 @@ use typst_syntax::ast::{self, AstNode};
 use typst_syntax::{Span, SyntaxKind, SyntaxNode};
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::code::access_field;
+use crate::code::access_field_link;
 use crate::{Bindings, Eval, Leaves, Matched, Vm, define, destructure, match_pattern};
 
 /// The maximum number of loop iterations.
@@ -90,11 +90,9 @@ fn eval_path(vm: &mut Vm, path: ast::Expr) -> SourceResult<Option<Value>> {
     let ast::Expr::FieldAccess(access) = path else {
         return path.eval(vm).map(Some);
     };
-    let field = access.field();
     match eval_path(vm, access.target())? {
-        None | Some(Value::None) => Ok(None),
-        Some(Value::Dict(dict)) => Ok(dict.get(field.as_str()).ok().cloned()),
-        Some(target) => access_field(vm, target, field.as_str(), field.span()).map(Some),
+        Some(target) => access_field_link(vm, target, access.field(), true),
+        None => Ok(None),
     }
 }
 

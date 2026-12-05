@@ -131,10 +131,12 @@ fn enclosing_type_def(param: &LinkedNode) -> Option<Span> {
     (def.cast::<ast::TypeDef>()?.body()?.span() == block.span()).then(|| def.span())
 }
 
-/// The alternatives of a type hint that may be a union, like `(a | none) | b`.
+/// The alternatives of a type hint that may be a union, like `(a | none) | b`
+/// or `a?`. The `none` of an optional type is left out.
 fn union_alternatives(expr: ast::Expr) -> Vec<ast::Expr> {
     match expr {
         ast::Expr::Parenthesized(paren) => union_alternatives(paren.expr()),
+        ast::Expr::OptionalType(optional) => union_alternatives(optional.ty()),
         ast::Expr::Binary(binary) if binary.op() == ast::BinOp::Union => {
             let mut alternatives = union_alternatives(binary.lhs());
             alternatives.extend(union_alternatives(binary.rhs()));

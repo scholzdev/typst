@@ -156,6 +156,7 @@ impl Eval for ast::Expr<'_> {
             Self::Closure(v) => v.eval(vm),
             Self::Unary(v) => v.eval(vm),
             Self::Binary(v) => v.eval(vm),
+            Self::OptionalType(v) => v.eval(vm),
             Self::LetBinding(v) => v.eval(vm),
             Self::DestructAssignment(v) => v.eval(vm),
             Self::SetRule(_) => bail!(forbidden("set")),
@@ -378,9 +379,55 @@ impl Eval for ast::FieldAccess<'_> {
     type Output = Value;
 
     fn eval(self, vm: &mut Vm) -> SourceResult<Self::Output> {
-        let target = self.target().eval(vm)?;
-        let field = self.field();
-        access_field(vm, target, field.as_str(), field.span())
+        Ok(eval_field_access(vm, self)?.unwrap_or(Value::None))
+    }
+}
+
+/// Evaluates a field access. Yields `None` if an optional access in its chain
+/// short-circuits.
+fn eval_field_access(
+    vm: &mut Vm,
+    access: ast::FieldAccess,
+) -> SourceResult<Option<Value>> {
+    let Some(target) = eval_chain_link(vm, access.target())? else {
+        return Ok(None);
+    };
+    access_field_link(vm, target, access.field(), access.optional())
+}
+
+/// Evaluates the target of a field access or the callee of a function call.
+/// Yields `None` if an optional access in the target's chain short-circuits,
+/// which skips the rest of the chain.
+pub(crate) fn eval_chain_link(
+    vm: &mut Vm,
+    expr: ast::Expr,
+) -> SourceResult<Option<Value>> {
+    let value = match expr {
+        ast::Expr::FieldAccess(access) => eval_field_access(vm, access)?,
+        ast::Expr::FuncCall(call) => crate::call::eval_call(vm, call)?,
+        _ => return expr.eval(vm).map(Some),
+    };
+
+    // Span and trace the value like `Expr::eval` does.
+    let span = expr.span();
+    let value = value.map(|value| value.spanned(span));
+    vm.trace_at(span, value.as_ref().unwrap_or(&Value::None));
+    Ok(value)
+}
+
+/// Accesses a field on the evaluated target of a field access. An optional
+/// access yields `None` for a `none` target and for a dictionary without the
+/// field.
+pub(crate) fn access_field_link(
+    vm: &mut Vm,
+    target: Value,
+    field: ast::Ident,
+    optional: bool,
+) -> SourceResult<Option<Value>> {
+    match target {
+        Value::None if optional => Ok(None),
+        Value::Dict(dict) if optional => Ok(dict.get(field.as_str()).ok().cloned()),
+        target => access_field(vm, target, field.as_str(), field.span()).map(Some),
     }
 }
 

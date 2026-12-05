@@ -283,6 +283,10 @@ Within code blocks and expressions, new expressions can start without a leading 
   [`{x.flatten()}`],
   [@reference:scripting:methods[Scripting]],
 
+  [Optional field access],
+  [`{x?.y}`, `{x?.flatten()}`],
+  [@reference:scripting:none-handling[Scripting]],
+
   [Function call],
   [`{min(x, y)}`],
   [@function[Function]],

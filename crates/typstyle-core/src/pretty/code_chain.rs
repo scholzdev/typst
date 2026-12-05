@@ -32,7 +32,7 @@ impl<'a> PrettyPrinter<'a> {
     ) -> ArenaDoc<'a> {
         // Comments within field access are not allowed outside code mode
         self.convert_expr(ctx, field_access.target())
-            + self.arena.text(".")
+            + self.arena.text(dot(field_access))
             + self.convert_ident(field_access.field())
     }
 
@@ -108,7 +108,8 @@ impl<'a> PrettyPrinter<'a> {
         let mut doc = self.convert_ident(ident);
         for child in chain {
             if let Some(field_access) = child.cast::<FieldAccess>() {
-                doc += self.arena.text(".") + self.convert_ident(field_access.field());
+                doc += self.arena.text(dot(field_access))
+                    + self.convert_ident(field_access.field());
             }
         }
         doc += self.convert_args_of_func(ctx, func_call);
@@ -125,12 +126,10 @@ impl<'a> PrettyPrinter<'a> {
                 ctx,
                 resolve_dot_chain(node),
                 |node| node.kind() == SyntaxKind::FieldAccess,
-                |child| {
-                    if child.kind() == SyntaxKind::Dot {
-                        Some(self.arena.text("."))
-                    } else {
-                        None
-                    }
+                |child| match child.kind() {
+                    SyntaxKind::Dot => Some(self.arena.text(".")),
+                    SyntaxKind::QuestionDot => Some(self.arena.text("?.")),
+                    _ => None,
                 },
                 |_ctx, child| child.cast().map(|ident| self.convert_ident(ident)),
                 |ctx, node| {
@@ -194,6 +193,11 @@ impl<'a> PrettyPrinter<'a> {
             )
             .print_doc(ChainStyle { space_around_op: true, ..Default::default() })
     }
+}
+
+/// The dot of a field access: `?.` for an optional access, else `.`.
+fn dot(field_access: FieldAccess) -> &'static str {
+    if field_access.optional() { "?." } else { "." }
 }
 
 /// Resolves a field-access and function-call chain into its nodes, outermost first.

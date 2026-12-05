@@ -1692,6 +1692,9 @@ f197cb950a6f0db96da8cb580e47c95b newline-space-discarding-punctuation
 cb5ff43ac4edc9a7861d49691b09045a newline-space-discarding-regex-show-rule
 4ef2459afe76567ca3d821af6f37e2d8 newline-space-discarding-smart-quotes
 b01263d6534deabe85b834eccbb9e7d9 newline-space-discarding-strong
+5e28eadca381748587fa1335ab176139 none-ops-markup
+b0b855e7dc62fa21bf425934f02280c1 none-ops-optional-markup
+8bc03d7820b288246301d207e2da077e none-ops-optional-markup-call
 a0688ed665a67555d551c0eebc30fed2 numbering-illegal-zero
 dbfb984edd8cb6f4256ddd7a8136f5e0 numbering-too-high
 a9e2cbaf2d9487b3e7f7ca3148310691 numbers

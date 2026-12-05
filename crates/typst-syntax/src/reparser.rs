@@ -701,6 +701,17 @@ mod tests {
             Incr("{ while let x is int = p { 1 } }"),
         );
         test("a #if let p.x [b] c", Edit::After("b"), "d", Incr("[bd]"));
+        test("a\n\n#x b\n\nc", Edit::After("#x"), "?.y", Incr("a\n\n#x?.y b\n\n"));
+        test("a\n\n#x?.y b\n\nc", Edit::After("?."), "z", Incr("a\n\n#x?.zy "));
+        test("a\n\n#x?.y b\n\nc", Edit::After("#x"), "\\", Incr("a\n\n#x\\?.y b\n\n"));
+        test("#{ x }", Edit::After("x"), " ?? 1", Incr("{ x ?? 1 }"));
+        test(
+            "#{ let y is int = 1 }",
+            Edit::After("int"),
+            "?",
+            Incr("{ let y is int? = 1 }"),
+        );
+
         test(
             "#{ if let p { 1 } }",
             Edit::After("let p"),

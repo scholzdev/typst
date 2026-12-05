@@ -244,6 +244,9 @@ pub fn highlight(node: &LinkedNode) -> Option<Tag> {
         SyntaxKind::Dots => Some(Tag::Operator),
         SyntaxKind::Arrow => Some(Tag::Operator),
         SyntaxKind::Pipe => Some(Tag::Operator),
+        SyntaxKind::Question => Some(Tag::Operator),
+        SyntaxKind::QuestionQuestion => Some(Tag::Operator),
+        SyntaxKind::QuestionDot => Some(Tag::Operator),
         SyntaxKind::Root => Some(Tag::MathOperator),
         SyntaxKind::Bang => None,
 
@@ -322,6 +325,7 @@ pub fn highlight(node: &LinkedNode) -> Option<Tag> {
         SyntaxKind::TypedPattern => None,
         SyntaxKind::TypeDef => None,
         SyntaxKind::TypeHint => None,
+        SyntaxKind::OptionalType => None,
         SyntaxKind::DestructAssignment => None,
 
         SyntaxKind::Shebang => Some(Tag::Comment),
@@ -385,7 +389,7 @@ fn highlight_ident(node: &LinkedNode) -> Option<Tag> {
 
     // Are we behind a dot, that is behind another identifier?
     let prev = node.prev_leaf()?;
-    if prev.kind() == SyntaxKind::Dot {
+    if matches!(prev.kind(), SyntaxKind::Dot | SyntaxKind::QuestionDot) {
         let prev_prev = prev.prev_leaf()?;
         if is_ident(&prev_prev) {
             return highlight_ident(&prev_prev);
@@ -584,6 +588,30 @@ mod tests {
                 (26..30, Keyword),
                 (31..32, Punctuation),
                 (32..33, Punctuation),
+            ],
+        );
+
+        test(
+            "#(a?.b ?? c is int?)",
+            &[
+                (0..1, Punctuation),
+                (1..2, Punctuation),
+                (3..5, Operator),
+                (7..9, Operator),
+                (12..14, Keyword),
+                (18..19, Operator),
+                (19..20, Punctuation),
+            ],
+        );
+        test(
+            "#x?.f()",
+            &[
+                (0..1, Interpolated),
+                (1..2, Interpolated),
+                (2..4, Operator),
+                (4..5, Function),
+                (5..6, Punctuation),
+                (6..7, Punctuation),
             ],
         );
 

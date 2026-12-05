@@ -1698,6 +1698,9 @@ de544a50af220a5236b3fd6b2d69c2fe newline-continuation-markup
 4787c58bae097abf5241d56c69e3fa7e newline-space-discarding-regex-show-rule
 2b5b875f9b6855e730bd928d964f1414 newline-space-discarding-smart-quotes
 bc4763c755c0c53345c909c66099340f newline-space-discarding-strong
+5ea5b21cceaaedb39ac9cf312e3806e0 none-ops-markup
+132ad566c00f93f4265044aa9a912ca8 none-ops-optional-markup
+6fc05d73438a34f398b4b6ea85f2800c none-ops-optional-markup-call
 31bdfcc3759f20f19a9a1328c2509343 numbering-illegal-zero
 ed23c34bb86b393ea77f9311f88fcd49 numbering-too-high
 aa524b759a4c21907580f39959a6320f numbers

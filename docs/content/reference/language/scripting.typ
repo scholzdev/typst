@@ -185,7 +185,7 @@ When you only care about one pattern, `{if let}` is shorter than a full `{match}
 #describe("text")
 ```
 
-The pattern has the same syntax as a @reference:scripting:matching[match arm's pattern]: literals, identifiers, `{_}`, array and dictionary patterns with `{..rest}`, typed patterns such as `{n is int}`, and alternatives joined with `|`. As in a match arm, `|` separates alternatives, so a typed pattern with a union needs parentheses: `{if let t is (int | none) = x}`. Guards are not supported. To test an extra condition, use a plain `{if}` inside the body. An `{if let}` can be chained with plain conditions through `{else if}` and `{else if let}`, and its bodies can be code or content blocks.
+The pattern has the same syntax as a @reference:scripting:matching[match arm's pattern]: literals, identifiers, `{_}`, array and dictionary patterns with `{..rest}`, typed patterns such as `{n is int}`, and alternatives joined with `|`. As in a match arm, `|` separates alternatives, so a typed pattern with a union needs parentheses: `{if let t is (int | float) = x}`. An optional type needs none: `{if let t is int? = x}`. Guards are not supported. To test an extra condition, use a plain `{if}` inside the body. An `{if let}` can be chained with plain conditions through `{else if}` and `{else if let}`, and its bodies can be code or content blocks.
 
 The bindings are only visible in the body that runs when the pattern fits. They are neither visible in the `{else}` branch nor after the conditional, and they shadow variables of the same name only inside the body.
 
@@ -197,7 +197,7 @@ A pattern that is just an identifier or `{_}` fits any value except `{none}`. Th
 #if let name = config.author [by #name] else [anonymous]
 ```
 
-Other patterns follow their usual rules. A typed pattern fits `{none}` only if its type pattern accepts it, so `{if let t is int = none}` does not fit, while `{if let t is (int | none) = none}` does. An array or dictionary pattern never fits `{none}`. To bind `{none}` to an identifier, use `{match}` instead.
+Other patterns follow their usual rules. A typed pattern fits `{none}` only if its type pattern accepts it, so `{if let t is int = none}` does not fit, while `{if let t is int? = none}` does. An array or dictionary pattern never fits `{none}`. To bind `{none}` to an identifier, use `{match}` instead.
 
 When the value is in a variable or a field, you can leave out the `{=}` and the value. `{if let x}` is short for `{if let x = x}` and shadows `x` with the same value inside the body. `{if let config.author}` is short for `{if let author = config.author}`, and a longer path binds its last field. In this form, a dictionary that lacks a key along the path and a `{none}` along the path both fall to the `{else}` branch instead of failing. Only a variable or a chain of field accesses can be shortened like this, and the shorthand also works with `{else if let}` and `{while let}`.
 
@@ -234,7 +234,8 @@ A type pattern can be
 - a type such as `{int}` or `{content}`, which matches values of that type,
 - an element function such as `{heading}`, a selector such as `{heading.where(level: 1)}`, or a label, which matches content that the selector would match,
 - any other value, such as `{"left"}`, which matches values equal to it,
-- several type patterns joined with `|`, such as `{int | none}`, which matches a value if any of them does.
+- several type patterns joined with `|`, such as `{int | none}`, which matches a value if any of them does,
+- an optional type such as `{int?}`, which is short for `{int | none}`.
 
 Type hints are evaluated once, when the function is defined. A default value must already match. When the function is called, each argument is converted the way a built-in function's argument of the same type would be. For example, an integer is accepted for a `{float}` and a string for `{content}`. An argument that doesn't match is an error at that argument. For an argument sink such as `{..nums is int}`, the hint applies to each collected argument.
 
@@ -247,7 +248,7 @@ The `{is}` operator tests whether a value matches a type pattern exactly, withou
 #(heading[A] is heading)
 ```
 
-In a `{match}` arm, `{n is int}` fits only values that match exactly. Because `|` separates the arm's alternatives, a union in a match arm needs parentheses: `{n is (int | float)}`.
+In a `{match}` arm, `{n is int}` fits only values that match exactly. Because `|` separates the arm's alternatives, a union in a match arm needs parentheses: `{n is (int | float)}`. An optional type does not: `{n is int? => ..}`.
 
 = Custom types <custom-types>
 With `{let type}`, you can define your own type. Its parameter list declares the type's _fields._ Calling the type creates an _instance_ of it, which is content and can be placed in the document like any other element.
@@ -460,6 +461,41 @@ The structure of a method call is `{value.method(..args)}` and its equivalent fu
 
 There are a few special functions that modify the value they are called on (e.g. @array.push). These functions _must_ be called in method form. In some cases, when the method is only called for its side effect, its return value should be ignored (and not participate in joining). The canonical way to discard a value is with a let binding: `{let _ = array.remove(1)}`.
 
+= Handling none <none-handling>
+Many values can be missing: an optional parameter defaults to `{none}`, a dictionary may lack a key, and some fields are `{none}` when they are not set. Three operators make such values short to handle.
+
+The _none-coalescing_ operator `{a ?? b}` yields `b` if `a` is `{none}` and `a` otherwise. Only `{none}` counts as missing, so `{0 ?? 1}` and `{false ?? true}` keep the left side. The right side is only evaluated when it is needed, and a chain such as `{a ?? b ?? c}` takes the first value that is not `{none}`. It binds more loosely than `{or}` and more tightly than assignments, so `{let x = a or b ?? c}` means `{let x = (a or b) ?? c}`.
+
+An _optional field access_ `{a?.b}` and an _optional method call_ `{a?.f(x)}` yield `{none}` if `a` is `{none}`. Then the rest of the field and method chain is skipped as well, including the arguments of later calls: `{a?.b.c}` and `{a?.f(x).g()}` are `{none}` without evaluating `x`. On a dictionary, `{d?.key}` also yields `{none}` and skips the rest if the dictionary has no such key. For other values, a missing field stays an error, and a plain `.` later in the chain still fails on `{none}` unless the chain was skipped before it. Parentheses end the chain: `{(a?.b).c}` fails if `a` is `{none}`.
+
+```example
+#let config = (title: "Report", page: (margin: 2cm))
+
+#(config?.title ?? "Untitled") \
+#(config?.page?.margin ?? 1cm) \
+#(config?.author?.name ?? "anonymous") \
+#(config?.author?.name.len() ?? 0)
+```
+
+A method that modifies its value, such as `{arr?.push(x)}`, does nothing and does not evaluate its arguments if the chain is skipped. You can't assign through an optional access, as in `{a?.b = 1}`, because a skipped chain has no place to assign to.
+
+In type hints and after `{is}`, a type followed directly by `?` is _optional:_ `{int?}` is short for `{int | none}`. This works in the type hints of parameters, `{let}` bindings, and fields of custom types, and in typed patterns of match arms and `{if let}`, where it needs no parentheses. Elsewhere, `?` is not an operator.
+
+```example
+#let greet(name is str?: none) = [Hello, #(name ?? "world")!]
+#greet() \
+#greet(name: "Anna") \
+#(none is int?) \
+#match 5 {
+  n is int? => [an integer or nothing],
+  _ => [something else],
+}
+```
+
+`{if let}` combines well with these operators. `{if let name = config?.author?.name [..]}` runs only if every step of the chain is present, and `{if let n is int = x ?? 0 [..]}` supplies a default first.
+
+In markup, `?.` continues an embedded expression like `.` does, so `#x?.y` is the optional field `y` of `x`. To write a question mark and a dot after an embedded expression, escape the question mark: `#x\?.y`. A `?` that is not followed by a field name, such as in `#x?`, is text as before.
+
 = Modules <modules>
 You can split up your Typst projects into multiple files called _modules._ A module can refer to the content and definitions of another module in multiple ways:
 
@@ -501,85 +537,105 @@ The following table lists all available unary and binary operators with effect, 
   [`{-}`],
   [Negation],
   [Unary],
-  [7],
+  [8],
 
   [`{+}`],
   [No effect (exists for symmetry)],
   [Unary],
-  [7],
+  [8],
 
   [`{*}`],
   [Multiplication],
   [Binary],
-  [6],
+  [7],
 
   [`{/}`],
   [Division],
   [Binary],
-  [6],
+  [7],
 
   [`{+}`],
   [Addition],
   [Binary],
-  [5],
+  [6],
 
   [`{-}`],
   [Subtraction],
   [Binary],
-  [5],
+  [6],
+
+  [`{|}`],
+  [Union of type patterns or selectors],
+  [Binary],
+  [6],
 
   [`{==}`],
   [Check equality],
   [Binary],
-  [4],
+  [5],
 
   [`{!=}`],
   [Check inequality],
   [Binary],
-  [4],
+  [5],
 
   [`{<}`],
   [Check less-than],
   [Binary],
-  [4],
+  [5],
 
   [`{<=}`],
   [Check less-than or equal],
   [Binary],
-  [4],
+  [5],
 
   [`{>}`],
   [Check greater-than],
   [Binary],
-  [4],
+  [5],
 
   [`{>=}`],
   [Check greater-than or equal],
   [Binary],
-  [4],
+  [5],
 
   [`{in}`],
   [Check if in collection],
   [Binary],
-  [4],
+  [5],
 
   [`{not in}`],
   [Check if not in collection],
   [Binary],
-  [4],
+  [5],
+
+  [`{is}`],
+  [Check if a value matches a type pattern],
+  [Binary],
+  [5],
+
+  [`{is not}`],
+  [Check if a value does not match a type pattern],
+  [Binary],
+  [5],
 
   [`{not}`],
   [Logical "not"],
   [Unary],
-  [3],
+  [5],
 
   [`{and}`],
   [Short-circuiting logical "and"],
   [Binary],
-  [3],
+  [4],
 
   [`{or}`],
   [Short-circuiting logical "or"],
+  [Binary],
+  [3],
+
+  [`{??}`],
+  [Short-circuiting none-coalescing],
   [Binary],
   [2],
 

@@ -262,6 +262,9 @@ impl<'a> PrettyPrinter<'a> {
             Expr::Dict(d) => self.convert_dict(ctx, d),
             Expr::Unary(u) => self.convert_unary(ctx, u),
             Expr::Binary(b) => self.convert_binary(ctx, b),
+            Expr::OptionalType(o) => {
+                self.convert_expr(ctx, o.ty()) + self.arena.text("?")
+            }
             Expr::FieldAccess(fa) => self.convert_field_access(ctx, fa),
             Expr::FuncCall(fc) => self.convert_func_call(ctx, fc),
             Expr::Closure(c) => self.convert_closure(ctx, c),

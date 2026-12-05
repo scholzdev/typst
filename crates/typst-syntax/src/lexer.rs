@@ -896,10 +896,25 @@ impl Lexer<'_> {
             '>' => SyntaxKind::Gt,
             // `||` and a `|` right after a hash stay errors with their hints.
             '|' if !self.s.at('|') && self.s.scout(-2) != Some('#') => SyntaxKind::Pipe,
+            // A `?` right after a hash stays an error with its hint.
+            '?' if self.s.scout(-2) != Some('#') => self.question(),
 
             c if is_id_start(c) => self.ident(start),
 
             c => self.invalid_char_in_code(c),
+        }
+    }
+
+    /// Lexes `??`, `?.`, or `?`. A `?.` before a digit lexes as `?` and a
+    /// float, like `?.5`.
+    fn question(&mut self) -> SyntaxKind {
+        if self.s.eat_if('?') {
+            SyntaxKind::QuestionQuestion
+        } else if self.s.at('.') && !self.s.scout(1).is_some_and(|c| c.is_ascii_digit()) {
+            self.s.eat();
+            SyntaxKind::QuestionDot
+        } else {
+            SyntaxKind::Question
         }
     }
 

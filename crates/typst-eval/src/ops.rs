@@ -49,6 +49,10 @@ impl Eval for ast::Binary<'_> {
             ast::BinOp::Is => apply_is(self, vm, true),
             ast::BinOp::IsNot => apply_is(self, vm, false),
             ast::BinOp::Union => apply_binary(self, vm, ops::union),
+            ast::BinOp::Coalesce => match self.lhs().eval(vm)? {
+                Value::None => self.rhs().eval(vm),
+                lhs => Ok(lhs),
+            },
             ast::BinOp::Assign => apply_assignment(self, vm, |_, b| Ok(b)),
             ast::BinOp::AddAssign => apply_assignment(self, vm, ops::add),
             ast::BinOp::SubAssign => apply_assignment(self, vm, ops::sub),
@@ -88,6 +92,15 @@ fn apply_binary_with(
     let lhs = binary.lhs().eval(vm)?;
     let rhs = binary.rhs().eval(vm)?;
     op(vm.engine.binding_guard(Span::detached()), lhs, rhs).at(binary.span())
+}
+
+impl Eval for ast::OptionalType<'_> {
+    type Output = Value;
+
+    fn eval(self, vm: &mut Vm) -> SourceResult<Self::Output> {
+        let ty = self.ty().eval(vm)?;
+        ops::union(ty, Value::None).at(self.span())
+    }
 }
 
 /// Test a value against a pattern with `is` or `is not`.

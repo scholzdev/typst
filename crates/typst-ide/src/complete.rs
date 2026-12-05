@@ -115,8 +115,10 @@ pub enum CompletionKind {
 /// Complete field accesses.
 fn complete_field_accesses(ctx: &mut CompletionContext) -> bool {
     let (after_dot, textual_dot) = match ctx.leaf.kind() {
-        SyntaxKind::Dot => (true, false),
-        SyntaxKind::Text | SyntaxKind::MathSymbol if ctx.leaf.leaf_text() == "." => {
+        SyntaxKind::Dot | SyntaxKind::QuestionDot => (true, false),
+        SyntaxKind::Text | SyntaxKind::MathSymbol
+            if matches!(ctx.leaf.leaf_text().as_str(), "." | "?.") =>
+        {
             (true, true)
         }
         _ => (false, false),
@@ -141,7 +143,7 @@ fn complete_field_accesses(ctx: &mut CompletionContext) -> bool {
     // After a started field access: "emoji.fa|".
     if matches!(ctx.leaf.kind(), SyntaxKind::Ident | SyntaxKind::MathIdent)
         && let Some(prev) = ctx.leaf.prev_sibling()
-        && prev.kind() == SyntaxKind::Dot
+        && matches!(prev.kind(), SyntaxKind::Dot | SyntaxKind::QuestionDot)
         && let Some(prev_prev) = prev.prev_sibling()
         && prev_prev.is::<ast::Expr>()
         && target_field_completions(ctx, &prev_prev)
@@ -2267,6 +2269,51 @@ mod tests {
         res.must_include(["x", "y", "r", "length", "area"]);
         let xs = res.completions().iter().filter(|c| c.label == "x").count();
         assert_eq!(xs, 1);
+    }
+
+    /// An optional access, `?.`, completes fields like a plain dot, in code,
+    /// in markup, and in code that never runs.
+    #[test]
+    fn test_autocomplete_optional_access() {
+        let text = "#let d = (alpha: 1, beta: 2)\n";
+        for (code, access) in [("#d?.", "d?."), ("#d?.al", "d?.al"), ("#{ d?. }", "d?.")]
+        {
+            test_after(&format!("{text}{code}"), access)
+                .must_include(["alpha", "beta"])
+                .must_exclude(["calc"]);
+        }
+
+        test("#assert?.", -1).must_include(["eq", "ne"]);
+        test("#(assert?.e)", -2).must_include(["eq", "ne"]);
+        for text in ["#let f(n) = calc?.", "#let f(n) = calc?.sq"] {
+            test(text, -1)
+                .must_include(["sqrt", "pow"])
+                .must_exclude(["square", "smartquote"]);
+        }
+
+        let text = format!("{PUNKT}  let scale(p, f) = p?.\n}}");
+        test_after(&text, "p?.").must_include(["x", "y", "length", "scale"]);
+    }
+
+    /// An optional type hint, `punkt?`, makes a parameter an instance of the
+    /// type, like the union `punkt | none`.
+    #[test]
+    fn test_autocomplete_type_def_instance_optional() {
+        for hint in ["punkt?", "(punkt)?", "(punkt | int)?", "punkt? | int"] {
+            for access in ["q.", "q?."] {
+                let text = format!("{PUNKT}}}\n#let f(q is {hint}) = {access}");
+                test_after(&text, access).must_include(["x", "y", "length"]);
+            }
+        }
+
+        let text = format!("{PUNKT}}}\n#let f(r is punkt?: none) = r?.");
+        test_after(&text, "r?.").must_include(["x", "y", "length"]);
+
+        let text = format!("{PUNKT}  let near(p, q is punkt?) = q?.\n}}");
+        test_after(&text, "q?.").must_include(["x", "y", "length"]);
+
+        let text = format!("{PUNKT}}}\n#let f(q is int?) = q?.");
+        test_after(&text, "q?.").must_exclude(["x", "y", "length"]);
     }
 
     /// A name bound in the code has precedence over a standard library

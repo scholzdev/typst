@@ -652,16 +652,36 @@ fn code_expr_prec(p: &mut Parser, atomic: bool, min_prec: u8) {
             continue;
         }
 
-        let at_field_or_method = p.directly_at(SyntaxKind::Dot)
+        if p.in_type && p.directly_at(SyntaxKind::Question) {
+            p.eat();
+            p.wrap(m, SyntaxKind::OptionalType);
+            continue;
+        }
+
+        let at_field_or_method = (p.directly_at(SyntaxKind::Dot)
+            || p.directly_at(SyntaxKind::QuestionDot))
             && p.lexer.clone().next().0 == SyntaxKind::Ident;
 
         if atomic && !at_field_or_method {
             break;
         }
 
-        if p.eat_if(SyntaxKind::Dot) {
+        if p.eat_if(SyntaxKind::Dot) || p.eat_if(SyntaxKind::QuestionDot) {
             p.expect(SyntaxKind::Ident);
             p.wrap(m, SyntaxKind::FieldAccess);
+            continue;
+        }
+
+        if p.at(SyntaxKind::Question) {
+            p.unexpected();
+            if p.in_type {
+                p.hint("there may not be any spaces before the question mark");
+            } else {
+                p.hint(
+                    "a question mark makes a type optional only in type hints and \
+                     after `is`, like `int?`",
+                );
+            }
             continue;
         }
 
@@ -693,8 +713,10 @@ fn code_expr_prec(p: &mut Parser, atomic: bool, min_prec: u8) {
             p.eat();
             if op == ast::BinOp::Is {
                 p.eat_if(SyntaxKind::Not);
+                type_expr(p, false, prec);
+            } else {
+                code_expr_prec(p, false, prec);
             }
-            code_expr_prec(p, false, prec);
             p.wrap(m, SyntaxKind::Binary);
             continue;
         }
@@ -1352,7 +1374,10 @@ fn parenthesized_or_array_or_dict(p: &mut Parser) -> SyntaxKind {
     // This does allow some unexpected expressions, such as `(: key: val)`, but
     // it's currently intentional.
     let m = p.marker();
+    let in_type = p.in_type;
     p.with_nl_mode(AtNewline::Continue, |p| {
+        // Parentheses keep a type expression's `T?`: `(int? | str)`.
+        p.in_type = in_type;
         p.assert(SyntaxKind::LeftParen);
         if p.eat_if(SyntaxKind::Colon) {
             state.kind = Some(SyntaxKind::Dict);
@@ -1611,8 +1636,16 @@ fn type_hint(p: &mut Parser, atomic: bool) {
     let m = p.marker();
     p.assert(SyntaxKind::Is);
     let min_prec = if atomic { 0 } else { ast::BinOp::Union.precedence() };
-    code_expr_prec(p, atomic, min_prec);
+    type_expr(p, atomic, min_prec);
     p.wrap(m, SyntaxKind::TypeHint);
+}
+
+/// Parses the expression of a type hint or the right-hand side of `is`, in
+/// which a directly following `?` makes a type optional: `int?`.
+fn type_expr(p: &mut Parser, atomic: bool, min_prec: u8) {
+    let in_type = mem::replace(&mut p.in_type, true);
+    code_expr_prec(p, atomic, min_prec);
+    p.in_type = in_type;
 }
 
 /// What a pattern is used for, which decides what its leaves may be.
@@ -1954,6 +1987,10 @@ struct Parser<'s> {
     /// guards, which the arm's arrow follows. Every delimited group resets it
     /// through [`Self::with_nl_mode`].
     arrow_ends_expr: bool,
+    /// Whether a directly following `?` makes a type optional, as in a type
+    /// hint or after `is`. Every delimited group but parentheses resets it
+    /// through [`Self::with_nl_mode`].
+    in_type: bool,
 }
 
 /// A single token returned from the lexer with a cached [`SyntaxKind`] and a
@@ -2010,7 +2047,7 @@ impl AtNewline {
             AtNewline::Stop => true,
             #[expect(clippy::match_like_matches_macro)]
             AtNewline::ContextualContinue => match kind {
-                SyntaxKind::Else | SyntaxKind::Dot => false,
+                SyntaxKind::Else | SyntaxKind::Dot | SyntaxKind::QuestionDot => false,
                 _ => true,
             },
             AtNewline::StopParBreak => parbreak,
@@ -2065,6 +2102,7 @@ impl<'s> Parser<'s> {
             memo: MemoArena::default(),
             depth: 0,
             arrow_ends_expr: false,
+            in_type: false,
         }
     }
 
@@ -2277,10 +2315,12 @@ impl<'s> Parser<'s> {
     fn with_nl_mode(&mut self, mode: AtNewline, func: impl FnOnce(&mut Parser<'s>)) {
         let previous = self.nl_mode;
         let arrow_ends_expr = mem::replace(&mut self.arrow_ends_expr, false);
+        let in_type = mem::replace(&mut self.in_type, false);
         self.nl_mode = mode;
         func(self);
         self.nl_mode = previous;
         self.arrow_ends_expr = arrow_ends_expr;
+        self.in_type = in_type;
         if let Some(newline) = self.token.newline
             && mode != previous
         {

@@ -199,6 +199,12 @@ pub enum SyntaxKind {
     Arrow,
     /// Separates alternatives, in an or-pattern or a union: `|`.
     Pipe,
+    /// Marks an optional type in a type hint or after `is`: `?`.
+    Question,
+    /// The none-coalescing operator: `??`.
+    QuestionQuestion,
+    /// Starts an optional field access or method call: `?.`.
+    QuestionDot,
     /// A root: `√`, `∛` or `∜`.
     Root,
     /// An exclamation mark; groups with directly preceding text in math: `!`.
@@ -354,6 +360,8 @@ pub enum SyntaxKind {
     TypedPattern,
     /// A type hint: `is int`.
     TypeHint,
+    /// An optional type, short for a union with `none`: `int?`.
+    OptionalType,
     /// A destructuring assignment expression: `(x, y) = (1, 2)`.
     DestructAssignment,
     /// A type definition in a let binding: `type point(x, y) = { .. }`.
@@ -550,6 +558,9 @@ impl SyntaxKind {
             Self::Dots => "dots",
             Self::Arrow => "arrow",
             Self::Pipe => "pipe",
+            Self::Question => "question mark",
+            Self::QuestionQuestion => "none-coalescing operator",
+            Self::QuestionDot => "optional access",
             Self::Root => "root",
             Self::Bang => "exclamation mark",
             Self::Not => "operator `not`",
@@ -625,6 +636,7 @@ impl SyntaxKind {
             Self::OrPattern => "or-pattern",
             Self::TypedPattern => "typed pattern",
             Self::TypeHint => "type hint",
+            Self::OptionalType => "optional type",
             Self::DestructAssignment => "destructuring assignment expression",
             Self::TypeDef => "type definition",
         }
@@ -769,6 +781,9 @@ impl SyntaxKind {
             Self::Dots => Parent, // code/math: Spread
             Self::Arrow => Known(Code),
             Self::Pipe => Known(Code),
+            Self::Question => Known(Code),
+            Self::QuestionQuestion => Known(Code),
+            Self::QuestionDot => Known(Code),
             Self::Root => Known(Math),
             Self::Bang => Known(Math),
 
@@ -846,6 +861,7 @@ impl SyntaxKind {
             Self::OrPattern => Known(Code),
             Self::TypedPattern => Known(Code),
             Self::TypeHint => Known(Code),
+            Self::OptionalType => Known(Code),
             Self::DestructAssignment => Known(Code),
             Self::TypeDef => Known(Code),
         }

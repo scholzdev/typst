@@ -355,6 +355,8 @@ pub enum Expr<'a> {
     Unary(Unary<'a>),
     /// A binary operation: `a + b`.
     Binary(Binary<'a>),
+    /// An optional type in a type hint or after `is`: `int?`.
+    OptionalType(OptionalType<'a>),
     /// A field access: `properties.age`.
     FieldAccess(FieldAccess<'a>),
     /// An invocation of a function or method: `f(x, y)`.
@@ -464,6 +466,7 @@ impl<'a> AstNode<'a> for Expr<'a> {
             SyntaxKind::Dict => Some(Self::Dict(Dict(node))),
             SyntaxKind::Unary => Some(Self::Unary(Unary(node))),
             SyntaxKind::Binary => Some(Self::Binary(Binary(node))),
+            SyntaxKind::OptionalType => Some(Self::OptionalType(OptionalType(node))),
             SyntaxKind::FieldAccess => Some(Self::FieldAccess(FieldAccess(node))),
             SyntaxKind::FuncCall => Some(Self::FuncCall(FuncCall(node))),
             SyntaxKind::Closure => Some(Self::Closure(Closure(node))),
@@ -541,6 +544,7 @@ impl<'a> AstNode<'a> for Expr<'a> {
             Self::Parenthesized(v) => v.to_untyped(),
             Self::Unary(v) => v.to_untyped(),
             Self::Binary(v) => v.to_untyped(),
+            Self::OptionalType(v) => v.to_untyped(),
             Self::FieldAccess(v) => v.to_untyped(),
             Self::FuncCall(v) => v.to_untyped(),
             Self::Closure(v) => v.to_untyped(),
@@ -1961,8 +1965,8 @@ impl UnOp {
     /// The precedence of this operator.
     pub fn precedence(self) -> u8 {
         match self {
-            Self::Pos | Self::Neg => 7,
-            Self::Not => 4,
+            Self::Pos | Self::Neg => 8,
+            Self::Not => 5,
         }
     }
 
@@ -2054,6 +2058,8 @@ pub enum BinOp {
     IsNot,
     /// The union operator: `|`.
     Union,
+    /// The none-coalescing operator: `??`.
+    Coalesce,
     /// The add-assign operator: `+=`.
     AddAssign,
     /// The subtract-assign operator: `-=`.
@@ -2084,6 +2090,7 @@ impl BinOp {
             SyntaxKind::In => Self::In,
             SyntaxKind::Is => Self::Is,
             SyntaxKind::Pipe => Self::Union,
+            SyntaxKind::QuestionQuestion => Self::Coalesce,
             SyntaxKind::PlusEq => Self::AddAssign,
             SyntaxKind::HyphEq => Self::SubAssign,
             SyntaxKind::StarEq => Self::MulAssign,
@@ -2095,23 +2102,24 @@ impl BinOp {
     /// The precedence of this operator.
     pub fn precedence(self) -> u8 {
         match self {
-            Self::Mul => 6,
-            Self::Div => 6,
-            Self::Add => 5,
-            Self::Sub => 5,
-            Self::Union => 5,
-            Self::Eq => 4,
-            Self::Neq => 4,
-            Self::Lt => 4,
-            Self::Leq => 4,
-            Self::Gt => 4,
-            Self::Geq => 4,
-            Self::In => 4,
-            Self::NotIn => 4,
-            Self::Is => 4,
-            Self::IsNot => 4,
-            Self::And => 3,
-            Self::Or => 2,
+            Self::Mul => 7,
+            Self::Div => 7,
+            Self::Add => 6,
+            Self::Sub => 6,
+            Self::Union => 6,
+            Self::Eq => 5,
+            Self::Neq => 5,
+            Self::Lt => 5,
+            Self::Leq => 5,
+            Self::Gt => 5,
+            Self::Geq => 5,
+            Self::In => 5,
+            Self::NotIn => 5,
+            Self::Is => 5,
+            Self::IsNot => 5,
+            Self::And => 4,
+            Self::Or => 3,
+            Self::Coalesce => 2,
             Self::Assign => 1,
             Self::AddAssign => 1,
             Self::SubAssign => 1,
@@ -2140,6 +2148,7 @@ impl BinOp {
             Self::Is => Assoc::Left,
             Self::IsNot => Assoc::Left,
             Self::Union => Assoc::Left,
+            Self::Coalesce => Assoc::Right,
             Self::Assign => Assoc::Right,
             Self::AddAssign => Assoc::Right,
             Self::SubAssign => Assoc::Right,
@@ -2168,6 +2177,7 @@ impl BinOp {
             Self::Is => "is",
             Self::IsNot => "is not",
             Self::Union => "|",
+            Self::Coalesce => "??",
             Self::Assign => "=",
             Self::AddAssign => "+=",
             Self::SubAssign => "-=",
@@ -2200,6 +2210,13 @@ impl<'a> FieldAccess<'a> {
     /// The name of the field.
     pub fn field(self) -> Ident<'a> {
         self.0.cast_last()
+    }
+
+    /// Whether this is an optional access, `a?.b`, which yields `none` and
+    /// skips the rest of the chain if the target is `none` or a dictionary
+    /// without the field.
+    pub fn optional(self) -> bool {
+        self.0.children().any(|child| child.kind() == SyntaxKind::QuestionDot)
     }
 }
 
@@ -2455,6 +2472,18 @@ impl<'a> TypeHint<'a> {
     /// `int`.
     pub fn expr(self) -> Expr<'a> {
         self.0.cast_last()
+    }
+}
+
+node! {
+    /// An optional type, short for a union with `none`: `int?`.
+    struct OptionalType
+}
+
+impl<'a> OptionalType<'a> {
+    /// The type that is made optional: `int`.
+    pub fn ty(self) -> Expr<'a> {
+        self.0.cast_first()
     }
 }
 
