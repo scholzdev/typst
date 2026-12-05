@@ -1,7 +1,7 @@
 use comemo::Track;
 use ecow::{EcoString, EcoVec, eco_vec};
 use rustc_hash::FxHashSet;
-use typst::foundations::{AsOutput, Label, Styles, Value, WorldBindingExt};
+use typst::foundations::{AsOutput, Label, Styles, Type, Value, WorldBindingExt};
 use typst::model::{BibliographyElem, FigureElem};
 use typst::syntax::ast::AstNode;
 use typst::syntax::{LinkedNode, Span, SyntaxKind, SyntaxNode, ast};
@@ -105,22 +105,55 @@ pub fn analyze_static(world: &dyn IdeWorld, node: &LinkedNode) -> Option<Value> 
 /// in a union, from this file or an imported one. Returns the spans of the
 /// definitions.
 pub fn analyze_instance_types(world: &dyn IdeWorld, node: &LinkedNode) -> Vec<Span> {
-    let Some(param) = node
-        .cast::<ast::Ident>()
-        .and_then(|ident| declaration(world, node, ident.get()))
-        .and_then(|decl| declaring_param(&decl))
-    else {
-        return vec![];
-    };
-
+    let Some(param) = declaring_param_of(world, node) else { return vec![] };
     match param.cast::<ast::Param>().and_then(ast::Param::hint) {
         Some(hint) => union_alternatives(hint)
             .into_iter()
             .filter_map(|alt| definition(world, &param.find(alt.span())?))
             .map(|def| def.span())
             .collect(),
-        None => enclosing_type_def(&param).into_iter().collect(),
+        None => enclosing_type_def(&param)
+            .or_else(|| show_rule_def(world, &param))
+            .into_iter()
+            .collect(),
     }
+}
+
+/// Finds the built-in types that the type hint of the parameter an
+/// identifier names lists, alone or in a union, like `int` in `x: int?`.
+pub fn analyze_hint_types(world: &dyn IdeWorld, node: &LinkedNode) -> Vec<Type> {
+    let Some(param) = declaring_param_of(world, node) else { return vec![] };
+    let Some(hint) = param.cast::<ast::Param>().and_then(ast::Param::hint) else {
+        return vec![];
+    };
+    union_alternatives(hint)
+        .into_iter()
+        .filter_map(|alt| {
+            match analyze_expr_with_fallback(world, &param.find(alt.span())?) {
+                Some(Value::Type(ty)) => Some(ty),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// Whether an identifier names the error that a `catch` binds.
+pub fn is_caught_error(world: &dyn IdeWorld, node: &LinkedNode) -> bool {
+    let Some(ident) = node.cast::<ast::Ident>() else { return false };
+    let Some(decl) = declaration(world, node, ident.get()) else { return false };
+    decl.parent()
+        .and_then(|parent| parent.cast::<ast::TryExpr>())
+        .and_then(ast::TryExpr::binding)
+        .is_some_and(|binding| binding.span() == decl.span())
+}
+
+/// The parameter that declares the identifier `node`, if any.
+fn declaring_param_of<'a>(
+    world: &dyn IdeWorld,
+    node: &LinkedNode<'a>,
+) -> Option<LinkedNode<'a>> {
+    let ident = node.cast::<ast::Ident>()?;
+    declaring_param(&declaration(world, node, ident.get())?)
 }
 
 /// The type or enum definition in whose body a function takes `param` as its
@@ -136,6 +169,32 @@ fn enclosing_type_def(param: &LinkedNode) -> Option<Span> {
     let block = binding.parent()?.parent()?;
     let def = block.parent()?;
     (definition_body(def.get())?.span() == block.span()).then(|| def.span())
+}
+
+/// The definition whose instances a show rule transforms with the function
+/// that takes `param`: the definition named by the selector, like `point` in
+/// `show point: it => ..` or `show point.where(..): ..`, or, without a
+/// selector, the definition whose body holds the show rule.
+fn show_rule_def(world: &dyn IdeWorld, param: &LinkedNode) -> Option<Span> {
+    let closure = param.parent()?.parent().filter(|node| node.is::<ast::Closure>())?;
+    let show = closure.parent()?;
+    let rule = show.cast::<ast::ShowRule>()?;
+    if rule.transform().span() != closure.span() {
+        return None;
+    }
+
+    let Some(mut selector) = rule.selector() else {
+        let block = show.parent()?.parent()?;
+        let def = block.parent()?;
+        return (definition_body(def.get())?.span() == block.span()).then(|| def.span());
+    };
+    if let ast::Expr::FuncCall(call) = selector
+        && let ast::Expr::FieldAccess(access) = call.callee()
+        && access.field().get() == "where"
+    {
+        selector = access.target();
+    }
+    definition(world, &show.find(selector.span())?).map(|def| def.span())
 }
 
 /// The `type` or `enum` declaration that `def` belongs to: the enum of

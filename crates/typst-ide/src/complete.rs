@@ -5,9 +5,9 @@ use ecow::{EcoString, eco_format};
 use rustc_hash::FxHashSet;
 use serde::{Deserialize, Serialize};
 use typst::foundations::{
-    AsOutput, AutoValue, CastInfo, Content, CustomElem, Func, Label, NoneValue, Output,
-    ParamInfo, Repr, Scope, SilentBindingGuard, StyleChain, Styles, Type, Value,
-    WorldBindingExt, fields_on, repr,
+    AsOutput, AutoValue, CastInfo, Content, CustomElem, Dict, Func, Label, NoneValue,
+    Output, ParamInfo, Pattern, Repr, Scope, SilentBindingGuard, StyleChain, Styles,
+    Type, Value, WorldBindingExt, fields_on, repr,
 };
 use typst::layout::{Alignment, Dir};
 use typst::syntax::ast::AstNode;
@@ -20,8 +20,8 @@ use typst::visualize::Color;
 use unscanny::Scanner;
 
 use crate::analyze::{
-    analyze_expr_with_fallback, analyze_instance_types, definition_body,
-    owning_definition,
+    analyze_expr_with_fallback, analyze_hint_types, analyze_instance_types,
+    analyze_static, definition, definition_body, is_caught_error, owning_definition,
 };
 use crate::docs::{find_binding_docs, find_param_docs, find_value_docs};
 use crate::signature::{Accepted, Signature, SignatureParam};
@@ -56,6 +56,10 @@ pub fn autocomplete(
         explicit,
     );
 
+    if complete_lint_ids(&mut ctx) {
+        return Some((ctx.from, ctx.completions));
+    }
+
     // Getting the syntax mode also ensures we are not in a comment.
     let mode = ctx.leaf.mode_after()?;
 
@@ -63,6 +67,7 @@ pub fn autocomplete(
         || complete_open_labels(&mut ctx)
         || complete_imports(&mut ctx)
         || complete_rules(&mut ctx)
+        || complete_type_hints(&mut ctx)
         || complete_params(&mut ctx)
         // Only attempt the general completions after the more specific ones.
         || match mode {
@@ -116,6 +121,72 @@ pub enum CompletionKind {
     Symbol(EcoString),
 }
 
+/// Complete the rule ids in a comment that silences lints:
+/// "// @allow |", "// @allow if-set, sh|".
+fn complete_lint_ids(ctx: &mut CompletionContext) -> bool {
+    if ctx.leaf.kind() != SyntaxKind::LineComment {
+        return false;
+    }
+    let text = ctx.leaf.leaf_text();
+    let comment = &text[..ctx.cursor - ctx.leaf.offset()];
+    let Some(ids) = comment
+        .strip_prefix("//")
+        .map(str::trim_start)
+        .and_then(|rest| rest.strip_prefix("@allow"))
+        .filter(|ids| ids.starts_with(char::is_whitespace))
+    else {
+        return false;
+    };
+
+    let typed =
+        ids.len() - ids.trim_end_matches(|c: char| c.is_alphanumeric() || c == '-').len();
+    let listed: Vec<_> = ids.split([',', ' ']).map(str::trim).collect();
+    ctx.from = ctx.cursor - typed;
+    for rule in typst_lint::RULES {
+        if !listed[..listed.len() - 1].contains(&rule.id) {
+            ctx.completions.push(Completion {
+                kind: CompletionKind::Constant,
+                label: rule.id.into(),
+                apply: None,
+                detail: Some(rule.summary().into()),
+            });
+        }
+    }
+    true
+}
+
+/// Complete types where the syntax expects one: after the colon of a type
+/// hint, after `->`, after `is` and after the `|` of a union, as in
+/// "(x: |)", "-> |", "x is |" and "x: int | |".
+fn complete_type_hints(ctx: &mut CompletionContext) -> bool {
+    let (introducer, from) = match ctx.leaf.kind() {
+        SyntaxKind::Ident => (ctx.leaf.prev_leaf(), ctx.leaf.offset()),
+        kind if kind.is_trivia() => (ctx.leaf.prev_leaf(), ctx.cursor),
+        _ => (Some(ctx.leaf.clone()), ctx.cursor),
+    };
+    let Some(introducer) = introducer else { return false };
+    let starts_type = match introducer.kind() {
+        SyntaxKind::Colon => introducer.parent_kind() == Some(SyntaxKind::TypeHint),
+        SyntaxKind::ThinArrow | SyntaxKind::Is => true,
+        SyntaxKind::Pipe => introducer.parent_kind() == Some(SyntaxKind::Binary),
+        _ => false,
+    };
+    if !starts_type {
+        return false;
+    }
+
+    ctx.from = from;
+    ctx.scope_completions(false, |value| match value {
+        Value::Type(_) => true,
+        Value::Func(func) => func.to_element().is_some(),
+        Value::Dyn(dynamic) => dynamic.is::<Pattern>(),
+        _ => false,
+    });
+    ctx.snippet_completion("none", "none", "Nothing.");
+    ctx.snippet_completion("auto", "auto", "A value that indicates a smart default.");
+    true
+}
+
 /// Complete field accesses.
 fn complete_field_accesses(ctx: &mut CompletionContext) -> bool {
     let (after_dot, textual_dot) = match ctx.leaf.kind() {
@@ -144,13 +215,31 @@ fn complete_field_accesses(ctx: &mut CompletionContext) -> bool {
         return true;
     }
 
+    // After a path in a `match` arm that is still missing its last name:
+    // "level.|". The arm ends before the dot, which is an error.
+    if ctx.leaf.kind() == SyntaxKind::Error
+        && ctx.leaf.leaf_text() == "."
+        && let Some(arm) = ctx.leaf.prev_sibling()
+        && arm.kind() == SyntaxKind::MatchArm
+        && let Some(pattern) = arm.children().rev().find(|c| c.is::<ast::Expr>())
+        && pattern.range().end == ctx.leaf.range().start
+        && match_path_completions(ctx, &pattern)
+    {
+        ctx.from = ctx.cursor;
+        return true;
+    }
+
     // After a started field access: "emoji.fa|".
     if matches!(ctx.leaf.kind(), SyntaxKind::Ident | SyntaxKind::MathIdent)
         && let Some(prev) = ctx.leaf.prev_sibling()
         && matches!(prev.kind(), SyntaxKind::Dot | SyntaxKind::QuestionDot)
         && let Some(prev_prev) = prev.prev_sibling()
         && prev_prev.is::<ast::Expr>()
-        && target_field_completions(ctx, &prev_prev)
+        && if is_arm_pattern(ctx.leaf.parent()) {
+            match_path_completions(ctx, &prev_prev)
+        } else {
+            target_field_completions(ctx, &prev_prev)
+        }
     {
         debug_assert!(matches!(
             ctx.leaf.parent_kind(),
@@ -161,6 +250,41 @@ fn complete_field_accesses(ctx: &mut CompletionContext) -> bool {
     }
 
     false
+}
+
+/// Whether `node` is the pattern of a `match` arm.
+fn is_arm_pattern(node: Option<&LinkedNode>) -> bool {
+    node.is_some_and(|node| {
+        node.parent()
+            .and_then(|arm| arm.cast::<ast::MatchArm>())
+            .is_some_and(|arm| arm.pattern().to_untyped().span() == node.span())
+    })
+}
+
+/// Add completions for the names after a path in a `match` pattern, like
+/// the variants after `level.`. A bare name in a pattern binds, so its traced
+/// value is the matched value, while the path names a declaration.
+fn match_path_completions(ctx: &mut CompletionContext, target: &LinkedNode) -> bool {
+    if let Some(def) = definition(ctx.world, target)
+        && let Some(def) = def.cast::<ast::EnumDef>()
+    {
+        for variant in def.variants().children() {
+            ctx.completions.push(Completion {
+                kind: CompletionKind::Constant,
+                label: variant.name().get().clone(),
+                apply: None,
+                detail: None,
+            });
+        }
+        return true;
+    }
+    match analyze_static(ctx.world, target) {
+        Some(value) => {
+            field_access_completions(ctx, &value, &None);
+            true
+        }
+        None => false,
+    }
 }
 
 /// Add completions for the fields of the expression before a dot, from its
@@ -184,6 +308,32 @@ fn target_field_completions(ctx: &mut CompletionContext, target: &LinkedNode) ->
         let mut seen = FxHashSet::default();
         ctx.completions
             .extend(added.into_iter().filter(|c| seen.insert(c.label.clone())));
+        return true;
+    }
+
+    let types = analyze_hint_types(ctx.world, target);
+    if !types.is_empty() {
+        let start = ctx.completions.len();
+        for ty in types {
+            method_completions(ctx, ty.scope());
+        }
+        let added = ctx.completions.split_off(start);
+        let mut seen = FxHashSet::default();
+        ctx.completions
+            .extend(added.into_iter().filter(|c| seen.insert(c.label.clone())));
+        return true;
+    }
+
+    if is_caught_error(ctx.world, target) {
+        method_completions(ctx, Type::of::<Dict>().scope());
+        for (field, ty) in [("message", "str"), ("hints", "array"), ("errors", "array")] {
+            ctx.completions.push(Completion {
+                kind: CompletionKind::Constant,
+                label: field.into(),
+                apply: None,
+                detail: Some(ty.into()),
+            });
+        }
         return true;
     }
 
@@ -368,6 +518,16 @@ fn field_access_completions(
         Value::Content(content) => {
             for (name, value) in content.fields() {
                 ctx.value_completion(name, &value);
+            }
+            // A field of a custom type that has its default is not stored.
+            if let Some(custom) = value_ty.to_custom() {
+                for field in custom.fields() {
+                    if !ctx.completions.iter().any(|c| c.label == field.name)
+                        && let Some(default) = &field.default
+                    {
+                        ctx.value_completion(field.name.clone(), default);
+                    }
+                }
             }
         }
         Value::Dict(dict) => {
@@ -3148,5 +3308,84 @@ mod tests {
         test(format!("{source}#if false {{ f() }}").as_str(), -4)
             .must_include(["form.kreis"])
             .must_exclude(["form.leer"]);
+    }
+    #[test]
+    fn test_autocomplete_type_positions() {
+        for (text, pos) in [
+            ("#let f(x: ) = x", 10),
+            ("#let f(x: ", -1),
+            ("#let f() -> ", -1),
+            ("#let v: ", -1),
+            ("#if 1 is ", -1),
+            ("#let f(x: int | ", -1),
+            ("#enum e(a(x: ", -1),
+        ] {
+            test_implicit(text, pos)
+                .must_include(["int", "str", "content", "none", "auto"])
+                .must_exclude(["lorem", "calc", "if conditional"]);
+        }
+        test_implicit("#type point(x: int) {}\n#let f(p: ", -1).must_include(["point"]);
+        test_implicit("#let f(x: s) = x", 11)
+            .must_include(["str"])
+            .must_exclude(["lorem"]);
+    }
+
+    #[test]
+    fn test_autocomplete_type_positions_legacy() {
+        test_implicit("// @edition typst\n#let f(x: ) = x", -6).must_exclude(["int"]);
+        test_implicit("#(x: )", -2).must_exclude(["int"]);
+    }
+
+    #[test]
+    fn test_autocomplete_builtin_typed_param() {
+        test("#let f(a: int) -> int = a.", -1)
+            .must_include(["signum", "bit-and"])
+            .must_exclude(["len"]);
+        test("#let f(a: str | array) = a.", -1).must_include([
+            "len",
+            "starts-with",
+            "flatten",
+        ]);
+    }
+
+    #[test]
+    fn test_autocomplete_caught_error() {
+        test("#try { } catch e { e. }", -3)
+            .must_include(["message", "hints", "errors", "keys"]);
+    }
+
+    #[test]
+    fn test_autocomplete_match_path() {
+        let enum_ = "#enum level(info, error)\n";
+        for (text, pos) in [
+            ("#match level.info { level. }", -3),
+            ("#match level.info { level.", -1),
+            ("#match level.info { level.i }", -3),
+            ("#match level.info { level.info => 1, level. }", -3),
+        ] {
+            test(format!("{enum_}{text}").as_str(), pos)
+                .must_include(["info", "error"])
+                .must_exclude(["name"]);
+        }
+    }
+
+    #[test]
+    fn test_autocomplete_custom_instance_and_show_rules() {
+        let point = "#type point(x: int, y: int = 0) {}\n";
+        test(format!("{point}#point(1).").as_str(), -1).must_include(["x", "y"]);
+        for rule in ["#show point: it => it.", "#show point.where(x: 1): it => it."] {
+            test(format!("{point}{rule}").as_str(), -1).must_include(["x", "y"]);
+        }
+        test("#type point(x: int) { show: it => it. }", -3).must_include(["x"]);
+    }
+
+    #[test]
+    fn test_autocomplete_lint_ids() {
+        test("// @allow ", -1).must_include(["maybe-none", "if-set"]);
+        test("// @allow maybe-none, un", -1)
+            .must_include(["unused-binding"])
+            .must_exclude(["maybe-none"]);
+        test("// @allow", -1).must_exclude(["maybe-none"]);
+        test("// note ", -1).must_exclude(["maybe-none"]);
     }
 }
