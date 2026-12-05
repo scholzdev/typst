@@ -5,9 +5,9 @@ use ecow::{EcoString, eco_format};
 use rustc_hash::FxHashSet;
 use serde::{Deserialize, Serialize};
 use typst::foundations::{
-    AsOutput, AutoValue, CastInfo, ClosureParamInfo, Content, Func, Label, NoneValue,
-    Output, ParamInfo, Pattern, Repr, Scope, SilentBindingGuard, StyleChain, Styles,
-    Type, Value, WorldBindingExt, fields_on, repr,
+    AsOutput, AutoValue, CastInfo, Content, Func, Label, NoneValue, Output, ParamInfo,
+    Repr, Scope, SilentBindingGuard, StyleChain, Styles, Type, Value, WorldBindingExt,
+    fields_on, repr,
 };
 use typst::layout::{Alignment, Dir};
 use typst::syntax::ast::AstNode;
@@ -21,6 +21,7 @@ use unscanny::Scanner;
 
 use crate::analyze::{analyze_expr_with_fallback, analyze_instance_types};
 use crate::docs::{find_binding_docs, find_param_docs, find_value_docs};
+use crate::signature::{Accepted, Signature, SignatureParam};
 use crate::utils::{check_value_recursively, globals, summarize_font_family};
 use crate::{IdeWorld, analyze_expr, analyze_import, analyze_labels, named_items};
 
@@ -738,8 +739,7 @@ fn param_completions<'a>(
     args: ast::Args<'a>,
     args_linked: &LinkedNode<'a>,
 ) {
-    let Some(value) = analyze_expr_with_fallback(ctx.world, callee) else { return };
-    let Ok(func) = value.cast::<Func>() else { return };
+    let Some(signature) = Signature::of_callee(ctx.world, callee) else { return };
 
     // Determine which arguments are already present.
     let mut existing_positional = 0;
@@ -760,28 +760,28 @@ fn param_completions<'a>(
     }
 
     let mut skipped_positional = 0;
-    for param in func.params() {
-        if set && !settable(&func, &param) {
+    for param in &signature.params {
+        if set && !param.settable {
             continue;
         }
 
-        if param.positional() {
-            if skipped_positional < existing_positional && !param.variadic() {
+        if param.positional {
+            if skipped_positional < existing_positional && !param.variadic {
                 skipped_positional += 1;
                 continue;
             }
 
-            param_value_completions(ctx, &func, &param);
+            param_value_completions(ctx, &signature, param);
         }
 
-        if let Some(name) = param.name()
-            && param.named()
+        if let Some(name) = &param.name
+            && param.named
         {
-            if existing_named.contains(name) {
+            if existing_named.contains(name.as_str()) {
                 continue;
             }
 
-            let apply = if param.name() == Some("caption") {
+            let apply = if name == "caption" {
                 eco_format!("{name}: [${{}}]")
             } else {
                 eco_format!("{name}: ${{}}")
@@ -789,9 +789,9 @@ fn param_completions<'a>(
 
             ctx.completions.push(Completion {
                 kind: CompletionKind::Param,
-                label: name.into(),
+                label: name.clone(),
                 apply: Some(apply),
-                detail: find_param_docs(ctx.world, &param).map(|docs| docs.summary()),
+                detail: param.detail(),
             });
         }
     }
@@ -807,15 +807,16 @@ fn named_param_value_completions(
     callee: &LinkedNode,
     name: &str,
 ) {
-    let Some(value) = analyze_expr_with_fallback(ctx.world, callee) else { return };
-    let Ok(func) = value.cast::<Func>() else { return };
-
-    let Some(param) = func.param(name) else { return };
-    if !param.named() {
+    let Some(signature) = Signature::of_callee(ctx.world, callee) else { return };
+    let Some(param) = signature
+        .params
+        .iter()
+        .find(|param| param.named && param.name.as_deref() == Some(name))
+    else {
         return;
-    }
+    };
 
-    param_value_completions(ctx, &func, &param);
+    param_value_completions(ctx, &signature, param);
 
     if ctx.before.ends_with(':') {
         ctx.enrich(" ", "");
@@ -823,52 +824,79 @@ fn named_param_value_completions(
 }
 
 /// Add completions for the values of a parameter.
-fn param_value_completions(ctx: &mut CompletionContext, func: &Func, param: &ParamInfo) {
-    if param.name() == Some("font") {
+fn param_value_completions(
+    ctx: &mut CompletionContext,
+    signature: &Signature,
+    param: &SignatureParam,
+) {
+    let name = param.name.as_deref();
+    let func_name = signature.func.as_ref().and_then(Func::name);
+    if name == Some("font") {
         ctx.font_completions();
-    } else if let Some(extensions) = path_completion(func, param) {
+    } else if let Some(extensions) = path_completion(func_name, name) {
         ctx.file_completions_with_extensions(extensions);
-    } else if func.name() == Some("figure") && param.name() == Some("body") {
+    } else if func_name == Some("figure") && name == Some("body") {
         ctx.snippet_completion("image", "image(\"${}\"),", "An image in a figure.");
         ctx.snippet_completion("table", "table(\n  ${}\n),", "A table in a figure.");
     }
 
-    match param {
-        ParamInfo::Native(param) => ctx.cast_completions(&param.input),
-        ParamInfo::Closure(param) => {
-            let (ClosureParamInfo::Pos { hint, .. }
-            | ClosureParamInfo::Sink { hint, .. }
-            | ClosureParamInfo::Named { hint, .. }) = &param.v;
-            if let Some(hint) = hint {
-                hint_completions(ctx, hint);
-            }
+    match &param.info {
+        Some(ParamInfo::Native(native)) => ctx.cast_completions(&native.input),
+        _ => {
+            let accepted = param.accepted(ctx.world);
+            accepted_completions(ctx, &accepted, param.ty.as_deref());
         }
-        ParamInfo::Plugin => {}
     }
 }
 
-/// Add completions for the values a type hint accepts.
-///
-/// Selectors are skipped: they describe content, and completing the selector
-/// itself would insert the wrong kind of value.
-fn hint_completions(ctx: &mut CompletionContext, hint: &Pattern) {
-    match hint {
-        Pattern::Type(ty) => ctx.cast_completions(&CastInfo::Type(ty.clone())),
-        Pattern::Value(value) => {
-            ctx.value_completion_full(None, value, false, None, None);
-        }
-        Pattern::Selector(_) => {}
-        Pattern::Union(alternatives) => {
-            for alternative in alternatives {
-                hint_completions(ctx, alternative);
+/// Add completions for the kinds of values a type hint accepts, with the
+/// declared type as their detail.
+fn accepted_completions(
+    ctx: &mut CompletionContext,
+    accepted: &[Accepted],
+    declared: Option<&str>,
+) {
+    let start = ctx.completions.len();
+    for accepted in accepted {
+        match accepted {
+            Accepted::Value(value) => {
+                ctx.value_completion_full(None, value, false, None, declared);
             }
+            Accepted::Type(ty) if *ty == Type::of::<NoneValue>() => {
+                ctx.value_completion_full(None, &Value::None, false, None, declared);
+            }
+            Accepted::Type(ty) if *ty == Type::of::<AutoValue>() => {
+                ctx.value_completion_full(None, &Value::Auto, false, None, declared);
+            }
+            Accepted::Type(ty) if *ty == Type::of::<bool>() => {
+                for value in [false, true] {
+                    let value = Value::Bool(value);
+                    ctx.value_completion_full(None, &value, false, None, declared);
+                }
+            }
+            Accepted::Type(ty) => ctx.cast_completions(&CastInfo::Type(ty.clone())),
+            Accepted::Constructor(name) => ctx.completions.push(Completion {
+                kind: CompletionKind::Func,
+                label: name.clone(),
+                apply: Some(eco_format!("{name}(${{}})")),
+                detail: declared.map(Into::into),
+            }),
         }
     }
+
+    // A union may name the same value twice, like `none` in `(int | none)?`.
+    let added = ctx.completions.split_off(start);
+    let mut seen = FxHashSet::default();
+    ctx.completions
+        .extend(added.into_iter().filter(|c| seen.insert(c.label.clone())));
 }
 
 /// Returns which file extensions to complete for the given parameter if any.
-fn path_completion(func: &Func, param: &ParamInfo) -> Option<&'static [&'static str]> {
-    Some(match (func.name(), param.name().unwrap_or_default()) {
+fn path_completion(
+    func: Option<&str>,
+    param: Option<&str>,
+) -> Option<&'static [&'static str]> {
+    Some(match (func, param.unwrap_or_default()) {
         (Some("image"), "source") => {
             &["png", "jpg", "jpeg", "gif", "svg", "svgz", "webp", "pdf"]
         }
@@ -1612,9 +1640,12 @@ impl<'a> CompletionContext<'a> {
 
         let detail = detail.map(Into::into).or_else(|| match value {
             Value::Symbol(_) => None,
-            Value::Func(_) | Value::Type(_) => {
-                find_value_docs(self.world, value).map(|docs| docs.summary())
-            }
+            Value::Func(_) | Value::Type(_) => match value.clone().cast::<Func>() {
+                Ok(func) if func.as_closure().is_some() || func.to_custom().is_some() => {
+                    Signature::of_func(self.world, func).detail()
+                }
+                _ => find_value_docs(self.world, value).map(|docs| docs.summary()),
+            },
             v => {
                 let repr = v.repr();
                 (repr.as_str() != label).then_some(repr)
@@ -1760,19 +1791,36 @@ impl<'a> CompletionContext<'a> {
         let guard = self.binding_guard();
         let filter = |value: &Value| check_value_recursively(&guard, value, &filter_fn);
 
-        let mut defined = BTreeMap::<EcoString, Option<Value>>::new();
+        let mut defined = BTreeMap::<EcoString, (Option<Value>, Span)>::new();
         named_items(self.world, self.leaf.clone(), |item| {
             let name = item.name();
             if !name.is_empty() && item.value().as_ref().is_none_or(filter) {
-                defined.insert(name.clone(), item.value());
+                defined.insert(name.clone(), (item.value(), item.span()));
             }
 
             None::<()>
         });
 
-        for (name, value) in &defined {
+        let mut root = self.leaf.clone();
+        while let Some(parent) = root.parent() {
+            root = parent.clone();
+        }
+
+        for (name, (value, span)) in &defined {
             if let Some(value) = value {
                 self.value_completion(name.clone(), value);
+            } else if let Some(signature) = root
+                .find(*span)
+                .and_then(|decl| Signature::of_declaration(self.world, &decl))
+            {
+                // A function or type defined in this file, whose value is not
+                // known without tracing.
+                self.completions.push(Completion {
+                    kind: CompletionKind::Func,
+                    label: name.clone(),
+                    apply: None,
+                    detail: signature.detail(),
+                });
             } else {
                 self.completions.push(Completion {
                     kind: CompletionKind::Constant,
@@ -2743,5 +2791,129 @@ mod tests {
         res.must_include(["forest", "tree"]);
         res.at("forest").must_have_detail("More trees.");
         res.at("tree").must_have_detail("Tree with three slashes.");
+    }
+
+    #[test]
+    fn test_autocomplete_user_function_params_in_dead_code() {
+        let source = "#let f(x is int, b is length: 1pt, h is float: 2.0) = x\n";
+        let res = test(format!("{source}#if false {{ f() }}").as_str(), -4);
+        res.must_include(["b", "h", "integer"]);
+        res.at("b").must_have_detail("length").must_apply_as("b: ${}");
+        res.at("h").must_have_detail("float");
+
+        // Arguments that are already given are left out.
+        test(format!("{source}#if false {{ f(1, b: 1pt, ) }}").as_str(), -4)
+            .must_include(["h"])
+            .must_exclude(["b", "integer"]);
+    }
+
+    #[test]
+    fn test_autocomplete_user_function_param_docs_and_types() {
+        let source = "#let f(\n  /// The width.\n  w is length: 1pt,\n) = w\n";
+        test(format!("{source}#f()").as_str(), -2)
+            .at("w")
+            .must_have_detail("length\n\nThe width.");
+    }
+
+    #[test]
+    fn test_autocomplete_param_values_from_hints() {
+        let source = "#let f(art is \"info\" | \"warn\": \"info\", note is str?: none, \
+                      size is length | auto: auto, flag is bool: false) = none\n";
+        for (live, call) in [(true, "#f(ARG: )"), (false, "#if false { f(ARG: ) }")] {
+            let at = if live { -2 } else { -4 };
+            let doc = |arg: &str| format!("{source}{}", call.replace("ARG", arg));
+
+            let res = test(doc("art").as_str(), at);
+            res.must_include(["\"info\"", "\"warn\""])
+                .must_exclude(["none", "auto"]);
+            res.at("\"warn\"").must_have_detail("\"info\" | \"warn\"");
+
+            let res = test(doc("note").as_str(), at);
+            res.must_include(["none", "string"]).must_exclude(["auto"]);
+            res.at("none").must_have_detail("str?");
+
+            let res = test(doc("size").as_str(), at);
+            res.must_include(["auto", "length"]).must_exclude(["none"]);
+            res.at("auto").must_have_detail("length | auto");
+
+            let res = test(doc("flag").as_str(), at);
+            res.must_include(["false", "true"]);
+            res.at("true").must_have_detail("bool");
+        }
+    }
+
+    #[test]
+    fn test_autocomplete_positional_value_from_hint() {
+        let source = "#let f(art is \"info\" | \"warn\", n is int) = none\n";
+        test(format!("{source}#if false {{ f() }}").as_str(), -4)
+            .must_include(["\"info\"", "\"warn\"", "integer"]);
+        test(format!("{source}#if false {{ f(\"info\", ) }}").as_str(), -4)
+            .must_include(["integer"])
+            .must_exclude(["\"info\""]);
+    }
+
+    #[test]
+    fn test_autocomplete_let_type_constructor_from_hint() {
+        let source =
+            "#let type punkt(x is int, y is int)\n#let f(p is punkt?: none) = p\n";
+        for (doc, at) in [
+            (format!("{source}#f(p: )"), -2),
+            (format!("{source}#if false {{ f(p: ) }}"), -4),
+        ] {
+            let res = test(doc.as_str(), at);
+            res.must_include(["punkt", "none"]);
+            res.at("punkt").must_apply_as("punkt(${})").must_have_detail("punkt?");
+        }
+    }
+
+    #[test]
+    fn test_autocomplete_let_type_fields() {
+        let source =
+            "#let type meldung(text is str, art is \"info\" | \"fehler\": \"info\")\n";
+        for (doc, at) in [
+            (format!("{source}#meldung(\"a\", art: )"), -2),
+            (format!("{source}#if false {{ meldung(art: ) }}"), -4),
+            (format!("{source}#set meldung(art: )"), -2),
+            (format!("{source}#if false {{ set meldung(art: ) }}"), -4),
+        ] {
+            let res = test(doc.as_str(), at);
+            res.must_include(["\"info\"", "\"fehler\""]);
+            res.at("\"fehler\"").must_have_detail("\"info\" | \"fehler\"");
+        }
+
+        // A set rule offers only the settable fields.
+        for (doc, at) in [
+            (format!("{source}#set meldung()"), -2),
+            (format!("{source}#if false {{ set meldung() }}"), -4),
+        ] {
+            test(doc.as_str(), at)
+                .must_include(["art"])
+                .must_exclude(["text", "string"]);
+        }
+    }
+
+    #[test]
+    fn test_autocomplete_user_function_signature_detail() {
+        let source =
+            "// The area.\n#let area(b is length, h is float) -> length = b * h\n";
+        test(format!("{source}#ar").as_str(), -1)
+            .at("area")
+            .must_have_detail("area(b: length, h: float) -> length\n\nThe area.");
+
+        let source = "#let type punkt(x is int, y is int: 0)\n";
+        test(format!("{source}#pu").as_str(), -1)
+            .at("punkt")
+            .must_have_detail("punkt(x: int, y: int) -> punkt");
+
+        let world = TestWorld::new("#import \"lib.typ\": *\n#ar")
+            .with_source("lib.typ", "#let area(b is length, h) -> length = b * h");
+        test(&world, -1)
+            .at("area")
+            .must_have_detail("area(b: length, h) -> length");
+
+        // Without types, the summary of the documentation is the detail.
+        test("// Doubles.\n#let double(x) = 2 * x\n#dou", -1)
+            .at("double")
+            .must_have_detail("Doubles.");
     }
 }

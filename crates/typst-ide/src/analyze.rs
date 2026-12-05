@@ -61,7 +61,13 @@ pub fn analyze_expr_with_fallback(
     if let Some((value, _)) = analyze_expr(world, node).into_iter().next() {
         return Some(value);
     }
+    analyze_static(world, node)
+}
 
+/// Determines the value of a name or a module path like `typen.punkt` without
+/// tracing, from an imported or standard library definition. A name bound in
+/// the code but not imported has no value this way.
+pub fn analyze_static(world: &dyn IdeWorld, node: &LinkedNode) -> Option<Value> {
     let (name, field) = match node.cast::<ast::Expr>()? {
         ast::Expr::Ident(ident) => (ident, None),
         ast::Expr::FieldAccess(access) => match access.target() {
@@ -148,7 +154,7 @@ fn union_alternatives(expr: ast::Expr) -> Vec<ast::Expr> {
 
 /// The span of the type definition that a name or a module path like
 /// `typen.punkt` refers to, if it refers to one.
-fn type_def(world: &dyn IdeWorld, node: &LinkedNode) -> Option<Span> {
+pub fn type_def(world: &dyn IdeWorld, node: &LinkedNode) -> Option<Span> {
     let name = match node.cast::<ast::Expr>()? {
         ast::Expr::Ident(ident) => named_items(world, node.clone(), |item| {
             (item.name() == ident.get()).then(|| item.span())
@@ -185,7 +191,7 @@ fn binding_value(world: &dyn IdeWorld, node: &LinkedNode) -> Option<Value> {
 
 /// Finds the node that declares the name visible at `node`, if it is in the
 /// same file.
-fn declaration<'a>(
+pub fn declaration<'a>(
     world: &dyn IdeWorld,
     node: &LinkedNode<'a>,
     name: &EcoString,

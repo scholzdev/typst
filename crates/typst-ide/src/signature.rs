@@ -1,0 +1,425 @@
+use ecow::EcoString;
+use typst::foundations::{
+    CastInfo, ClosureNode, ClosureParamInfo, Func, ParamInfo, Pattern, Repr, Styles,
+    Type, Value,
+};
+use typst::syntax::ast::AstNode;
+use typst::syntax::{LinkedNode, Span, ast};
+use typst_doc::comment::{CommentStyle, DocComment};
+
+use crate::IdeWorld;
+use crate::analyze::{
+    analyze_expr, analyze_expr_with_fallback, analyze_static, declaration, type_def,
+};
+use crate::docs::{Docs, find_param_docs, find_value_docs};
+
+/// The signature of a function as a call site sees it: read from the syntax of
+/// its definition if it is written in Typst, else from its value.
+///
+/// A definition in the same file is found by syntax alone, so this also works
+/// for calls in dead code.
+pub struct Signature {
+    /// The function's name.
+    pub name: Option<EcoString>,
+    /// The function, if its value is known.
+    pub func: Option<Func>,
+    /// The parameters, in definition order.
+    pub params: Vec<SignatureParam>,
+    /// The declared return type. For a type defined with `let type`, this is
+    /// the type itself.
+    pub returns: Option<EcoString>,
+    /// The function's documentation.
+    pub docs: Option<Docs>,
+}
+
+/// A parameter of a [`Signature`].
+pub struct SignatureParam {
+    /// The parameter's name. Destructuring parameters and unnamed sinks have
+    /// none.
+    pub name: Option<EcoString>,
+    /// Whether the parameter is positional, including a sink.
+    pub positional: bool,
+    /// Whether the parameter is named.
+    pub named: bool,
+    /// Whether the parameter collects the remaining arguments.
+    pub variadic: bool,
+    /// Whether a set rule can set the parameter.
+    pub settable: bool,
+    /// The declared type, as written in the type hint or doc comment, or the
+    /// types a built-in function accepts.
+    pub ty: Option<EcoString>,
+    /// The parameter's documentation.
+    pub docs: Option<Docs>,
+    /// How the function value describes the parameter, if it is known.
+    pub info: Option<ParamInfo>,
+    /// The span of the type hint, for a parameter declared in Typst.
+    pub hint: Option<Span>,
+}
+
+/// A kind of value that a type hint accepts.
+pub enum Accepted {
+    /// A specific value, like a string from a union of string literals.
+    Value(Value),
+    /// Any value of a type.
+    Type(Type),
+    /// An instance of a type defined with `let type`, created by calling the
+    /// type under this name.
+    Constructor(EcoString),
+}
+
+impl Signature {
+    /// The signature of the function that `callee` evaluates to, from its
+    /// value or else from its definition in the same file.
+    pub fn of_callee(world: &dyn IdeWorld, callee: &LinkedNode) -> Option<Self> {
+        match analyze_expr_with_fallback(world, callee) {
+            Some(value) => Some(Self::of_func(world, value.cast::<Func>().ok()?)),
+            None => {
+                let ast::Expr::Ident(ident) = callee.cast::<ast::Expr>()? else {
+                    return None;
+                };
+                Self::of_declaration(world, &declaration(world, callee, ident.get())?)
+            }
+        }
+    }
+
+    /// The signature of a function value.
+    pub fn of_func(world: &dyn IdeWorld, func: Func) -> Self {
+        let span = match (func.to_custom(), func.as_closure().map(|c| &c.node)) {
+            (Some(custom), _) => custom.span(),
+            (None, Some(ClosureNode::Closure(node))) => node.span(),
+            _ => Span::detached(),
+        };
+
+        let defined = span.id().and_then(|id| world.source(id).ok()).and_then(|source| {
+            let node = LinkedNode::new(source.root()).find(span)?;
+            Self::of_definition(world, &node, Some(&func))
+        });
+
+        defined.unwrap_or_else(|| Self::of_value(world, func))
+    }
+
+    /// The signature of the function that the identifier `decl` declares, if
+    /// it is a function or a type defined with `let`.
+    pub fn of_declaration(world: &dyn IdeWorld, decl: &LinkedNode) -> Option<Self> {
+        let parent = decl.parent()?;
+        let def = match parent.cast::<ast::LetBinding>() {
+            Some(binding) => parent.find(binding.init()?.span())?,
+            None => parent.clone(),
+        };
+        let mut signature = Self::of_definition(world, &def, None)?;
+        signature.name.get_or_insert_with(|| decl.get().full_text());
+        Some(signature)
+    }
+
+    /// The signature from the syntax of a closure or type definition. Takes
+    /// what only the value knows, like the resolved type hints, from `func`.
+    fn of_definition(
+        world: &dyn IdeWorld,
+        node: &LinkedNode,
+        func: Option<&Func>,
+    ) -> Option<Self> {
+        let (name, params, returns, settable) =
+            if let Some(closure) = node.cast::<ast::Closure>() {
+                let returns = closure.return_type().map(|ty| text(ty.expr()));
+                let name = closure.name().map(|name| name.get().clone());
+                (name, closure.params(), returns, false)
+            } else {
+                let def = node.cast::<ast::TypeDef>()?;
+                let name = def.name().get().clone();
+                (Some(name.clone()), def.params(), Some(name), true)
+            };
+
+        let comment = node
+            .parent()
+            .filter(|binding| binding.is::<ast::LetBinding>())
+            .and_then(|binding| DocComment::collect(binding, CommentStyle::Any));
+        let returns = returns.or_else(|| comment.as_ref()?.ty.clone());
+        let docs = match func {
+            Some(func) => find_value_docs(world, &Value::Func(func.clone())),
+            None => comment
+                .map(|comment| Docs::Comment { body: comment.body, signature: None }),
+        };
+
+        let mut infos = func.into_iter().flat_map(|func| func.params());
+        let params = params
+            .children()
+            .map(|param| {
+                let info = infos.next();
+                let linked = node.find(param.span());
+                syntax_param(param, linked.as_ref(), settable, info)
+            })
+            .collect();
+
+        Some(Self { name, func: func.cloned(), params, returns, docs })
+    }
+
+    /// The signature of a function that is not defined in Typst or whose
+    /// definition is not available.
+    fn of_value(world: &dyn IdeWorld, func: Func) -> Self {
+        let params = func
+            .params()
+            .map(|info| SignatureParam {
+                name: info.name().map(Into::into),
+                positional: info.positional(),
+                named: info.named(),
+                variadic: info.variadic(),
+                settable: info.settable() || (func.to_custom().is_some() && info.named()),
+                ty: match &info {
+                    ParamInfo::Native(native) => Some(cast_text(&native.input)),
+                    ParamInfo::Closure(closure) => {
+                        closure_hint(&closure.v).map(Repr::repr)
+                    }
+                    ParamInfo::Plugin => None,
+                },
+                docs: find_param_docs(world, &info),
+                info: Some(info),
+                hint: None,
+            })
+            .collect();
+
+        Self {
+            name: func.name().map(Into::into),
+            returns: func.returns().map(cast_text),
+            docs: find_value_docs(world, &Value::Func(func.clone())),
+            func: Some(func),
+            params,
+        }
+    }
+
+    /// The signature for display, like `area(b: length, h: float) -> length`.
+    pub fn label(&self) -> EcoString {
+        let mut label = self.name.clone().unwrap_or_default();
+        label.push('(');
+        for (i, param) in self.params.iter().enumerate() {
+            if i > 0 {
+                label.push_str(", ");
+            }
+            label.push_str(&param.label());
+        }
+        label.push(')');
+        if let Some(returns) = &self.returns {
+            label.push_str(" -> ");
+            label.push_str(returns);
+        }
+        label
+    }
+
+    /// The detail of a completion for the function: its signature if any of
+    /// it is typed, followed by the summary of its documentation.
+    pub fn detail(&self) -> Option<EcoString> {
+        let typed =
+            self.returns.is_some() || self.params.iter().any(|param| param.ty.is_some());
+        let label = typed.then(|| self.label());
+        join_detail(label, self.docs.as_ref())
+    }
+}
+
+impl SignatureParam {
+    /// The parameter for display, like `size: length`, `..args`, or `_`.
+    pub fn label(&self) -> EcoString {
+        let mut label = EcoString::new();
+        if self.variadic {
+            label.push_str("..");
+        }
+        label.push_str(self.name.as_deref().unwrap_or("_"));
+        if let Some(ty) = &self.ty {
+            label.push_str(": ");
+            label.push_str(ty);
+        }
+        label
+    }
+
+    /// The detail of a completion for the parameter: its type, followed by
+    /// the summary of its documentation.
+    pub fn detail(&self) -> Option<EcoString> {
+        join_detail(self.ty.clone(), self.docs.as_ref())
+    }
+
+    /// The kinds of values the parameter's type hint accepts. Resolves the
+    /// names in the hint without evaluating it if the value is not known.
+    pub fn accepted(&self, world: &dyn IdeWorld) -> Vec<Accepted> {
+        if let Some(ParamInfo::Closure(closure)) = &self.info
+            && let Some(pattern) = closure_hint(&closure.v)
+        {
+            let mut accepted = vec![];
+            pattern_accepted(pattern, &mut accepted);
+            return accepted;
+        }
+
+        let Some(span) = self.hint else { return vec![] };
+        let Some(source) = span.id().and_then(|id| world.source(id).ok()) else {
+            return vec![];
+        };
+        let Some(hint) = LinkedNode::new(source.root()).find(span) else { return vec![] };
+        let mut accepted = vec![];
+        syntax_accepted(world, &hint, &mut accepted);
+        accepted
+    }
+}
+
+/// A parameter read from syntax.
+fn syntax_param(
+    param: ast::Param,
+    linked: Option<&LinkedNode>,
+    settable: bool,
+    info: Option<ParamInfo>,
+) -> SignatureParam {
+    let (name, named, variadic) = match param {
+        ast::Param::Pos(mut pattern) => {
+            if let ast::Pattern::Typed(typed) = pattern {
+                pattern = typed.pattern();
+            }
+            let name = match pattern {
+                ast::Pattern::Normal(ast::Expr::Ident(ident)) => {
+                    Some(ident.get().clone())
+                }
+                _ => None,
+            };
+            (name, false, false)
+        }
+        ast::Param::Named(named) => (Some(named.name().get().clone()), true, false),
+        ast::Param::Spread(spread) => {
+            (spread.sink_ident().map(|ident| ident.get().clone()), false, true)
+        }
+    };
+
+    let comment = linked.and_then(|node| DocComment::collect(node, CommentStyle::Any));
+    let hint = param.hint();
+    SignatureParam {
+        name,
+        positional: !named,
+        named,
+        variadic,
+        settable: settable && named,
+        ty: hint.map(text).or_else(|| comment.as_ref()?.ty.clone()),
+        docs: comment
+            .map(|comment| Docs::Comment { body: comment.body, signature: None }),
+        info,
+        hint: hint.map(|hint| hint.span()),
+    }
+}
+
+/// The type hint of a closure parameter.
+fn closure_hint(info: &ClosureParamInfo) -> Option<&Pattern> {
+    let (ClosureParamInfo::Pos { hint, .. }
+    | ClosureParamInfo::Sink { hint, .. }
+    | ClosureParamInfo::Named { hint, .. }) = info;
+    hint.as_ref()
+}
+
+/// What an evaluated type hint accepts. Selectors are left out: they describe
+/// content, and completing the selector itself would insert the wrong kind of
+/// value.
+fn pattern_accepted(pattern: &Pattern, accepted: &mut Vec<Accepted>) {
+    match pattern {
+        Pattern::Value(value) => accepted.push(Accepted::Value(value.clone())),
+        Pattern::Type(ty) => accepted.push(match ty.to_custom() {
+            Some(custom) => Accepted::Constructor(custom.name().into()),
+            None => Accepted::Type(ty.clone()),
+        }),
+        Pattern::Selector(_) => {}
+        Pattern::Union(alternatives) => {
+            for alternative in alternatives {
+                pattern_accepted(alternative, accepted);
+            }
+        }
+    }
+}
+
+/// What a type hint accepts, judging by its syntax. Literals stand for
+/// themselves, names refer to type definitions or to imported or standard
+/// library types.
+fn syntax_accepted(
+    world: &dyn IdeWorld,
+    hint: &LinkedNode,
+    accepted: &mut Vec<Accepted>,
+) {
+    let recurse = |accepted: &mut Vec<Accepted>, expr: ast::Expr| {
+        if let Some(node) = hint.find(expr.span()) {
+            syntax_accepted(world, &node, accepted);
+        }
+    };
+
+    match hint.cast::<ast::Expr>() {
+        Some(ast::Expr::Parenthesized(paren)) => recurse(accepted, paren.expr()),
+        Some(ast::Expr::OptionalType(optional)) => {
+            recurse(accepted, optional.ty());
+            accepted.push(Accepted::Value(Value::None));
+        }
+        Some(ast::Expr::Binary(binary)) if binary.op() == ast::BinOp::Union => {
+            recurse(accepted, binary.lhs());
+            recurse(accepted, binary.rhs());
+        }
+        Some(ast::Expr::Ident(_) | ast::Expr::FieldAccess(_)) => {
+            if type_def(world, hint).is_some() {
+                accepted.push(Accepted::Constructor(hint.get().full_text()));
+                return;
+            }
+            match analyze_static(world, hint) {
+                Some(Value::Type(ty)) if ty.to_custom().is_some() => {
+                    accepted.push(Accepted::Constructor(hint.get().full_text()));
+                }
+                Some(Value::Type(ty)) => accepted.push(Accepted::Type(ty)),
+                _ => {}
+            }
+        }
+        Some(_) => {
+            if let Some((value, _)) = analyze_literal(world, hint) {
+                accepted.push(Accepted::Value(value));
+            }
+        }
+        None => {}
+    }
+}
+
+/// The value of a literal, without tracing.
+fn analyze_literal(
+    world: &dyn IdeWorld,
+    node: &LinkedNode,
+) -> Option<(Value, Option<Styles>)> {
+    let literal = matches!(
+        node.cast::<ast::Expr>()?,
+        ast::Expr::None(_)
+            | ast::Expr::Auto(_)
+            | ast::Expr::Bool(_)
+            | ast::Expr::Int(_)
+            | ast::Expr::Float(_)
+            | ast::Expr::Numeric(_)
+            | ast::Expr::Str(_)
+    );
+    if !literal {
+        return None;
+    }
+    analyze_expr(world, node).into_iter().next()
+}
+
+/// The types a built-in parameter accepts, like `length | auto`.
+fn cast_text(info: &CastInfo) -> EcoString {
+    let mut parts: Vec<EcoString> = vec![];
+    info.walk(|info| {
+        let part = match info {
+            CastInfo::Any => "any".into(),
+            CastInfo::Value(value, _) => value.repr(),
+            CastInfo::Type(ty) => ty.short_name().into(),
+            CastInfo::Union(_) => return,
+        };
+        if !parts.contains(&part) {
+            parts.push(part);
+        }
+    });
+    parts.join(" | ").into()
+}
+
+/// The text of an expression as written.
+fn text(expr: ast::Expr) -> EcoString {
+    expr.to_untyped().full_text()
+}
+
+/// A completion detail from a type or signature and documentation.
+fn join_detail(label: Option<EcoString>, docs: Option<&Docs>) -> Option<EcoString> {
+    let summary = docs.map(Docs::summary).filter(|summary| !summary.is_empty());
+    match (label, summary) {
+        (Some(label), Some(summary)) => Some(ecow::eco_format!("{label}\n\n{summary}")),
+        (label, summary) => label.or(summary),
+    }
+}

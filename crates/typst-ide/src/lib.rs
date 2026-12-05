@@ -7,6 +7,7 @@ mod docs;
 mod jump;
 mod lint;
 mod matchers;
+mod signature;
 mod tooltip;
 mod utils;
 
