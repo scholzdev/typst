@@ -185,6 +185,22 @@ pub struct EnumElem {
     /// + Pour in the batter
     /// + Bake for 30 minutes
     /// ```
+    ///
+    /// A nested enumeration only continues an enumeration in the same parent
+    /// item. Under a new parent item, numbering starts over, even though the
+    /// nested enumeration inherits `resume` from the set rule.
+    ///
+    /// ```example
+    /// #set enum(resume: true)
+    /// + Prepare
+    ///   + Wash the vegetables
+    ///
+    ///   Meanwhile, boil water.
+    ///
+    ///   + Chop the vegetables
+    /// + Cook
+    ///   + Add the vegetables
+    /// ```
     #[default(false)]
     pub resume: bool,
 
@@ -300,18 +316,23 @@ pub struct EnumElem {
     #[ghost]
     pub parents: SmallVec<[u64; 4]>,
 
-    /// How many enumerations this one is nested in.
+    /// The location of the innermost item body this content is nested in.
+    #[internal]
+    #[ghost]
+    pub item_location: Option<Location>,
+
+    /// The location of the item body this enumeration is nested in, if any.
     ///
     /// Internal fields are not materialized, so located enumerations carry
-    /// their nesting depth in this field for [`EnumResumeIntrospection`].
+    /// their parent item in this field for [`EnumResumeIntrospection`].
     #[internal]
     #[synthesized]
-    pub depth: usize,
+    pub parent_item: Option<Location>,
 }
 
 impl Synthesize for Packed<EnumElem> {
     fn synthesize(&mut self, _: &mut Engine, styles: StyleChain) -> SourceResult<()> {
-        self.depth = Some(styles.get_cloned(EnumElem::parents).len());
+        self.parent_item = Some(styles.get(EnumElem::item_location));
         Ok(())
     }
 }
@@ -509,10 +530,15 @@ impl Refable for Packed<EnumItemBody> {
 }
 
 /// Item bodies are only there for introspection and show their body.
-pub const ENUM_ITEM_BODY_RULE: ShowFn<EnumItemBody> = |elem, _, _| Ok(elem.body.clone());
+///
+/// Enumerations within the body learn the body's location, which only exists
+/// once the body is located.
+pub const ENUM_ITEM_BODY_RULE: ShowFn<EnumItemBody> =
+    |elem, _, _| Ok(elem.body.clone().set(EnumElem::item_location, elem.location()));
 
 /// Determines where a resumed enumeration starts: after the last item of the
-/// closest preceding enumeration on the same nesting level.
+/// closest preceding enumeration in the same parent item, or of the closest
+/// preceding top-level enumeration for a top-level one.
 ///
 /// Yields `None` if there is no such enumeration.
 #[derive(Debug, Clone, PartialEq, Hash)]
@@ -544,7 +570,7 @@ impl Introspect for EnumResumeIntrospection {
         let mut chain = vec![];
         for prev in before.iter().rev() {
             let prev = prev.to_packed::<EnumElem>()?;
-            if prev.depth != current.depth {
+            if prev.parent_item != current.parent_item {
                 continue;
             }
             chain.push(prev);

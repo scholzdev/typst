@@ -316,18 +316,82 @@ Let it cool.
 + Second
 
 --- enum-resume-nested paged ---
-// Nested enumerations continue the closest preceding one on the same level,
-// and enumerations on other levels in between don't interrupt.
+// A nested enumeration only continues an enumeration in the same parent item,
+// so the one under the second item starts over instead of continuing the one
+// under the first. Enumerations on other levels in between don't interrupt the
+// top level.
 + Top
   + Nested
   + Nested
 + Top
   #set enum(resume: true)
-  + Continued
+  + Restarted
 
 Text
 
 #enum(resume: true)[Continued top][Continued top]
+
+--- enum-resume-nested-new-item paged html ---
+// A resume set rule reaches the nested enumerations, too, but each one only
+// continues enumerations in its own parent item. "Another" and "Test" are
+// both numbered 1.
+#set enum(supplement: [Step])
++ First
++ Second <important>
+
+This is some text
+
+#set enum(resume: true)
++ Third
+  + Another
++ Fourth
+  + Test
+
+--- enum-resume-nested-same-item paged ---
+// A nested enumeration continues one in the same parent item, even with
+// other content in between.
++ Top
+  + a
+  + b
+
+  Text inside the same item
+
+  #enum(resume: true)[c]
+
+--- enum-resume-nested-three-levels paged ---
+// The parent item decides on every level. "z" and "w" start over under new
+// parent items, while "D" continues "B" and "C" in the same item.
+#set enum(resume: true)
++ A
+  + B
+    + x
+    + y
+  + C
+    + z
+
+  Text
+
+  + D
++ E
+  + F
+    + w
+
+--- enum-resume-top-level-across-nested paged ---
+// Top-level enumerations keep continuing each other across nested ones, while
+// the nested ones start over in each parent item.
+#set enum(resume: true)
++ One
+  + a
+  + b
+
+Text
+
++ Two
+  + c
+
+Text
+
+#enum[Three]
 
 --- enum-resume-after-nested paged ---
 // A nested enumeration in the preceding one doesn't interrupt resuming.

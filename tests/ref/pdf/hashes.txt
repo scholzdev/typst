@@ -315,10 +315,14 @@ c2632e219788853336c4d61f65583fa8 enum-resume
 84e3b81a6b4f70b04555a12396b36b85 enum-resume-after-nested
 18d2baf37880011e731bbe82b809ea8a enum-resume-after-nested-call
 ed211f405619fbd26242afaf6a658003 enum-resume-chain
-5e456ed01ba7bddee16ffca3d984ce6d enum-resume-nested
+26d39c045ea298905799072bf540a148 enum-resume-nested
 82f89c6ea1bba594b65de395ef5f7d35 enum-resume-nested-after-deeper
+f6ec37953a39086ae74690982d95e173 enum-resume-nested-new-item
+c0cba2d597c3ce16067dbebf90a23af1 enum-resume-nested-same-item
+8a515bf068db2333af5e4c52c23c4c17 enum-resume-nested-three-levels
 fe378bde22d1f9d8ac65a9d2bb9f338b enum-resume-reversed
 7bf2cea3fd840e0ed8e614886ae9125f enum-resume-start
+736894ce6f05af951acf7159724428bc enum-resume-top-level-across-nested
 81876d9f850e3f149f6934a52de82b90 enum-resume-without-predecessor
 22759ca9437474543ad94b7e6c0a539c enum-syntax-at-start
 ee256bd8fcf94b5b546ff9d345584e19 enum-syntax-edge-cases
