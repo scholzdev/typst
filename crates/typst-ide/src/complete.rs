@@ -188,26 +188,12 @@ fn type_def_instance_completions(ctx: &mut CompletionContext, def: &LinkedNode) 
     for binding in bindings {
         let Some(ast::Expr::Closure(closure)) = binding.init() else { continue };
         let [name] = binding.kind().bindings()[..] else { continue };
-
-        // The first parameter is the instance, so a method without further
-        // parameters takes no arguments.
-        let apply = (!ctx.after.starts_with(['(', '['])).then(|| {
-            if closure.params().children().nth(1).is_some() {
-                eco_format!("{}(${{}})", name.get())
-            } else {
-                eco_format!("{}()${{}}", name.get())
-            }
-        });
         let detail = def
             .find(binding.span())
             .and_then(|node| find_binding_docs(&node))
             .map(|docs| docs.summary());
-        ctx.completions.push(Completion {
-            kind: CompletionKind::Func,
-            label: name.get().clone(),
-            apply,
-            detail,
-        });
+        let takes_args = closure.params().children().nth(1).is_some();
+        ctx.custom_method_completion(name.get().clone(), takes_args, detail);
     }
 
     method_completions(ctx, Type::of::<Content>().scope());
@@ -266,9 +252,11 @@ fn field_access_completions(
     if custom {
         for (name, binding) in value_ty.scope().iter() {
             if let Ok(value) = binding.read(ctx.binding_guard())
-                && let Value::Func(_) = value
+                && let Value::Func(func) = value
             {
-                ctx.call_completion(name.clone(), value);
+                let detail = find_value_docs(ctx.world, value).map(|docs| docs.summary());
+                let takes_args = func.params().nth(1).is_some();
+                ctx.custom_method_completion(name.clone(), takes_args, detail);
             }
         }
     }
@@ -1436,6 +1424,30 @@ impl<'a> CompletionContext<'a> {
         self.value_completion_full(Some(label.into()), value, true, None, None);
     }
 
+    /// Add a completion for a function of a custom type, called as a method.
+    /// Its first parameter is the instance, so the call takes arguments only
+    /// if `takes_args` says there are further parameters.
+    fn custom_method_completion(
+        &mut self,
+        label: EcoString,
+        takes_args: bool,
+        detail: Option<EcoString>,
+    ) {
+        let apply = (!self.after.starts_with(['(', '['])).then(|| {
+            if takes_args {
+                eco_format!("{label}(${{}})")
+            } else {
+                eco_format!("{label}()${{}}")
+            }
+        });
+        self.completions.push(Completion {
+            kind: CompletionKind::Func,
+            label,
+            apply,
+            detail,
+        });
+    }
+
     /// Add a completion for a specific string literal.
     fn str_completion(
         &mut self,
@@ -1984,6 +1996,18 @@ mod tests {
         test_after(&text, "p.")
             .must_include(["len", "push"])
             .must_exclude(["x", "length"]);
+    }
+
+    /// A traced instance of a type completes its methods like the syntactic
+    /// path does: a method that takes only the instance gets its parentheses
+    /// with the cursor after them.
+    #[test]
+    fn test_autocomplete_type_def_instance_traced_apply() {
+        let text = format!("{PUNKT}  let scale(p, f) = p\n}}\n#let p = punkt(3, 4)\n#p.");
+        let res = test_after(&text, "#p.");
+        res.must_include(["x", "length", "scale"]);
+        res.at("length").must_apply_as("length()${}");
+        res.at("scale").must_apply_as("scale(${})");
     }
 
     /// A name bound in the code has precedence over a standard library
