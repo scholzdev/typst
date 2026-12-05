@@ -42,13 +42,12 @@ impl Eval for ast::Conditional<'_> {
     type Output = Value;
 
     fn eval(self, vm: &mut Vm) -> SourceResult<Self::Output> {
-        let condition = self.condition();
-        let output = if condition.eval(vm)?.cast::<bool>().at(condition.span())? {
-            self.if_body().eval(vm)?
-        } else if let Some(else_body) = self.else_body() {
-            else_body.eval(vm)?
-        } else {
-            Value::None
+        let output = match test_condition(vm, self.condition())? {
+            Some(bindings) => eval_bound(vm, bindings, self.if_body())?,
+            None => match self.else_body() {
+                Some(else_body) => else_body.eval(vm)?,
+                None => Value::None,
+            },
         };
 
         // Mark the return as conditional.
@@ -58,6 +57,70 @@ impl Eval for ast::Conditional<'_> {
 
         Ok(output)
     }
+}
+
+/// Tests the condition of an `if` or `while`. If it holds, yields the bindings
+/// to define for the body, which are empty for a boolean condition.
+fn test_condition<'a>(
+    vm: &mut Vm,
+    condition: ast::Condition<'a>,
+) -> SourceResult<Option<Bindings<'a>>> {
+    match condition {
+        ast::Condition::Bool(expr) => {
+            let holds = expr.eval(vm)?.cast::<bool>().at(expr.span())?;
+            Ok(holds.then(Bindings::new))
+        }
+        ast::Condition::Let(cond) => {
+            let value = cond.scrutinee().eval(vm)?;
+            match_let(vm, cond.pattern(), value)
+        }
+    }
+}
+
+/// Matches the pattern of an `if let` or `while let` like a match arm, except
+/// that a bare binding (`x` or `_`) does not match `none`.
+fn match_let<'a>(
+    vm: &mut Vm,
+    pattern: ast::Pattern<'a>,
+    value: Value,
+) -> SourceResult<Option<Bindings<'a>>> {
+    let alternatives = match pattern {
+        ast::Pattern::Or(or) => or.alternatives().collect(),
+        pattern => vec![pattern],
+    };
+
+    for alternative in alternatives {
+        if matches!(value, Value::None) && is_bare_binding(alternative) {
+            continue;
+        }
+        if let Matched::Yes(bindings) =
+            match_pattern(vm, alternative, value.clone(), Leaves::Literals)?
+        {
+            return Ok(Some(bindings));
+        }
+    }
+
+    Ok(None)
+}
+
+/// Whether a pattern binds or discards any value without looking at it.
+fn is_bare_binding(pattern: ast::Pattern) -> bool {
+    match pattern {
+        ast::Pattern::Normal(ast::Expr::Ident(_)) | ast::Pattern::Placeholder(_) => true,
+        ast::Pattern::Parenthesized(parens) => is_bare_binding(parens.pattern()),
+        _ => false,
+    }
+}
+
+/// Evaluates a body in a fresh scope with the given bindings defined.
+fn eval_bound(vm: &mut Vm, bindings: Bindings, body: ast::Expr) -> SourceResult<Value> {
+    if bindings.is_empty() {
+        return body.eval(vm);
+    }
+    vm.scopes.enter();
+    let output = define(vm, bindings).and_then(|()| body.eval(vm));
+    vm.scopes.exit();
+    output
 }
 
 impl Eval for ast::MatchExpr<'_> {
@@ -122,17 +185,25 @@ impl Eval for ast::WhileLoop<'_> {
         let condition = self.condition();
         let body = self.body();
 
-        while condition.eval(vm)?.cast::<bool>().at(condition.span())? {
-            if i == 0
-                && is_invariant(condition.to_untyped())
-                && !can_diverge(body.to_untyped())
-            {
-                bail!(condition.span(), "condition is always true");
-            } else if i >= MAX_ITERATIONS {
+        while let Some(bindings) = test_condition(vm, condition)? {
+            if i == 0 && !can_diverge(body.to_untyped()) {
+                match condition {
+                    ast::Condition::Bool(expr) if is_invariant(expr.to_untyped()) => {
+                        bail!(expr.span(), "condition is always true");
+                    }
+                    ast::Condition::Let(cond)
+                        if is_invariant(cond.scrutinee().to_untyped()) =>
+                    {
+                        bail!(cond.span(), "pattern always matches");
+                    }
+                    _ => {}
+                }
+            }
+            if i >= MAX_ITERATIONS {
                 bail!(self.span(), "loop seems to be infinite");
             }
 
-            let value = body.eval(vm)?;
+            let value = eval_bound(vm, bindings, body)?;
             output = ops::join(output, value).at(body.span())?;
 
             match vm.flow {

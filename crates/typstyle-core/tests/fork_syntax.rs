@@ -1,6 +1,7 @@
 //! Tests for the syntax this fork adds to Typst: `match` expressions,
 //! or-patterns, typed patterns, `is` type hints, the `is`, `is not`, and
-//! `|` operators, revoke and unset rules, and `let type` definitions.
+//! `|` operators, revoke and unset rules, `let type` definitions, and
+//! `if let` and `while let`.
 
 use typstyle_core::{Config, Typstyle};
 
@@ -213,5 +214,24 @@ fn type_definitions() {
     | \"warning\": \"info\",
 )
 ",
+    );
+}
+
+#[test]
+fn if_let_and_while_let() {
+    check(
+        80,
+        "#if let (a,b)=pair [#a] else if let n is int=x{n} else [none]",
+        "#if let (a, b) = pair [#a] else if let n is int = x { n } else [none]\n",
+    );
+    check(
+        80,
+        "#{while let (head,..rest)=list{list=rest;head}}",
+        "#{\n  while let (head, ..rest) = list {\n    list = rest\n    head\n  }\n}\n",
+    );
+    check(
+        80,
+        "#let f(x)=if let t is (int|none)=x{t}",
+        "#let f(x) = if let t is (int | none) = x { t }\n",
     );
 }

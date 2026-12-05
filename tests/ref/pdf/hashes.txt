@@ -777,6 +777,7 @@ e333981b0f4aa1ef4af86e7802b64c9c hyphenate-pt-repeat-hyphen-natural-word-breakin
 cf4936db617332b5e6320ef045c5de17 hyphenate-repeat-style
 fe0820c1e0655336ed5f3322ed65da59 hyphenate-shy
 9f2cf653bd388a6a1b93e6e472093763 if-condition-complex
+4fa24c2dd72d4aef97bbbd65eb17a2f4 if-let-markup
 84e5e850e8a0c14195b139df6fca93da if-markup
 838825b1960b91a0ece368dcb6d9c4ef image-baseline-with-box
 7dc0de77f42a7aec819f1af662ceec21 image-decode-detect-format
@@ -2364,4 +2365,5 @@ d4a47fa805a1ca17fb2dad1e251d6593 warichu-latin
 b87cb0118fd363e9ef9d192eabadc2d9 warichu-objects
 f08f322c6542c6bf0f4413b5063fe398 warichu-size
 cf1553464185a12f1767c8717133dc60 warichu-unsplittable
+e0ca3d8f56f941da988e7e0f06fa6d03 while-let-markup
 9a2370b2c45ef2df945e19dece2df660 while-loop-basic

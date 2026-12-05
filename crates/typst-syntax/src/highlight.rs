@@ -301,6 +301,7 @@ pub fn highlight(node: &LinkedNode) -> Option<Tag> {
         SyntaxKind::UnsetRule => None,
         SyntaxKind::Contextual => None,
         SyntaxKind::Conditional => None,
+        SyntaxKind::LetCondition => None,
         SyntaxKind::MatchExpr => None,
         SyntaxKind::MatchArm => None,
         SyntaxKind::WhileLoop => None,
@@ -536,5 +537,26 @@ mod tests {
         );
 
         test("#unset", &[(0..1, Interpolated), (1..6, Interpolated)]);
+
+        test(
+            "#if let (h, ..t) = l [#h] else {}",
+            &[
+                (0..1, Keyword),
+                (1..3, Keyword),
+                (4..7, Keyword),
+                (8..9, Punctuation),
+                (10..11, Punctuation),
+                (12..14, Operator),
+                (15..16, Punctuation),
+                (17..18, Operator),
+                (21..22, Punctuation),
+                (22..23, Interpolated),
+                (23..24, Interpolated),
+                (24..25, Punctuation),
+                (26..30, Keyword),
+                (31..32, Punctuation),
+                (32..33, Punctuation),
+            ],
+        );
     }
 }

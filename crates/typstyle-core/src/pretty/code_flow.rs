@@ -262,7 +262,7 @@ impl<'a> PrettyPrinter<'a> {
         ctx: Context,
         conditional: Conditional<'a>,
     ) -> ArenaDoc<'a> {
-        self.convert_expr_flow(ctx, conditional.to_untyped())
+        self.convert_condition_flow(ctx, conditional.to_untyped())
     }
 
     /// Converts a `while` loop.
@@ -271,7 +271,45 @@ impl<'a> PrettyPrinter<'a> {
         ctx: Context,
         while_loop: WhileLoop<'a>,
     ) -> ArenaDoc<'a> {
-        self.convert_expr_flow(ctx, while_loop.to_untyped())
+        self.convert_condition_flow(ctx, while_loop.to_untyped())
+    }
+
+    /// Converts an `if` or `while`, whose condition may be a `let` condition.
+    fn convert_condition_flow(
+        &'a self,
+        ctx: Context,
+        node: &'a SyntaxNode,
+    ) -> ArenaDoc<'a> {
+        self.convert_flow_like(ctx, node, |ctx, child| {
+            if let Some(cond) = child.cast() {
+                FlowItem::spaced(self.convert_let_condition(ctx, cond))
+            } else if let Some(expr) = child.cast() {
+                FlowItem::spaced(self.convert_expr(ctx, expr))
+            } else {
+                FlowItem::none()
+            }
+        })
+    }
+
+    /// Converts the condition of an `if let` or `while let`, `let pattern = value`.
+    fn convert_let_condition(
+        &'a self,
+        ctx: Context,
+        cond: LetCondition<'a>,
+    ) -> ArenaDoc<'a> {
+        let mut seen_eq = false;
+        self.convert_flow_like(ctx, cond.to_untyped(), |ctx, child| {
+            if child.kind() == SyntaxKind::Eq {
+                seen_eq = true;
+                FlowItem::spaced(self.arena.text("="))
+            } else if !seen_eq && let Some(pattern) = child.cast() {
+                FlowItem::spaced(self.convert_pattern(ctx, pattern))
+            } else if let Some(expr) = child.cast() {
+                FlowItem::spaced(self.convert_expr(ctx, expr))
+            } else {
+                FlowItem::none()
+            }
+        })
     }
 
     /// Converts a `for` loop.

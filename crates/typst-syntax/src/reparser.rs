@@ -668,6 +668,19 @@ mod tests {
             " > 0",
             Incr("{ match x { y if y > 0 => 2 } }"),
         );
+        test("a #if let (x, y) = p [b] c", Edit::After("b"), "d", Incr("[bd]"));
+        test(
+            "#{ if p { 1 } }",
+            Edit::After("if"),
+            " let (x, y) =",
+            Incr("{ if let (x, y) = p { 1 } }"),
+        );
+        test(
+            "#{ while let x = p { 1 } }",
+            Edit::After("let x"),
+            " is int",
+            Incr("{ while let x is int = p { 1 } }"),
+        );
     }
 
     /// Test unclosed strings/blocks in embedded code.

@@ -2744,28 +2744,82 @@ impl<'a> Contextual<'a> {
 }
 
 node! {
-    /// An if-else conditional: `if x { y } else { z }`.
+    /// An if-else conditional: `if x { y } else { z }`, where the condition
+    /// can also be a pattern: `if let (a, b) = pair { a } else { z }`.
     struct Conditional
 }
 
 impl<'a> Conditional<'a> {
     /// The condition which selects the body to evaluate.
-    pub fn condition(self) -> Expr<'a> {
+    pub fn condition(self) -> Condition<'a> {
         self.0.cast_first()
     }
 
     /// The expression to evaluate if the condition is true.
     pub fn if_body(self) -> Expr<'a> {
-        self.0
-            .children()
-            .filter_map(SyntaxNode::cast)
-            .nth(1)
-            .unwrap_or_else(Expr::placeholder)
+        self.bodies().next().unwrap_or_else(Expr::placeholder)
     }
 
     /// The expression to evaluate if the condition is false.
     pub fn else_body(self) -> Option<Expr<'a>> {
-        self.0.children().filter_map(SyntaxNode::cast).nth(2)
+        self.bodies().nth(1)
+    }
+
+    /// The expressions after the condition.
+    fn bodies(self) -> impl Iterator<Item = Expr<'a>> {
+        let skip = usize::from(matches!(self.condition(), Condition::Bool(_)));
+        self.0.children().filter_map(SyntaxNode::cast).skip(skip)
+    }
+}
+
+/// The condition of an `if` or `while`.
+#[derive(Debug, Copy, Clone, Hash)]
+pub enum Condition<'a> {
+    /// An expression that must evaluate to a boolean: `x > 0`.
+    Bool(Expr<'a>),
+    /// A pattern the value must match: `let (a, b) = pair`.
+    Let(LetCondition<'a>),
+}
+
+impl<'a> AstNode<'a> for Condition<'a> {
+    fn from_untyped(node: &'a SyntaxNode) -> Option<Self> {
+        match node.kind() {
+            SyntaxKind::LetCondition => Some(Self::Let(LetCondition(node))),
+            _ => node.cast().map(Self::Bool),
+        }
+    }
+
+    fn to_untyped(self) -> &'a SyntaxNode {
+        match self {
+            Self::Bool(v) => v.to_untyped(),
+            Self::Let(v) => v.to_untyped(),
+        }
+    }
+
+    fn placeholder() -> Self {
+        Self::Bool(Expr::placeholder())
+    }
+}
+
+node! {
+    /// The pattern condition of an `if let` or `while let`:
+    /// `let (a, b) = pair`.
+    struct LetCondition
+}
+
+impl<'a> LetCondition<'a> {
+    /// The pattern the value must match.
+    pub fn pattern(self) -> Pattern<'a> {
+        self.0.cast_first()
+    }
+
+    /// The value to match against the pattern.
+    pub fn scrutinee(self) -> Expr<'a> {
+        self.0
+            .children()
+            .skip_while(|&c| c.kind() != SyntaxKind::Eq)
+            .find_map(SyntaxNode::cast)
+            .unwrap_or_else(Expr::placeholder)
     }
 }
 
@@ -2818,13 +2872,13 @@ impl<'a> MatchArm<'a> {
 }
 
 node! {
-    /// A while loop: `while x { y }`.
+    /// A while loop: `while x { y }` or `while let (a, ..b) = list { y }`.
     struct WhileLoop
 }
 
 impl<'a> WhileLoop<'a> {
     /// The condition which selects whether to evaluate the body.
-    pub fn condition(self) -> Expr<'a> {
+    pub fn condition(self) -> Condition<'a> {
         self.0.cast_first()
     }
 

@@ -966,11 +966,12 @@ fn contextual(p: &mut Parser, atomic: bool) {
     p.wrap(m, SyntaxKind::Contextual);
 }
 
-/// Parses an if-else conditional: `if x { y } else { z }`.
+/// Parses an if-else conditional: `if x { y } else { z }` or
+/// `if let (a, b) = pair { a } else { z }`.
 fn conditional(p: &mut Parser) {
     let m = p.marker();
     p.assert(SyntaxKind::If);
-    code_expr(p);
+    condition(p);
     block(p);
     if p.eat_if(SyntaxKind::Else) {
         if p.at(SyntaxKind::If) {
@@ -980,6 +981,28 @@ fn conditional(p: &mut Parser) {
         }
     }
     p.wrap(m, SyntaxKind::Conditional);
+}
+
+/// Parses the condition of an `if` or `while`: either an expression or a
+/// pattern the value must match, as in `let (a, b) = pair`.
+fn condition(p: &mut Parser) {
+    if !p.at(SyntaxKind::Let) {
+        code_expr(p);
+        return;
+    }
+
+    let m = p.marker();
+    p.assert(SyntaxKind::Let);
+    pattern(p, PatternMode::Match, &mut FxHashSet::default(), None);
+
+    // Without an equals sign, a block that follows is the body, not the value.
+    if p.expect(SyntaxKind::Eq)
+        || !matches!(p.current(), SyntaxKind::LeftBrace | SyntaxKind::LeftBracket)
+    {
+        code_expr(p);
+    }
+
+    p.wrap(m, SyntaxKind::LetCondition);
 }
 
 /// Parses a match expression: `match x { 0 => "zero", n => "other" }`.
@@ -1034,11 +1057,11 @@ fn match_arm(p: &mut Parser) {
     p.wrap(m, SyntaxKind::MatchArm);
 }
 
-/// Parses a while loop: `while x { y }`.
+/// Parses a while loop: `while x { y }` or `while let (a, ..b) = list { y }`.
 fn while_loop(p: &mut Parser) {
     let m = p.marker();
     p.assert(SyntaxKind::While);
-    code_expr(p);
+    condition(p);
     block(p);
     p.wrap(m, SyntaxKind::WhileLoop);
 }

@@ -125,6 +125,8 @@ Each branch can have a code or content block as its body.
 - `{if condition [..] else {..}}`
 - `{if condition [..] else if condition {..} else [..]}`
 
+Instead of a boolean condition, an `{if}` can also test whether a value matches a pattern. See @reference:scripting:if-let[conditional matching].
+
 = Matching <matching>
 A `{match}` expression compares a value against a list of patterns and yields the body of the first arm whose pattern fits. If no arm fits, it yields `{none}`.
 
@@ -155,6 +157,57 @@ Each arm has the form `{pattern => body}`, and arms are separated by commas. A p
 An identifier in a pattern always introduces a new binding, even if a variable of that name already exists. To compare against a variable, use a guard: an arm can have an `{if}` condition after its pattern, which must also hold for the arm to be chosen. The guard can use the bindings of its pattern.
 
 Bindings from an arm are only visible in that arm's guard and body.
+
+= Conditional matching <if-let>
+When you only care about one pattern, `{if let}` is shorter than a full `{match}`. It evaluates the value after `{=}` and tests it against the pattern before it, exactly like a match arm. If the pattern fits, the body runs with the pattern's bindings. Otherwise, the `{else}` branch runs, if there is one.
+
+```example
+#let pair = (1, 2)
+#if let (a, b) = pair [
+  A pair of #a and #b.
+] else [
+  Not a pair.
+]
+
+#let describe(x) = if let n is int = x [
+  an integer #n
+] else if let (first, ..) = x [
+  an array starting with #first
+] else if x == none [
+  nothing
+] else [
+  something else
+]
+
+#describe(3) \
+#describe((4, 5, 6)) \
+#describe(none) \
+#describe("text")
+```
+
+The pattern has the same syntax as a @reference:scripting:matching[match arm's pattern]: literals, identifiers, `{_}`, array and dictionary patterns with `{..rest}`, typed patterns such as `{n is int}`, and alternatives joined with `|`. As in a match arm, `|` separates alternatives, so a typed pattern with a union needs parentheses: `{if let t is (int | none) = x}`. Guards are not supported. To test an extra condition, use a plain `{if}` inside the body. An `{if let}` can be chained with plain conditions through `{else if}` and `{else if let}`, and its bodies can be code or content blocks.
+
+The bindings are only visible in the body that runs when the pattern fits. They are neither visible in the `{else}` branch nor after the conditional, and they shadow variables of the same name only inside the body.
+
+A pattern that is just an identifier or `{_}` fits any value except `{none}`. This makes `{if let}` a natural way to handle a value that may be missing:
+
+```example
+#let config = (title: "Report", author: none)
+#if let title = config.title [*#title*] \
+#if let name = config.author [by #name] else [anonymous]
+```
+
+Other patterns follow their usual rules. A typed pattern fits `{none}` only if its type pattern accepts it, so `{if let t is int = none}` does not fit, while `{if let t is (int | none) = none}` does. An array or dictionary pattern never fits `{none}`. To bind `{none}` to an identifier, use `{match}` instead.
+
+A `{while let}` loop tests the pattern again before each iteration and stops as soon as the value no longer fits. Each iteration gets fresh bindings, so closures created in the body keep the values of their own iteration. Like any loop, it supports `{break}` and `{continue}`.
+
+```example
+#let queue = ("one", "two", "three")
+#while let (head, ..rest) = queue {
+  queue = rest
+  [#head ]
+}
+```
 
 = Type hints <type-hints>
 A parameter or `{let}` binding can say which values it accepts by following its name with `{is}` and a type pattern.
@@ -306,6 +359,7 @@ The body of a loop can be a code or content block:
 - `{for .. in collection [..]}`
 - `{while condition {..}}`
 - `{while condition [..]}`
+- `{while let pattern = value {..}}`, see @reference:scripting:if-let[conditional matching]
 
 = Fields <fields>
 You can use _dot notation_ to access fields on a value. For values of type @content, you can also use the @content.fields[`fields`] function to list the fields.

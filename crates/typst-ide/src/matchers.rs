@@ -155,6 +155,25 @@ pub fn named_items<T>(
                 }
             }
 
+            // The body of an `if let` or `while let` sees the pattern's bindings.
+            let condition = parent
+                .cast::<ast::Conditional>()
+                .filter(|v| v.if_body().span() == node.span())
+                .map(|v| v.condition())
+                .or_else(|| {
+                    parent
+                        .cast::<ast::WhileLoop>()
+                        .filter(|v| v.body().span() == node.span())
+                        .map(|v| v.condition())
+                });
+            if let Some(ast::Condition::Let(cond)) = condition {
+                for ident in cond.pattern().bindings() {
+                    if let Some(res) = recv(NamedItem::Var(ident)) {
+                        return Some(res);
+                    }
+                }
+            }
+
             if let Some(v) = parent.cast::<ast::Closure>().filter(|v| {
                 // Check if the node is in the body of the closure.
                 let body = parent.find(v.body().span());
@@ -398,6 +417,18 @@ mod tests {
         test(s, 21).must_include(["a", "b"]).must_exclude(["c"]);
         test(s, 34).must_include(["a", "b"]).must_exclude(["c"]);
         test(s, 42).must_include(["c"]).must_exclude(["a", "b"]);
+    }
+
+    #[test]
+    fn test_named_items_if_let() {
+        let s = "#if let (a, b) = x { a + b } else { c }";
+        test(s, 17).must_exclude(["a", "b"]);
+        test(s, 21).must_include(["a", "b"]);
+        test(s, 36).must_exclude(["a", "b"]);
+
+        let s = "#while let (h, ..t) = l { h }";
+        test(s, 22).must_exclude(["h", "t"]);
+        test(s, 26).must_include(["h", "t"]);
     }
 
     #[test]

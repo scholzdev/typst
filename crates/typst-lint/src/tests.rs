@@ -76,6 +76,18 @@ fn test_if_set() {
 }
 
 #[test]
+fn test_if_let_set() {
+    assert_eq!(
+        lint("#if let x = y { set text(x) }"),
+        [lint_found("if-set", "set text(x)")]
+    );
+    assert_eq!(
+        hints("#if let x = y { set text(x) }"),
+        ["set and show rules only apply to the rest of the block they are in"]
+    );
+}
+
+#[test]
 fn test_if_revoke() {
     assert_eq!(lint("#if draft { revoke raw }"), [lint_found("if-set", "revoke raw")]);
     assert_eq!(hints("#if draft { revoke raw }"), ["use `revoke raw if draft`"]);
@@ -137,6 +149,10 @@ fn test_unused_binding() {
     );
     assert_eq!(lint("#let (a, b) = (1, 2)\n#a"), [lint_found("unused-binding", "b")]);
     assert_eq!(
+        lint("#let a = 1\n#if let a = 2 [#a]"),
+        [lint_found("unused-binding", "a")]
+    );
+    assert_eq!(
         lint("#let f(n) = if n > 0 { f(n - 1) }"),
         [lint_found("unused-binding", "f")]
     );
@@ -157,6 +173,9 @@ fn test_used_binding() {
     assert_eq!(lint("#let x = 1\n#for i in range(x) [#i]"), []);
     assert_eq!(lint("#let k = 1\n#match 2 { n if n > k => n, _ => none }"), []);
     assert_eq!(lint("#let t = int\n#match 2 { n is t => n, _ => none }"), []);
+    assert_eq!(lint("#let p = (1, 2)\n#if let (a, b) = p [#a #b]"), []);
+    assert_eq!(lint("#let t = int\n#if let n is t = 2 [#n]"), []);
+    assert_eq!(lint("#let l = (1,)\n#while let (h, ..t) = l { l = t; h }"), []);
     assert_eq!(lint("#{ let _x = 1 }"), []);
     assert_eq!(lint("#{ let x = (a: 1); x.a = 2 }"), []);
     assert_eq!(lint("#let n = 1\n#let type p(x is int: n)\n#p()"), []);

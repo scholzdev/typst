@@ -151,6 +151,17 @@ impl Resolver {
                 self.exit();
             }
 
+            Some(ast::Expr::Conditional(expr)) => {
+                self.visit_condition(expr.condition(), expr.if_body());
+                if let Some(else_body) = expr.else_body() {
+                    self.visit(else_body.to_untyped());
+                }
+            }
+
+            Some(ast::Expr::WhileLoop(expr)) => {
+                self.visit_condition(expr.condition(), expr.body());
+            }
+
             Some(ast::Expr::Match(expr)) => {
                 self.visit(expr.scrutinee().to_untyped());
                 for arm in expr.arms() {
@@ -239,6 +250,25 @@ impl Resolver {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    /// Visits the condition of an `if` or `while` and the body that sees the
+    /// condition's bindings.
+    fn visit_condition(&mut self, condition: ast::Condition, body: ast::Expr) {
+        match condition {
+            ast::Condition::Bool(expr) => {
+                self.visit(expr.to_untyped());
+                self.visit(body.to_untyped());
+            }
+            ast::Condition::Let(cond) => {
+                self.visit(cond.scrutinee().to_untyped());
+                self.visit_hints(cond.pattern());
+                self.enter();
+                self.define_all(cond.pattern(), Kind::Other);
+                self.visit(body.to_untyped());
+                self.exit();
             }
         }
     }
