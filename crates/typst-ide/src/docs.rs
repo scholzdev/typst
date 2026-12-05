@@ -1,5 +1,6 @@
 use ecow::{EcoString, eco_format};
 use typst::foundations::{ParamInfo, Value};
+use typst::syntax::LinkedNode;
 use typst_doc::comment::{CommentStyle, DocComment};
 use typst_doc::model::{describe_func, describe_param};
 
@@ -16,6 +17,11 @@ pub fn find_value_docs(world: &dyn IdeWorld, value: &Value) -> Option<Docs> {
     let docs = describe_func(world.upcast(), func, CommentStyle::Any)?;
     let signature = func.name().and_then(|name| docs.signature(name));
     Docs::comment(docs.docs, signature)
+}
+
+/// Tries to find the doc comment before a `let` binding.
+pub fn find_binding_docs(binding: &LinkedNode) -> Option<Docs> {
+    Docs::comment(DocComment::collect(binding, CommentStyle::Any), None)
 }
 
 /// Tries to determine documentation for a parameter.

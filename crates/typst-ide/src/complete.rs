@@ -6,8 +6,8 @@ use rustc_hash::FxHashSet;
 use serde::{Deserialize, Serialize};
 use typst::foundations::{
     AsOutput, AutoValue, CastInfo, ClosureParamInfo, Content, Func, Label, NoneValue,
-    Output, ParamInfo, Pattern, Repr, SilentBindingGuard, StyleChain, Styles, Type,
-    Value, WorldBindingExt, fields_on, repr,
+    Output, ParamInfo, Pattern, Repr, Scope, SilentBindingGuard, StyleChain, Styles,
+    Type, Value, WorldBindingExt, fields_on, repr,
 };
 use typst::layout::{Alignment, Dir};
 use typst::syntax::ast::AstNode;
@@ -19,8 +19,8 @@ use typst::text::{FontFlags, RawElem};
 use typst::visualize::Color;
 use unscanny::Scanner;
 
-use crate::analyze::analyze_expr_with_fallback;
-use crate::docs::{find_param_docs, find_value_docs};
+use crate::analyze::{analyze_expr_with_fallback, analyze_instance_type};
+use crate::docs::{find_binding_docs, find_param_docs, find_value_docs};
 use crate::utils::{check_value_recursively, globals, summarize_font_family};
 use crate::{IdeWorld, analyze_expr, analyze_import, analyze_labels, named_items};
 
@@ -132,10 +132,9 @@ fn complete_field_accesses(ctx: &mut CompletionContext) -> bool {
         // And that expression must allow field access
         && (prev.parent_kind() != Some(SyntaxKind::Markup)
             || prev.prev_sibling_kind() == Some(SyntaxKind::Hash))
-        && let Some((value, styles)) = analyze_expr(ctx.world, &prev).into_iter().next()
+        && target_field_completions(ctx, &prev)
     {
         ctx.from = ctx.cursor;
-        field_access_completions(ctx, &value, &styles);
         return true;
     }
 
@@ -145,19 +144,102 @@ fn complete_field_accesses(ctx: &mut CompletionContext) -> bool {
         && prev.kind() == SyntaxKind::Dot
         && let Some(prev_prev) = prev.prev_sibling()
         && prev_prev.is::<ast::Expr>()
-        && let Some((value, styles)) =
-            analyze_expr(ctx.world, &prev_prev).into_iter().next()
+        && target_field_completions(ctx, &prev_prev)
     {
         debug_assert!(matches!(
             ctx.leaf.parent_kind(),
             Some(SyntaxKind::FieldAccess | SyntaxKind::MathFieldAccess),
         ));
         ctx.from = ctx.leaf.offset();
-        field_access_completions(ctx, &value, &styles);
         return true;
     }
 
     false
+}
+
+/// Add completions for the fields of the expression before a dot, from its
+/// traced value, else from the `let type` it is an instance of by syntax, else
+/// from the standard library. The last two give results in dead code. Returns
+/// whether any of them applied.
+fn target_field_completions(ctx: &mut CompletionContext, target: &LinkedNode) -> bool {
+    if let Some((value, styles)) = analyze_expr(ctx.world, target).into_iter().next() {
+        field_access_completions(ctx, &value, &styles);
+    } else if let Some(def) = analyze_instance_type(ctx.world, target) {
+        type_def_instance_completions(ctx, &def);
+    } else if let Some(value) = analyze_expr_with_fallback(ctx.world, target) {
+        field_access_completions(ctx, &value, &None);
+    } else {
+        return false;
+    }
+    true
+}
+
+/// Add completions for an instance of a type defined with `let type`, read from
+/// the definition's syntax: the functions in its body, the methods of content,
+/// and its fields.
+fn type_def_instance_completions(ctx: &mut CompletionContext, def: &LinkedNode) {
+    let Some(type_def) = def.cast::<ast::TypeDef>() else { return };
+
+    let bindings = type_def.body().into_iter().flat_map(|body| body.body().exprs());
+    let bindings = bindings.filter_map(|expr| match expr {
+        ast::Expr::LetBinding(binding) => Some(binding),
+        _ => None,
+    });
+    for binding in bindings {
+        let Some(ast::Expr::Closure(closure)) = binding.init() else { continue };
+        let [name] = binding.kind().bindings()[..] else { continue };
+
+        // The first parameter is the instance, so a method without further
+        // parameters takes no arguments.
+        let apply = (!ctx.after.starts_with(['(', '['])).then(|| {
+            if closure.params().children().nth(1).is_some() {
+                eco_format!("{}(${{}})", name.get())
+            } else {
+                eco_format!("{}()${{}}", name.get())
+            }
+        });
+        let detail = def
+            .find(binding.span())
+            .and_then(|node| find_binding_docs(&node))
+            .map(|docs| docs.summary());
+        ctx.completions.push(Completion {
+            kind: CompletionKind::Func,
+            label: name.get().clone(),
+            apply,
+            detail,
+        });
+    }
+
+    method_completions(ctx, Type::of::<Content>().scope());
+
+    for param in type_def.params().children() {
+        let [name] = match param {
+            ast::Param::Pos(pattern) => pattern.bindings(),
+            ast::Param::Named(named) => vec![named.name()],
+            ast::Param::Spread(_) => continue,
+        }[..] else {
+            continue;
+        };
+        ctx.completions.push(Completion {
+            kind: CompletionKind::Constant,
+            label: name.get().clone(),
+            apply: None,
+            detail: param.hint().map(|hint| hint.to_untyped().full_text()),
+        });
+    }
+}
+
+/// Add completions for the functions in a scope that take a `self` parameter.
+fn method_completions(ctx: &mut CompletionContext, scope: &Scope) {
+    for (name, binding) in scope.iter() {
+        if let Ok(value) = binding.read(ctx.binding_guard())
+            && let Ok(func) = value.clone().cast::<Func>()
+            && let Some(param) = func.params().next()
+            && param.name() == Some("self")
+        {
+            ctx.call_completion(name.clone(), value);
+        }
+    }
 }
 
 /// Add completions for all fields on a value.
@@ -193,14 +275,8 @@ fn field_access_completions(
 
     // Autocomplete methods from the element's or type's scope. We only complete
     // those which have a `self` parameter.
-    for (name, binding) in scopes.flat_map(|scope| scope.iter()) {
-        if let Ok(value) = binding.read(ctx.binding_guard())
-            && let Ok(func) = value.clone().cast::<Func>()
-            && let Some(param) = func.params().next()
-            && param.name() == Some("self")
-        {
-            ctx.call_completion(name.clone(), value);
-        }
+    for scope in scopes {
+        method_completions(ctx, scope);
     }
 
     if let Some(scope) = value.scope() {
@@ -1837,6 +1913,77 @@ mod tests {
         test("$std.assert.e$", -2)
             .must_include(["eq", "ne"])
             .must_exclude(["lt"]);
+    }
+
+    /// Field access in code that never runs, where tracing finds no value,
+    /// completes from the standard library.
+    #[test]
+    fn test_autocomplete_field_access_dead_code() {
+        for text in ["#let f(n) = calc.", "#let f(n) = calc.sq"] {
+            test(text, -1)
+                .must_include(["sqrt", "pow"])
+                .must_exclude(["square", "smartquote"]);
+        }
+    }
+
+    const PUNKT: &str = "#let type punkt(x is int | float, y is int | float) = {
+  /// The distance to the origin.
+  let length(p) = calc.sqrt(p.x * p.x + p.y * p.y)
+  let origin = punkt(0, 0)
+";
+
+    /// Completes `text` at the end of its last occurrence of `access`.
+    #[track_caller]
+    fn test_after(text: &str, access: &str) -> Response {
+        test(text, (text.rfind(access).unwrap() + access.len()) as isize)
+    }
+
+    /// The first parameter of a function in the body of a type is an instance
+    /// of it, so it completes the type's fields and methods even when the
+    /// function is never called.
+    #[test]
+    fn test_autocomplete_type_def_instance_dead_code() {
+        let text = format!("{PUNKT}  let scale(p, f) = p.\n}}");
+        let res = test_after(&text, "p.");
+        res.must_include(["x", "y", "length", "scale", "fields"])
+            .must_exclude(["origin", "sqrt"]);
+        res.at("x").must_have_detail("int | float").must_apply_as(None);
+        res.at("length")
+            .must_have_detail("The distance to the origin.")
+            .must_apply_as("length()${}");
+        res.at("scale").must_apply_as("scale(${})");
+
+        let text = format!("{PUNKT}  let scale(p, f) = p.le\n}}");
+        test_after(&text, "p.le").must_include(["x", "y", "length"]);
+    }
+
+    /// Other parameters are instances of a type only when their type hint
+    /// names it.
+    #[test]
+    fn test_autocomplete_type_def_instance_hint() {
+        let text = format!("{PUNKT}  let dist(p, q) = q.\n}}");
+        test_after(&text, "q.").must_exclude(["x", "y", "length"]);
+
+        let text = format!("{PUNKT}  let dist(p, q is punkt) = q.\n}}");
+        test_after(&text, "q.").must_include(["x", "y", "length"]);
+
+        let text = format!("{PUNKT}}}\n#let f(q is punkt) = q.");
+        test_after(&text, "q.").must_include(["x", "y", "length"]);
+
+        let text = format!("{PUNKT}}}\n#let f(q, r is punkt: none) = r.x");
+        test_after(&text, "r.x").must_include(["x", "y", "length"]);
+
+        let text = format!("{PUNKT}}}\n#let f(q is int) = q.");
+        test_after(&text, "q.").must_exclude(["x", "y", "length"]);
+    }
+
+    /// A traced value takes precedence over the syntactic instance type.
+    #[test]
+    fn test_autocomplete_type_def_instance_traced() {
+        let text = format!("{PUNKT}  let first(p) = p.\n}}\n#punkt.first((1, 2))");
+        test_after(&text, "p.")
+            .must_include(["len", "push"])
+            .must_exclude(["x", "length"]);
     }
 
     /// Test autocomplete inside math function call arguments.
