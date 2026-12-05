@@ -401,9 +401,10 @@ pub struct FmtCommand {
 /// A file that is already written for the `fork` edition only gets these
 /// rewrites too: one that only parses in the `fork` edition, or that has a
 /// parameter with a type and a default, `x: int = 1`. So running this again
-/// changes nothing. A file whose only parameters with a colon are typed, like
-/// `x: int`, reads the same in both editions; annotate it with
-/// `// @edition fork` so that `x: int` does not become `x = int`.
+/// changes nothing. A parameter whose default is a type, like `x: int`,
+/// `x: int | none`, `x: "a" | "b"`, or `x: p` for a `type` or `enum` `p` in
+/// the same file, stays a typed parameter, with a note in case it is meant as
+/// a default. Annotate a file with `// @edition fork` to skip it entirely.
 #[derive(Debug, Clone, Parser)]
 pub struct MigrateCommand {
     /// Files or directories to migrate. Directories are searched recursively

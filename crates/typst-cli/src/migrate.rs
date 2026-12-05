@@ -48,19 +48,20 @@ fn migrate_file(command: &MigrateCommand, path: &Path) -> StrResult<bool> {
     let name = path.display();
     let text = std::fs::read_to_string(path)
         .map_err(|err| eco_format!("failed to read {name}: {err}"))?;
+    let lines = Lines::new(text.as_str());
+    let position = |offset| {
+        let (line, column) = lines.byte_to_line_column(offset).unwrap_or_default();
+        format!("{name}:{}:{}", line + 1, column + 1)
+    };
     let migration = migrate_text(&text, in_package(path)?).map_err(|err| match err {
         MigrateError::Syntax { offset, message } => {
-            let (line, column) = Lines::new(text.as_str())
-                .byte_to_line_column(offset)
-                .unwrap_or_default();
-            eco_format!(
-                "{name}:{}:{}: {message}, so it was not migrated",
-                line + 1,
-                column + 1
-            )
+            eco_format!("{}: {message}, so it was not migrated", position(offset))
         }
         err => eco_format!("{name}: {err}, so it was not migrated"),
     })?;
+    for note in &migration.notes {
+        eprintln!("{}: note: {}", position(note.offset), note.message);
+    }
 
     if migration.text == text {
         return Ok(false);

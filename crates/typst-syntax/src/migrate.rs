@@ -1,7 +1,7 @@
 use std::fmt::{self, Display, Formatter};
 use std::ops::Range;
 
-use ecow::EcoString;
+use ecow::{EcoString, eco_format};
 
 use crate::{Edition, LinkedNode, SyntaxKind, ast, parse_edition};
 
@@ -22,10 +22,12 @@ use crate::{Edition, LinkedNode, SyntaxKind, ast, parse_edition};
 /// already written for the `fork` edition: it only parses in the `fork`
 /// edition, or it has a parameter with a type and a default, `x: T = d`,
 /// which the `typst` edition reads as an assignment in a default. So
-/// migrating a migrated file changes nothing. A file in the `fork` edition
-/// whose only parameters with a colon are typed, like `x: int`, cannot be
-/// told apart from one in the `typst` edition, and `x: int` would become
-/// `x = int`; annotate such a file.
+/// migrating a migrated file changes nothing.
+///
+/// A parameter `x: T` whose default is statically a type, like `int | none`,
+/// is read as a typed parameter of the `fork` edition and left alone, with a
+/// note in [`Migration::notes`]. So a file in the `fork` edition whose only
+/// parameters with a colon are typed stays the same.
 pub fn migrate(text: &str, annotate: bool) -> Result<Migration, MigrateError> {
     let annotated = match Edition::annotated(text) {
         Some(Ok(edition)) => Some(edition),
@@ -35,34 +37,46 @@ pub fn migrate(text: &str, annotate: bool) -> Result<Migration, MigrateError> {
 
     let mut edits = vec![];
     let root = parse_edition(text, annotated.unwrap_or(Edition::Typst));
-    let declarations = collect_declarations(&LinkedNode::new(&root), text, &mut edits);
-    let allows = collect_allows(&LinkedNode::new(&root), text, &mut edits);
-    let text = &apply(text, edits);
+    let root = LinkedNode::new(&root);
+    let declarations = collect_declarations(&root, text, &mut edits);
+    let allows = collect_allows(&root, text, &mut edits);
+    let renamed = apply(text, edits.clone());
     let fork = match annotated {
         Some(edition) => edition == Edition::Fork,
-        None => is_fork(text),
+        None => is_fork(&renamed),
     };
     let annotation = format!("{} {}", Edition::ANNOTATION, Edition::Fork);
     if fork {
-        let root = parse_edition(text, Edition::Fork);
-        if let Some(error) = first_error(&LinkedNode::new(&root)) {
+        let check = parse_edition(&renamed, Edition::Fork);
+        if let Some(error) = first_error(&LinkedNode::new(&check)) {
             return Err(error);
         }
         let text = match annotated {
-            None if annotate => format!("{annotation}\n{text}"),
-            _ => text.clone(),
+            None if annotate => format!("{annotation}\n{renamed}"),
+            _ => renamed,
         };
-        return Ok(Migration { text, params: 0, declarations, allows });
+        return Ok(Migration {
+            text,
+            params: 0,
+            declarations,
+            allows,
+            notes: vec![],
+        });
     }
 
-    let root = parse_edition(text, Edition::Typst);
-    if let Some(error) = first_error(&LinkedNode::new(&root)) {
+    let check = parse_edition(&renamed, Edition::Typst);
+    if let Some(error) = first_error(&LinkedNode::new(&check)) {
         return Err(error);
     }
 
-    let mut edits = vec![];
-    collect_defaults(&LinkedNode::new(&root), text, &mut edits);
-    let params = edits.len();
+    // The parameters are the same in the original and the renamed text, but
+    // the notes need offsets into the original.
+    let mut types = vec![];
+    collect_types(&root, &mut types);
+    let mut notes = vec![];
+    let before = edits.len();
+    collect_defaults(&root, text, &types, &mut edits, &mut notes);
+    let params = edits.len() - before;
 
     let first_line = text.find(['\n', '\r']).unwrap_or(text.len());
     if Edition::annotation(text).is_some() {
@@ -85,7 +99,13 @@ pub fn migrate(text: &str, annotate: bool) -> Result<Migration, MigrateError> {
         return Err(MigrateError::Invalid(Box::new(error)));
     }
 
-    Ok(Migration { text: migrated, params, declarations, allows })
+    Ok(Migration {
+        text: migrated,
+        params,
+        declarations,
+        allows,
+        notes,
+    })
 }
 
 /// Whether a file without an edition annotation is already written for the
@@ -139,6 +159,19 @@ pub struct Migration {
     pub declarations: usize,
     /// How many `// lint-allow:` comments became `// @allow`.
     pub allows: usize,
+    /// The parameters that were left alone because their default is a type.
+    pub notes: Vec<MigrateNote>,
+}
+
+/// A parameter that [`migrate`] left alone, because `x: T` reads as a typed
+/// parameter of the `fork` edition. In the `typst` edition, it would be a
+/// named parameter with a type as its default.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct MigrateNote {
+    /// Where the parameter starts in the original text.
+    pub offset: usize,
+    /// What was left alone and how to rewrite it if it is a default.
+    pub message: EcoString,
 }
 
 /// Why a file could not be migrated.
@@ -163,24 +196,139 @@ impl Display for MigrateError {
     }
 }
 
-/// Finds the replacements that turn each `:` of a named parameter into `=`.
+/// Finds the replacements that turn each `:` of a named parameter into `=`,
+/// and a note for each parameter whose default is a type, which keeps its `:`.
 fn collect_defaults(
     node: &LinkedNode,
     text: &str,
+    types: &[&str],
     edits: &mut Vec<(Range<usize>, String)>,
+    notes: &mut Vec<MigrateNote>,
 ) {
-    if node.kind() == SyntaxKind::Colon
-        && node.parent_kind() == Some(SyntaxKind::Named)
-        && node.parent().and_then(LinkedNode::parent_kind) == Some(SyntaxKind::Params)
+    if node.parent_kind() == Some(SyntaxKind::Params)
+        && let Some(named) = node.cast::<ast::Named>()
+        && let Some(colon) =
+            node.children().find(|child| child.kind() == SyntaxKind::Colon)
     {
-        let range = node.range();
-        let spaced_before = text[..range.start].ends_with(char::is_whitespace);
-        let spaced_after = text[range.end..].starts_with(char::is_whitespace);
-        let eq = if spaced_after && !spaced_before { " =" } else { "=" };
-        edits.push((range, eq.into()));
+        if is_type(named.expr(), types) {
+            let source = |range: Range<usize>| {
+                text[range].split_whitespace().collect::<Vec<_>>().join(" ")
+            };
+            let message = eco_format!(
+                "`{}` reads as a type, so it was left as a typed parameter; \
+                 write `{} = {}` if it is a default",
+                source(node.range()),
+                named.name().as_str(),
+                source(colon.range().end..node.range().end),
+            );
+            notes.push(MigrateNote { offset: node.offset(), message });
+        } else {
+            let range = colon.range();
+            let spaced_before = text[..range.start].ends_with(char::is_whitespace);
+            let spaced_after = text[range.end..].starts_with(char::is_whitespace);
+            let eq = if spaced_after && !spaced_before { " =" } else { "=" };
+            edits.push((range, eq.into()));
+        }
     }
     for child in node.children() {
-        collect_defaults(&child, text, edits);
+        collect_defaults(&child, text, types, edits, notes);
+    }
+}
+
+/// The types that every file can name: those in the global scope of the
+/// standard library.
+const BUILTIN_TYPES: &[&str] = &[
+    "alignment",
+    "angle",
+    "arguments",
+    "array",
+    "bool",
+    "bytes",
+    "color",
+    "content",
+    "counter",
+    "datetime",
+    "decimal",
+    "dictionary",
+    "direction",
+    "duration",
+    "float",
+    "fraction",
+    "function",
+    "gradient",
+    "int",
+    "label",
+    "length",
+    "location",
+    "module",
+    "path",
+    "ratio",
+    "regex",
+    "relative",
+    "selector",
+    "state",
+    "str",
+    "stroke",
+    "symbol",
+    "tiling",
+    "type",
+    "version",
+];
+
+/// Finds the names of the `type` and `enum` declarations in a file.
+fn collect_types<'a>(node: &LinkedNode<'a>, types: &mut Vec<&'a str>) {
+    if let Some(def) = node.get().cast::<ast::TypeDef>() {
+        types.push(def.name().as_str());
+    } else if let Some(def) = node.get().cast::<ast::EnumDef>() {
+        types.push(def.name().as_str());
+    }
+    for child in node.children() {
+        collect_types(&child, types);
+    }
+}
+
+/// Whether a parameter's default is statically a type, so that `x: T` is a
+/// typed parameter of the `fork` edition rather than a default.
+///
+/// That holds for the name of a builtin type or of a `type` or `enum` in the
+/// file, and for a union with `|` in which one alternative is such a name or a
+/// literal, like `int | none` or `"a" | "b"`, and the others are names or
+/// paths, like `punkt | none` for an imported type. A union with a literal or a
+/// type in it is a pattern, because only element functions, labels, and
+/// selectors join into a selector. A literal or an unknown name on its own is
+/// a default. An optional type `T?` and a function type `A -> B` do not parse
+/// in the `typst` edition, so a file with one counts as a `fork` file.
+fn is_type(expr: ast::Expr, types: &[&str]) -> bool {
+    let named = |expr: ast::Expr| match expr {
+        ast::Expr::Ident(ident) => {
+            BUILTIN_TYPES.contains(&ident.as_str()) || types.contains(&ident.as_str())
+        }
+        _ => false,
+    };
+    let mut alternatives = vec![];
+    union_alternatives(expr, &mut alternatives);
+    match alternatives.as_slice() {
+        [single] => named(*single),
+        _ => {
+            alternatives.iter().any(|alt| named(*alt) || alt.is_literal())
+                && alternatives.iter().all(|alt| {
+                    alt.is_literal()
+                        || matches!(alt, ast::Expr::Ident(_) | ast::Expr::FieldAccess(_))
+                })
+        }
+    }
+}
+
+/// The alternatives of a union, like `int`, `str`, and `none` in
+/// `(int | str) | none`, or the expression itself if it is no union.
+fn union_alternatives<'a>(expr: ast::Expr<'a>, alternatives: &mut Vec<ast::Expr<'a>>) {
+    match expr {
+        ast::Expr::Parenthesized(paren) => union_alternatives(paren.expr(), alternatives),
+        ast::Expr::Binary(binary) if binary.op() == ast::BinOp::Union => {
+            union_alternatives(binary.lhs(), alternatives);
+            union_alternatives(binary.rhs(), alternatives);
+        }
+        expr => alternatives.push(expr),
     }
 }
 
@@ -359,12 +507,78 @@ mod tests {
     }
 
     #[test]
+    fn test_migrate_keeps_typed_params() {
+        let notes = |text| migrate(text, false).unwrap().notes;
+        for text in [
+            "#type punkt(x: int | float, y: int | float) {\n  let o = punkt(0, 0)\n}",
+            "#let f(x: int, fill: color, body: content) = x",
+            "#let f(x: (int | float)) = x",
+            "#enum art(info, warning)\n#let f(kind: art) = kind",
+            "#type p(x: int)\n#let f(q: p | none) = q",
+            "#let f(side: \"left\" | \"right\") = side",
+            "#let f(x: lib.punkt | none, y: 1 | 2) = x",
+        ] {
+            test(text, false, text, 0);
+            assert!(!notes(text).is_empty(), "{text:?}");
+        }
+        assert_eq!(
+            notes("#let f(x: int |\n  float) = x"),
+            [MigrateNote {
+                offset: 7,
+                message: "`x: int | float` reads as a type, so it was left as a \
+                          typed parameter; write `x = int | float` if it is a default"
+                    .into(),
+            }]
+        );
+    }
+
+    #[test]
+    fn test_migrate_rewrites_value_defaults() {
+        for (text, expected) in [
+            ("#let f(side: \"left\") = side", "#let f(side = \"left\") = side"),
+            ("#let f(x: none, y: auto) = x", "#let f(x = none, y = auto) = x"),
+            ("#let f(x: punkt) = x", "#let f(x = punkt) = x"),
+            ("#let f(t: heading | figure) = t", "#let f(t = heading | figure) = t"),
+            ("#let f(t: <a> | none) = t", "#let f(t = <a> | none) = t"),
+            ("#let f(n: int(\"1\")) = n", "#let f(n = int(\"1\")) = n"),
+        ] {
+            let migration = migrate(text, false).unwrap();
+            assert_eq!(migration.text, expected);
+            assert_eq!(migration.notes, []);
+        }
+    }
+
+    #[test]
+    fn test_migrate_mixed_params() {
+        let text = "#let type p(x: 1, y: int) = {}\n#let f(z: str, w: (a: 1)) = z";
+        let migration = migrate(text, false).unwrap();
+        assert_eq!(
+            migration.text,
+            "#type p(x = 1, y: int) {}\n#let f(z: str, w = (a: 1)) = z"
+        );
+        assert_eq!((migration.params, migration.declarations), (2, 1));
+        let offsets: Vec<_> = migration.notes.iter().map(|note| note.offset).collect();
+        assert_eq!(offsets, [text.find("y: int").unwrap(), text.find("z: str").unwrap()]);
+    }
+
+    #[test]
+    fn test_migrate_fork_only_types() {
+        // An optional or function type does not parse in the `typst` edition.
+        for text in ["#let f(x: int?) = x", "#let f(g: int -> bool) = g"] {
+            let migration = migrate(text, false).unwrap();
+            assert_eq!(migration.text, text);
+            assert_eq!(migration.notes, []);
+        }
+    }
+
+    #[test]
     fn test_migrate_idempotent() {
         for text in [
             "#let f(x, y: 1) = x",
             "#let f(x: 1, y: (a: 2)) = x\n#let type p(z: 3) = {}",
             "#let f(x: 1) = x\n#let g(y: int = 2) = y",
             "#let f(x) = x",
+            "#let f(x: int, y: 1) = x",
         ] {
             for annotate in [false, true] {
                 let once = migrate(text, annotate).unwrap().text;

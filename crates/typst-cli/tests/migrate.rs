@@ -95,6 +95,39 @@ fn test_migrate_twice() {
     assert_eq!(read(&written), fork);
 }
 
+#[test]
+fn test_migrate_typed_fields() {
+    let module =
+        "// Hilfsmodul für 01-sprache.typ: ein eigener Typ, den ein anderes Dokument
+// importiert. Diese Datei allein ergibt ein leeres Dokument.
+
+#type punkt(x: int | float, y: int | float) {
+  let ursprung = punkt(0, 0)
+  let abstand(p) = calc.sqrt(p.x * p.x + p.y * p.y)
+}
+
+#let start = punkt.ursprung
+";
+    let dir = tempfile::tempdir().unwrap();
+    let file = write(dir.path(), "modul.typ", module);
+
+    for args in [&["migrate", "--check"][..], &["migrate"]] {
+        let output = typst().args(args).arg(&file).output().unwrap();
+        assert!(output.status.success(), "{}", stderr(&output));
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "");
+        let stderr = stderr(&output);
+        assert!(
+            stderr.contains(
+                "modul.typ:4:13: note: `x: int | float` reads as a type, so it was left \
+                 as a typed parameter; write `x = int | float` if it is a default"
+            ),
+            "{stderr}"
+        );
+        assert!(stderr.contains("modul.typ:4:29: note: `y: int | float`"), "{stderr}");
+        assert_eq!(read(&file), module);
+    }
+}
+
 fn typst() -> Command {
     Command::new(env!("CARGO_BIN_EXE_typst"))
 }
