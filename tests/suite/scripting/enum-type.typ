@@ -161,9 +161,9 @@
 // Hint: 8-19 add an arm for `art.warnung`, or a `_ => ..` arm
 #match art.warnung { art.info => 1 }
 
---- enum-type-if-let eval ---
+--- enum-type-is-condition eval ---
 #let enum art(info, warnung)
-#let note(a) = if let art.info = a [Info] else [Other]
+#let note(a) = if a is art.info [Info] else [Other]
 #test(note(art.info), [Info])
 #test(note(art.warnung), [Other])
 

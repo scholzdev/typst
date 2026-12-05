@@ -110,14 +110,16 @@ impl<'a> PrettyPrinter<'a> {
     /// Converts a binary expression.
     ///
     /// Chainable operators are laid out as a chain via [`Self::convert_binary_chain`];
-    /// assignments and break-suppressed contexts use a plain flow.
+    /// assignments, break-suppressed contexts, and conditions that bind names
+    /// use a plain flow. A chain may need parentheses to break, and
+    /// parentheses would hide the names from the body.
     pub(super) fn convert_binary(
         &'a self,
         ctx: Context,
         binary: Binary<'a>,
     ) -> ArenaDoc<'a> {
         // Layout every binary expression except assignment as chain.
-        if !ctx.break_suppressed && is_chainable_binary(binary) {
+        if !ctx.break_suppressed && is_chainable_binary(binary) && !binds_names(binary) {
             return self.parenthesize_if_necessary(ctx, |ctx| {
                 self.convert_binary_chain(ctx, binary)
             });
@@ -125,8 +127,8 @@ impl<'a> PrettyPrinter<'a> {
         self.convert_flow_like(ctx, binary.to_untyped(), |ctx, child| {
             if BinOp::from_kind(child.kind()).is_some() {
                 FlowItem::spaced(self.arena.text(child.leaf_text().as_str()))
-            } else if let Some(expr) = child.cast() {
-                FlowItem::spaced(self.convert_expr(ctx, expr))
+            } else if let Some(doc) = self.convert_operand(ctx, child) {
+                FlowItem::spaced(doc)
             } else {
                 FlowItem::none()
             }
@@ -326,7 +328,7 @@ impl<'a> PrettyPrinter<'a> {
         ctx: Context,
         conditional: Conditional<'a>,
     ) -> ArenaDoc<'a> {
-        self.convert_condition_flow(ctx, conditional.to_untyped())
+        self.convert_expr_flow(ctx, conditional.to_untyped())
     }
 
     /// Converts a `while` loop.
@@ -335,45 +337,7 @@ impl<'a> PrettyPrinter<'a> {
         ctx: Context,
         while_loop: WhileLoop<'a>,
     ) -> ArenaDoc<'a> {
-        self.convert_condition_flow(ctx, while_loop.to_untyped())
-    }
-
-    /// Converts an `if` or `while`, whose condition may be a `let` condition.
-    fn convert_condition_flow(
-        &'a self,
-        ctx: Context,
-        node: &'a SyntaxNode,
-    ) -> ArenaDoc<'a> {
-        self.convert_flow_like(ctx, node, |ctx, child| {
-            if let Some(cond) = child.cast() {
-                FlowItem::spaced(self.convert_let_condition(ctx, cond))
-            } else if let Some(expr) = child.cast() {
-                FlowItem::spaced(self.convert_expr(ctx, expr))
-            } else {
-                FlowItem::none()
-            }
-        })
-    }
-
-    /// Converts the condition of an `if let` or `while let`, `let pattern = value`.
-    fn convert_let_condition(
-        &'a self,
-        ctx: Context,
-        cond: LetCondition<'a>,
-    ) -> ArenaDoc<'a> {
-        let mut seen_eq = false;
-        self.convert_flow_like(ctx, cond.to_untyped(), |ctx, child| {
-            if child.kind() == SyntaxKind::Eq {
-                seen_eq = true;
-                FlowItem::spaced(self.arena.text("="))
-            } else if !seen_eq && let Some(pattern) = child.cast() {
-                FlowItem::spaced(self.convert_pattern(ctx, pattern))
-            } else if let Some(expr) = child.cast() {
-                FlowItem::spaced(self.convert_expr(ctx, expr))
-            } else {
-                FlowItem::none()
-            }
-        })
+        self.convert_expr_flow(ctx, while_loop.to_untyped())
     }
 
     /// Converts a `try`-`catch` expression.
@@ -633,4 +597,12 @@ impl<'a> PrettyPrinter<'a> {
 /// expression should be laid out as a chain of binary operations.
 fn is_chainable_binary(binary: Binary<'_>) -> bool {
     binary.op().precedence() > BinOp::Assign.precedence()
+}
+
+/// Returns whether a binary expression binds names for the body of an `if` or
+/// `while`, as in `p is (x, y) and x > 0`.
+fn binds_names(binary: Binary<'_>) -> bool {
+    condition_patterns(Expr::Binary(binary))
+        .iter()
+        .any(|pattern| !pattern.bindings().is_empty())
 }

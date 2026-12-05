@@ -784,8 +784,6 @@ e333981b0f4aa1ef4af86e7802b64c9c hyphenate-pt-repeat-hyphen-natural-word-breakin
 cf4936db617332b5e6320ef045c5de17 hyphenate-repeat-style
 fe0820c1e0655336ed5f3322ed65da59 hyphenate-shy
 9f2cf653bd388a6a1b93e6e472093763 if-condition-complex
-4fa24c2dd72d4aef97bbbd65eb17a2f4 if-let-markup
-19af90b5a201ed3f765f546fe32a2333 if-let-shorthand-markup
 84e5e850e8a0c14195b139df6fca93da if-markup
 838825b1960b91a0ece368dcb6d9c4ef image-baseline-with-box
 7dc0de77f42a7aec819f1af662ceec21 image-decode-detect-format
@@ -824,6 +822,7 @@ e514035873c8397687b62bf1ffec4bb0 import-from-function-scope
 9176a9243d72fc04b93d87cb70ebdc22 include-file
 218254bb8062551d9166d218542ef48e include-path
 253a4bb196c588bfa82398295cc0a7b8 int-display
+5d3a385c7e24d684a0c88035cdf70ea7 is-pattern-markup
 43fa729edc50c9c58f54ed8dc430b65a issue-1041-smartquotes-in-outline
 c1b418c2138ed8ad9817f049074f7c67 issue-1050-terms-indent
 cd0e664e995072439b05d01bd1fd48d8 issue-1052-math-number-spacing
@@ -2378,5 +2377,5 @@ d4a47fa805a1ca17fb2dad1e251d6593 warichu-latin
 b87cb0118fd363e9ef9d192eabadc2d9 warichu-objects
 f08f322c6542c6bf0f4413b5063fe398 warichu-size
 cf1553464185a12f1767c8717133dc60 warichu-unsplittable
-e0ca3d8f56f941da988e7e0f06fa6d03 while-let-markup
+c80953495adc968f2c90a01e0610b939 while-is-markup
 9a2370b2c45ef2df945e19dece2df660 while-loop-basic

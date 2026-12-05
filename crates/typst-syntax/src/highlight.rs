@@ -308,7 +308,6 @@ pub fn highlight(node: &LinkedNode) -> Option<Tag> {
         SyntaxKind::UnsetRule => None,
         SyntaxKind::Contextual => None,
         SyntaxKind::Conditional => None,
-        SyntaxKind::LetCondition => None,
         SyntaxKind::MatchExpr => None,
         SyntaxKind::MatchArm => None,
         SyntaxKind::TryExpr => None,
@@ -642,23 +641,22 @@ mod tests {
         );
 
         test(
-            "#if let (h, ..t) = l [#h] else {}",
+            "#if l is (h, ..t) [#h] else {}",
             &[
                 (0..1, Keyword),
                 (1..3, Keyword),
-                (4..7, Keyword),
-                (8..9, Punctuation),
-                (10..11, Punctuation),
-                (12..14, Operator),
-                (15..16, Punctuation),
-                (17..18, Operator),
+                (6..8, Keyword),
+                (9..10, Punctuation),
+                (11..12, Punctuation),
+                (13..15, Operator),
+                (16..17, Punctuation),
+                (18..19, Punctuation),
+                (19..20, Interpolated),
+                (20..21, Interpolated),
                 (21..22, Punctuation),
-                (22..23, Interpolated),
-                (23..24, Interpolated),
-                (24..25, Punctuation),
-                (26..30, Keyword),
-                (31..32, Punctuation),
-                (32..33, Punctuation),
+                (23..27, Keyword),
+                (28..29, Punctuation),
+                (29..30, Punctuation),
             ],
         );
 
@@ -683,20 +681,6 @@ mod tests {
                 (4..5, Function),
                 (5..6, Punctuation),
                 (6..7, Punctuation),
-            ],
-        );
-
-        test(
-            "#if let a.b [#b]",
-            &[
-                (0..1, Keyword),
-                (1..3, Keyword),
-                (4..7, Keyword),
-                (9..10, Punctuation),
-                (12..13, Punctuation),
-                (13..14, Interpolated),
-                (14..15, Interpolated),
-                (15..16, Punctuation),
             ],
         );
     }

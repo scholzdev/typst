@@ -158,7 +158,9 @@ pub fn named_items<T>(
                 }
             }
 
-            // The body of an `if let` or `while let` sees the pattern's bindings.
+            // The body of an `if` or `while` sees the names that its condition
+            // binds with `is`, and so does an operand of `and` that follows the
+            // `is`.
             let condition = parent
                 .cast::<ast::Conditional>()
                 .filter(|v| v.if_body().span() == node.span())
@@ -168,9 +170,17 @@ pub fn named_items<T>(
                         .cast::<ast::WhileLoop>()
                         .filter(|v| v.body().span() == node.span())
                         .map(|v| v.condition())
+                })
+                .or_else(|| {
+                    parent
+                        .cast::<ast::Binary>()
+                        .filter(|v| {
+                            v.op() == ast::BinOp::And && v.rhs().span() == node.span()
+                        })
+                        .map(|v| v.lhs())
                 });
-            if let Some(ast::Condition::Let(cond)) = condition {
-                for ident in cond.pattern().bindings() {
+            for pattern in condition.map(ast::condition_patterns).unwrap_or_default() {
+                for ident in pattern.bindings() {
                     if let Some(res) = recv(NamedItem::Var(ident)) {
                         return Some(res);
                     }
@@ -448,19 +458,19 @@ mod tests {
     }
 
     #[test]
-    fn test_named_items_if_let() {
-        let s = "#if let (a, b) = x { a + b } else { c }";
-        test(s, 17).must_exclude(["a", "b"]);
-        test(s, 21).must_include(["a", "b"]);
-        test(s, 36).must_exclude(["a", "b"]);
+    fn test_named_items_is_pattern() {
+        let s = "#if x is (a, b) { a + b } else { c }";
+        test(s, 4).must_exclude(["a", "b"]);
+        test(s, 18).must_include(["a", "b"]);
+        test(s, 33).must_exclude(["a", "b"]);
 
-        let s = "#while let (h, ..t) = l { h }";
-        test(s, 22).must_exclude(["h", "t"]);
-        test(s, 26).must_include(["h", "t"]);
+        let s = "#if p is (x, y) and x > 0 { y }";
+        test(s, 21).must_include(["x", "y"]);
+        test(s, 29).must_include(["x", "y"]);
 
-        let s = "#if let a.b.c { c } else { d }";
-        test(s, 17).must_include(["c"]).must_exclude(["a", "b"]);
-        test(s, 28).must_exclude(["c"]);
+        let s = "#while l is (h, ..t) { h }";
+        test(s, 4).must_exclude(["h", "t"]);
+        test(s, 24).must_include(["h", "t"]);
     }
 
     #[test]

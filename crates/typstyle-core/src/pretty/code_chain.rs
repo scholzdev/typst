@@ -188,10 +188,24 @@ impl<'a> PrettyPrinter<'a> {
                             .map(|op| self.arena.text(op.as_str()))
                     }
                 },
-                |ctx, child| child.cast().map(|expr| self.convert_expr(ctx, expr)),
-                |ctx, node| node.cast().map(|expr| self.convert_expr(ctx, expr)),
+                |ctx, child| self.convert_operand(ctx, child),
+                |ctx, node| self.convert_operand(ctx, node),
             )
             .print_doc(ChainStyle { space_around_op: true, ..Default::default() })
+    }
+
+    /// Converts an operand of a binary expression: an expression, or the
+    /// pattern on the right of `is`.
+    pub(super) fn convert_operand(
+        &'a self,
+        ctx: Context,
+        node: &'a SyntaxNode,
+    ) -> Option<ArenaDoc<'a>> {
+        if let Some(expr) = node.cast() {
+            Some(self.convert_expr(ctx, expr))
+        } else {
+            node.cast().map(|pattern| self.convert_pattern(ctx, pattern))
+        }
     }
 }
 

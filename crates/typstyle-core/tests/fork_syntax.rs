@@ -1,9 +1,9 @@
 //! Tests for the syntax this fork adds to Typst: `match` expressions,
 //! or-patterns, typed patterns, `is` type hints, the `is`, `is not`, and
 //! `|` operators, revoke and unset rules, `let type` and `let enum`
-//! definitions, constant path patterns, `if let` and `while let` with their
-//! shorthand `if let a.b`, `try` expressions, the none operators `??`, `?.`,
-//! and `T?`, return types, constructor patterns, and `private let`.
+//! definitions, constant path patterns, patterns after `is` in `if` and
+//! `while` conditions, `try` expressions, the none operators `??`, `?.`, and
+//! `T?`, return types, constructor patterns, and `private let`.
 
 use typstyle_core::{Config, Typstyle};
 
@@ -83,7 +83,7 @@ fn match_path_patterns() {
         "#let f(x)=match x{art.info=>1,m.art.warnung|art.fehler=>2,_=>3}",
         "#let f(x) = match x { art.info => 1, m.art.warnung | art.fehler => 2, _ => 3 }\n",
     );
-    check(80, "#if let art.info=x{1}", "#if let art.info = x { 1 }\n");
+    check(80, "#if x is art.info{1}", "#if x is art.info { 1 }\n");
 }
 
 #[test]
@@ -325,49 +325,43 @@ fn constructor_patterns() {
         "#let f(x)=match x{form.kreis(r is length)=>r,form.paar((a,b),_)=>a}",
         "#let f(x) = match x { form.kreis(r is length) => r, form.paar((a, b), _) => a }\n",
     );
-    check(80, "#if let form.kreis(r)=x{r}", "#if let form.kreis(r) = x { r }\n");
+    check(80, "#if x is form.kreis(r){r}", "#if x is form.kreis(r) { r }\n");
     check(
         30,
-        "#if let form.rechteck(breite, hoehe: h) = x { h }",
+        "#if x is form.rechteck(breite, hoehe: h) { h }",
         "\
-#if let form.rechteck(
+#if x is form.rechteck(
   breite,
   hoehe: h,
-) = x { h }
+) { h }
 ",
     );
 }
 
 #[test]
-fn if_let_and_while_let() {
+fn is_patterns_in_conditions() {
     check(
         80,
-        "#if let (a,b)=pair [#a] else if let n is int=x{n} else [none]",
-        "#if let (a, b) = pair [#a] else if let n is int = x { n } else [none]\n",
+        "#if pair is(a,b) [#a] else if x is(n is int,){n} else [none]",
+        "#if pair is (a, b) [#a] else if x is (n is int,) { n } else [none]\n",
     );
     check(
         80,
-        "#{while let (head,..rest)=list{list=rest;head}}",
-        "#{\n  while let (head, ..rest) = list {\n    list = rest\n    head\n  }\n}\n",
+        "#{while list is (head,..rest){list=rest;head}}",
+        "#{\n  while list is (head, ..rest) {\n    list = rest\n    head\n  }\n}\n",
     );
     check(
         80,
-        "#let f(x)=if let t is (int|none)=x{t}",
-        "#let f(x) = if let t is (int | none) = x { t }\n",
+        "#let f(x)=if x is (t is (int|none),)and t!=none{t}",
+        "#let f(x) = if x is (t is (int | none),) and t != none { t }\n",
     );
-}
-
-#[test]
-fn if_let_shorthand() {
+    check(80, "#if x is(name:n,..)  [#n]", "#if x is (name: n, ..) [#n]\n");
+    // Parentheses around the chain would hide the names from the body, so
+    // only the patterns and the operands without names may break.
     check(
-        80,
-        "#if let x  [#x] else if let a.b.c{c} else [none]",
-        "#if let x [#x] else if let a.b.c { c } else [none]\n",
-    );
-    check(
-        80,
-        "#{while let node.next{out.push(node);node=next}}",
-        "#{\n  while let node.next {\n    out.push(node)\n    node = next\n  }\n}\n",
+        20,
+        "#if point is (x, y) and x > 0 and y > 0 [right]",
+        "#if point is (\n  x,\n  y,\n) and x > 0 and (\n  y > 0\n) [right]\n",
     );
 }
 

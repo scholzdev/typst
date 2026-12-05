@@ -1315,8 +1315,8 @@ fn code_completions(ctx: &mut CompletionContext, hash: bool) {
     );
 
     ctx.snippet_completion(
-        "if-let conditional",
-        "if let ${pattern} = ${value} {\n\t${}\n} else {\n\t${}\n}",
+        "if-is conditional",
+        "if ${value} is (${a}, ${b}) {\n\t${}\n} else {\n\t${}\n}",
         "Computes or inserts something if a value matches a pattern.",
     );
 
@@ -1339,8 +1339,8 @@ fn code_completions(ctx: &mut CompletionContext, hash: bool) {
     );
 
     ctx.snippet_completion(
-        "while-let loop",
-        "while let ${pattern} = ${value} {\n\t${}\n}",
+        "while-is loop",
+        "while ${value} is (${head}, ..${rest}) {\n\t${}\n}",
         "Computes or inserts something while a value matches a pattern.",
     );
 
@@ -2079,10 +2079,10 @@ mod tests {
         test("#", -1).must_include([
             "int",
             "if conditional",
-            "if-let conditional",
+            "if-is conditional",
             "match expression",
             "try-catch expression",
-            "while-let loop",
+            "while-is loop",
         ]);
         test("#i", -1).must_include(["int", "if conditional"]);
         test("$#$", -2).must_include(["int", "if conditional"]);

@@ -2012,9 +2012,32 @@ impl<'a> Binary<'a> {
         self.0.cast_first()
     }
 
-    /// The right-hand side of the operation: `b`.
+    /// The right-hand side of the operation: `b`. For `is` and `is not`, this
+    /// is a placeholder if the right-hand side is a [pattern](Self::pattern).
     pub fn rhs(self) -> Expr<'a> {
-        self.0.cast_last()
+        self.last()
+            .and_then(SyntaxNode::cast)
+            .unwrap_or_else(Expr::placeholder)
+    }
+
+    /// The pattern on the right-hand side of `is` or `is not`, if it
+    /// destructures the value: `(a, b)` or `form.circle(r)`. Any other
+    /// right-hand side is an expression whose value the left-hand side is
+    /// tested against.
+    pub fn pattern(self) -> Option<Pattern<'a>> {
+        self.last()
+            .filter(|node| {
+                matches!(
+                    node.kind(),
+                    SyntaxKind::Destructuring | SyntaxKind::ConstructorPattern
+                )
+            })
+            .and_then(SyntaxNode::cast)
+    }
+
+    /// The last child that is not trivia.
+    fn last(self) -> Option<&'a SyntaxNode> {
+        self.0.children().rev().find(|node| !node.kind().is_trivia())
     }
 }
 
@@ -2894,104 +2917,54 @@ impl<'a> Contextual<'a> {
 }
 
 node! {
-    /// An if-else conditional: `if x { y } else { z }`, where the condition
-    /// can also be a pattern: `if let (a, b) = pair { a } else { z }`.
+    /// An if-else conditional: `if x { y } else { z }`.
     struct Conditional
 }
 
 impl<'a> Conditional<'a> {
     /// The condition which selects the body to evaluate.
-    pub fn condition(self) -> Condition<'a> {
+    pub fn condition(self) -> Expr<'a> {
         self.0.cast_first()
     }
 
     /// The expression to evaluate if the condition is true.
     pub fn if_body(self) -> Expr<'a> {
-        self.bodies().next().unwrap_or_else(Expr::placeholder)
+        self.0
+            .children()
+            .filter_map(SyntaxNode::cast)
+            .nth(1)
+            .unwrap_or_else(Expr::placeholder)
     }
 
     /// The expression to evaluate if the condition is false.
     pub fn else_body(self) -> Option<Expr<'a>> {
-        self.bodies().nth(1)
-    }
-
-    /// The expressions after the condition.
-    fn bodies(self) -> impl Iterator<Item = Expr<'a>> {
-        let skip = usize::from(matches!(self.condition(), Condition::Bool(_)));
-        self.0.children().filter_map(SyntaxNode::cast).skip(skip)
+        self.0.children().filter_map(SyntaxNode::cast).nth(2)
     }
 }
 
-/// The condition of an `if` or `while`.
-#[derive(Debug, Copy, Clone, Hash)]
-pub enum Condition<'a> {
-    /// An expression that must evaluate to a boolean: `x > 0`.
-    Bool(Expr<'a>),
-    /// A pattern the value must match: `let (a, b) = pair`.
-    Let(LetCondition<'a>),
+/// The patterns whose names a condition of an `if` or `while` binds for its
+/// body: those after `is` in the condition itself and in the operands of `and`
+/// chained to it, from left to right, as in `p is (x, y) and x > 0`.
+pub fn condition_patterns(condition: Expr) -> Vec<Pattern> {
+    let mut patterns = vec![];
+    collect_condition_patterns(condition, &mut patterns);
+    patterns
 }
 
-impl<'a> AstNode<'a> for Condition<'a> {
-    fn from_untyped(node: &'a SyntaxNode) -> Option<Self> {
-        match node.kind() {
-            SyntaxKind::LetCondition => Some(Self::Let(LetCondition(node))),
-            _ => node.cast().map(Self::Bool),
+fn collect_condition_patterns<'a>(condition: Expr<'a>, out: &mut Vec<Pattern<'a>>) {
+    let Expr::Binary(binary) = condition else { return };
+    match binary.op() {
+        BinOp::And => {
+            collect_condition_patterns(binary.lhs(), out);
+            collect_condition_patterns(binary.rhs(), out);
         }
-    }
-
-    fn to_untyped(self) -> &'a SyntaxNode {
-        match self {
-            Self::Bool(v) => v.to_untyped(),
-            Self::Let(v) => v.to_untyped(),
-        }
-    }
-
-    fn placeholder() -> Self {
-        Self::Bool(Expr::placeholder())
-    }
-}
-
-node! {
-    /// The pattern condition of an `if let` or `while let`:
-    /// `let (a, b) = pair`, or the shorthand `let a.b` for `let b = a.b`.
-    struct LetCondition
-}
-
-impl<'a> LetCondition<'a> {
-    /// The pattern the value must match. In the shorthand form, this is the
-    /// last identifier of the path: `x` in `let x` and `c` in `let a.b.c`.
-    pub fn pattern(self) -> Pattern<'a> {
-        match self.shorthand() {
-            Some(Expr::FieldAccess(access)) => {
-                Pattern::Normal(Expr::Ident(access.field()))
-            }
-            _ => self.0.cast_first(),
-        }
-    }
-
-    /// The value to match against the pattern. In the shorthand form, this is
-    /// the path itself.
-    pub fn scrutinee(self) -> Expr<'a> {
-        if let Some(path) = self.shorthand() {
-            return path;
-        }
-        self.0
-            .children()
-            .skip_while(|&c| c.kind() != SyntaxKind::Eq)
-            .find_map(SyntaxNode::cast)
-            .unwrap_or_else(Expr::placeholder)
-    }
-
-    /// The path of the shorthand form `let x` or `let a.b`: an identifier or a
-    /// chain of field accesses on one.
-    pub fn shorthand(self) -> Option<Expr<'a>> {
-        let has_eq = self.0.children().any(|c| c.kind() == SyntaxKind::Eq);
-        self.0.try_cast_first().filter(|&expr| !has_eq && is_path(expr))
+        BinOp::Is => out.extend(binary.pattern()),
+        _ => {}
     }
 }
 
 /// Whether an expression is an identifier or a chain of field accesses on one,
-/// as in the shorthand `if let a.b`.
+/// like `art.info`.
 pub(crate) fn is_path(expr: Expr) -> bool {
     match expr {
         Expr::Ident(_) => true,
@@ -3083,13 +3056,13 @@ impl<'a> TryExpr<'a> {
 }
 
 node! {
-    /// A while loop: `while x { y }` or `while let (a, ..b) = list { y }`.
+    /// A while loop: `while x { y }`.
     struct WhileLoop
 }
 
 impl<'a> WhileLoop<'a> {
     /// The condition which selects whether to evaluate the body.
-    pub fn condition(self) -> Condition<'a> {
+    pub fn condition(self) -> Expr<'a> {
         self.0.cast_first()
     }
 

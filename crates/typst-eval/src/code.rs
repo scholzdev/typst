@@ -418,7 +418,7 @@ pub(crate) fn eval_chain_link(
 /// Accesses a field on the evaluated target of a field access. An optional
 /// access yields `None` for a `none` target and for a dictionary without the
 /// field.
-pub(crate) fn access_field_link(
+fn access_field_link(
     vm: &mut Vm,
     target: Value,
     field: ast::Ident,

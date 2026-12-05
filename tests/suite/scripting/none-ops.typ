@@ -187,14 +187,14 @@ https://example.com/?q=1&lang=de?
 // Hint: 4-8 use `.` instead of `?.` to assign to a field
 #{ d?.a.b = 2 }
 
---- none-ops-optional-if-let eval ---
-// `?.` and `??` combine with `if let`.
+--- none-ops-optional-is eval ---
+// `?.` and `??` combine with `is`.
 #let d = (a: (b: 2))
-#test(if let x = d?.a?.b { x } else { 0 }, 2)
-#test(if let x = d?.z?.b { x } else { 0 }, 0)
-#test(if let d?.a.b { b } else { 0 }, 2)
-#test(if let d?.z.b { b } else { 0 }, 0)
-#test(if let x is int = d?.z?.b ?? 7 { x }, 7)
+#test(if (d?.a?.b,) is (x is int,) { x } else { 0 }, 2)
+#test(if (d?.z?.b,) is (x is int,) { x } else { 0 }, 0)
+#test(if d?.a is (b: b) { b } else { 0 }, 2)
+#test(if d?.z is (b: b) { b } else { 0 }, 0)
+#test(if (d?.z?.b ?? 7,) is (x is int,) { x }, 7)
 
 --- none-ops-optional-markup paged ---
 #let d = (title: "T")
@@ -322,14 +322,14 @@ https://example.com/?q=1&lang=de?
 #test(alt(2.5), "num")
 #test(alt("a"), "other")
 
---- none-ops-optional-type-if-let eval ---
-#test(if let n is int? = none { "yes" } else { "no" }, "yes")
-#test(if let n is int? = 3 { n } else { 0 }, 3)
-#test(if let n is int? = "a" { n } else { 0 }, 0)
+--- none-ops-optional-type-is-condition eval ---
+#test(if none is int? { "yes" } else { "no" }, "yes")
+#test(if (3,) is (n is int?,) { n } else { 0 }, 3)
+#test(if ("a",) is (n is int?,) { n } else { 0 }, 0)
 #let items = (1, none, "x")
 #let seen = ()
 #let i = 0
-#while let v is int? = items.at(i, default: 0.5) {
+#while (items.at(i, default: 0.5),) is (v is int?,) {
   seen.push(v)
   i += 1
 }

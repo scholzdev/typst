@@ -18,10 +18,10 @@ pub fn check(file: &File, sink: &mut Vec<SourceDiagnostic>) {
     walk(&LinkedNode::new(file.source.root()), &mut |node| {
         let Some(conditional) = node.cast::<ast::Conditional>() else { return };
         let else_body = conditional.else_body();
-        let condition = match conditional.condition() {
-            ast::Condition::Bool(expr) if else_body.is_none() => Some(expr),
-            _ => None,
-        };
+        // A condition that binds names can't move into a `set .. if`.
+        let condition = Some(conditional.condition()).filter(|&condition| {
+            else_body.is_none() && ast::condition_patterns(condition).is_empty()
+        });
         inspect(conditional.if_body(), condition, sink);
         if let Some(body) = else_body {
             inspect(body, None, sink);

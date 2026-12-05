@@ -640,7 +640,15 @@ fn code_expr(p: &mut Parser) {
 
 /// Parses a code expression with at least the given precedence.
 fn code_expr_prec(p: &mut Parser, atomic: bool, min_prec: u8) {
-    let Some(p) = &mut p.increase_depth() else { return };
+    code_expr_binding(p, atomic, min_prec, false);
+}
+
+/// Parses a code expression with at least the given precedence, in which `is`
+/// may bind names if `binds` is true. That holds for the condition of an `if`
+/// or `while` and for the operands of `and` chained to it, from where the names
+/// reach the body. Returns whether the expression binds names.
+fn code_expr_binding(p: &mut Parser, atomic: bool, min_prec: u8, binds: bool) -> bool {
+    let Some(p) = &mut p.increase_depth() else { return false };
 
     let m = p.marker();
     if p.at_set(set::UNARY_OP) {
@@ -659,15 +667,18 @@ fn code_expr_prec(p: &mut Parser, atomic: bool, min_prec: u8) {
         code_primary(p, atomic);
     }
 
+    let mut bound = false;
     loop {
         if p.directly_at(SyntaxKind::LeftParen) || p.directly_at(SyntaxKind::LeftBracket)
         {
+            unreachable_bindings(p, m, &mut bound);
             args(p);
             p.wrap(m, SyntaxKind::FuncCall);
             continue;
         }
 
         if p.in_type && p.directly_at(SyntaxKind::Question) {
+            unreachable_bindings(p, m, &mut bound);
             p.eat();
             p.wrap(m, SyntaxKind::OptionalType);
             continue;
@@ -681,7 +692,9 @@ fn code_expr_prec(p: &mut Parser, atomic: bool, min_prec: u8) {
             break;
         }
 
-        if p.eat_if(SyntaxKind::Dot) || p.eat_if(SyntaxKind::QuestionDot) {
+        if p.at(SyntaxKind::Dot) || p.at(SyntaxKind::QuestionDot) {
+            unreachable_bindings(p, m, &mut bound);
+            p.eat();
             p.expect(SyntaxKind::Ident);
             p.wrap(m, SyntaxKind::FieldAccess);
             continue;
@@ -733,10 +746,16 @@ fn code_expr_prec(p: &mut Parser, atomic: bool, min_prec: u8) {
                 ast::Assoc::Right => {}
             }
 
+            let chained = binds && op == ast::BinOp::And;
+            if !chained {
+                unreachable_bindings(p, m, &mut bound);
+            }
+
             p.eat();
             if op == ast::BinOp::Is {
-                p.eat_if(SyntaxKind::Not);
-                type_expr(p, false, prec);
+                bound |= is_rhs(p, prec, binds);
+            } else if chained {
+                bound |= code_expr_binding(p, false, prec, true);
             } else {
                 code_expr_prec(p, false, prec);
             }
@@ -746,6 +765,90 @@ fn code_expr_prec(p: &mut Parser, atomic: bool, min_prec: u8) {
 
         break;
     }
+
+    bound
+}
+
+/// Parses the right-hand side of `is` or `is not`, after `is`. That is a
+/// pattern if it destructures, as in `(a, b)` or `form.circle(r)`, and an
+/// expression to test against otherwise, as in `int?`, `"a" | "b"`, or
+/// `art.info`. Returns whether the pattern binds names, which only counts if
+/// `binds` allows it and is an error otherwise.
+fn is_rhs(p: &mut Parser, min_prec: u8, binds: bool) -> bool {
+    let negated = p.eat_if(SyntaxKind::Not);
+    if p.at(SyntaxKind::LeftParen) || p.at(SyntaxKind::Ident) {
+        let checkpoint = p.checkpoint();
+        let m = p.marker();
+        let mut seen = FxHashSet::default();
+        // Parentheses destructure if they hold a comma, a named item, or a
+        // sink, or nothing at all. A path followed by parentheses destructures
+        // only if it parses as a pattern that a call can't be, with a name, a
+        // `_`, or a sink, and nothing follows it. A function call remains an
+        // expression in cases like `is selector("a")`, `is f(int?)`, and
+        // `is selector(heading).before(<a>)`.
+        let destructures = if p.at(SyntaxKind::LeftParen) {
+            destructuring_or_parenthesized(p, PatternMode::Match, &mut seen, false)
+        } else {
+            constructor_pattern(p, &mut seen)
+                && !p[m].diagnosis().errors
+                && (!seen.is_empty() || has_placeholder(&p[m]))
+                && !(p.directly_at(SyntaxKind::Dot)
+                    || p.directly_at(SyntaxKind::LeftParen)
+                    || p.directly_at(SyntaxKind::LeftBracket))
+        };
+
+        if destructures {
+            if seen.is_empty() {
+                return false;
+            } else if negated {
+                p[m].convert_to_error("`is not` cannot bind names");
+                p[m].hint(
+                    "to only test the shape, use `_` instead of names, as in `(_, _)`",
+                );
+                return false;
+            } else if !binds {
+                misplaced_bindings(p, m);
+                return false;
+            }
+            return true;
+        }
+
+        // Anything else, like `(int | none)`, is an expression.
+        p.restore(checkpoint);
+    }
+
+    type_expr(p, false, min_prec);
+    false
+}
+
+/// Whether a pattern holds a `_` or a sink, which no expression can.
+fn has_placeholder(node: &SyntaxNode) -> bool {
+    node.children().any(|child| {
+        matches!(child.kind(), SyntaxKind::Underscore | SyntaxKind::Spread)
+            || has_placeholder(child)
+    })
+}
+
+/// Reports bindings of `is` in the expression starting at the marker, if it
+/// has any, because the operator or access that follows makes them
+/// unavailable.
+fn unreachable_bindings(p: &mut Parser, m: Marker, bound: &mut bool) {
+    if mem::take(bound) {
+        misplaced_bindings(p, m);
+    }
+}
+
+/// Turns a node that binds names with `is` where they can't be used into an
+/// error.
+fn misplaced_bindings(p: &mut Parser, m: Marker) {
+    p[m].convert_to_error(
+        "bindings from `is` are only available in `if` and `while` conditions",
+    );
+    p[m].hint(
+        "a condition passes them on only through `and`, \
+         as in `if p is (x, y) and x > 0`",
+    );
+    p[m].hint("to only test the shape, use `_` instead of names, as in `(_, _)`");
 }
 
 /// Parses a primary in a code expression. These are the atoms that unary and
@@ -1131,8 +1234,7 @@ fn contextual(p: &mut Parser, atomic: bool) {
     p.wrap(m, SyntaxKind::Contextual);
 }
 
-/// Parses an if-else conditional: `if x { y } else { z }` or
-/// `if let (a, b) = pair { a } else { z }`.
+/// Parses an if-else conditional: `if x { y } else { z }`.
 fn conditional(p: &mut Parser) {
     let m = p.marker();
     p.assert(SyntaxKind::If);
@@ -1148,63 +1250,15 @@ fn conditional(p: &mut Parser) {
     p.wrap(m, SyntaxKind::Conditional);
 }
 
-/// Parses the condition of an `if` or `while`: either an expression or a
-/// pattern the value must match, as in `let (a, b) = pair`, or the shorthand
-/// `let a.b` for `let b = a.b`.
+/// Parses the condition of an `if` or `while`, in which `is` can bind names
+/// for the body: `pair is (a, b)`.
 fn condition(p: &mut Parser) {
-    if !p.at(SyntaxKind::Let) {
-        code_expr(p);
-        return;
+    if p.at(SyntaxKind::Let) {
+        let node = p.eat_and_get();
+        node.unexpected();
+        node.hint("to match a pattern, use `is`, as in `if pair is (a, b) { .. }`");
     }
-
-    let m = p.marker();
-    p.assert(SyntaxKind::Let);
-    if !shorthand_path(p) {
-        pattern(p, PatternMode::Match, &mut FxHashSet::default(), None);
-
-        // Without an equals sign, a block that follows is the body, not the
-        // value.
-        let after_error = p.after_error();
-        if p.expect(SyntaxKind::Eq) || !at_block(p) {
-            code_expr(p);
-        } else if !after_error {
-            p.hint("only a variable or a field access like `let a.b` can omit `= value`");
-        }
-    }
-
-    p.wrap(m, SyntaxKind::LetCondition);
-}
-
-/// Parses the path of a shorthand `let` condition, `let x` or `let a.b`, if an
-/// expression directly followed by the body comes next. Returns whether it did.
-fn shorthand_path(p: &mut Parser) -> bool {
-    if !p.at(SyntaxKind::Ident) {
-        return false;
-    }
-
-    // Parse like a full expression, so that a field access can continue on the
-    // next line, but stop before an assignment's `=`.
-    let checkpoint = p.checkpoint();
-    let m = p.marker();
-    code_expr_prec(p, false, ast::BinOp::Assign.precedence() + 1);
-    if !at_block(p) {
-        p.restore(checkpoint);
-        return false;
-    }
-
-    let node = &mut p[m];
-    if !node.diagnosis().errors && !node.cast().is_some_and(ast::is_path) {
-        node.expected("variable or field access");
-        node.hint(
-            "to match the value of another expression, write `let pattern = value`",
-        );
-    }
-    true
-}
-
-/// Whether the parser is at a code or content block.
-fn at_block(p: &Parser) -> bool {
-    matches!(p.current(), SyntaxKind::LeftBrace | SyntaxKind::LeftBracket)
+    code_expr_binding(p, false, 0, true);
 }
 
 /// Parses a match expression: `match x { 0 => "zero", n => "other" }`.
@@ -1259,7 +1313,7 @@ fn match_arm(p: &mut Parser) {
     p.wrap(m, SyntaxKind::MatchArm);
 }
 
-/// Parses a while loop: `while x { y }` or `while let (a, ..b) = list { y }`.
+/// Parses a while loop: `while x { y }`.
 fn while_loop(p: &mut Parser) {
     let m = p.marker();
     p.assert(SyntaxKind::While);
@@ -1927,7 +1981,9 @@ fn single_pattern<'s>(
     let m = p.marker();
     match p.current() {
         SyntaxKind::Underscore => p.eat(),
-        SyntaxKind::LeftParen => destructuring_or_parenthesized(p, mode, seen, false),
+        SyntaxKind::LeftParen => {
+            destructuring_or_parenthesized(p, mode, seen, false);
+        }
         _ => pattern_leaf(p, mode, seen, dupe),
     }
 
@@ -1939,13 +1995,14 @@ fn single_pattern<'s>(
 
 /// Parses a destructuring pattern or just a parenthesized pattern. With
 /// `fields`, it is always a destructuring pattern, for the fields of a
-/// constructor pattern.
+/// constructor pattern. Returns whether the parentheses hold a comma, a named
+/// item, or a sink, or nothing at all.
 fn destructuring_or_parenthesized<'s>(
     p: &mut Parser<'s>,
     mode: PatternMode,
     seen: &mut FxHashSet<&'s str>,
     fields: bool,
-) {
+) -> bool {
     let mut sink = false;
     let mut count = 0;
     let mut maybe_just_parens = true;
@@ -1976,6 +2033,8 @@ fn destructuring_or_parenthesized<'s>(
     } else {
         p.wrap(m, SyntaxKind::Destructuring);
     }
+
+    !maybe_just_parens || sink || count == 0
 }
 
 /// Parses an item in a destructuring pattern.

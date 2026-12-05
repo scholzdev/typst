@@ -125,7 +125,7 @@ Each branch can have a code or content block as its body.
 - `{if condition [..] else {..}}`
 - `{if condition [..] else if condition {..} else [..]}`
 
-Instead of a boolean condition, an `{if}` can also test whether a value matches a pattern. See @reference:scripting:if-let[conditional matching].
+The condition can also test whether a value fits a pattern and bind its parts for the body, as in `{if pair is (a, b) {..}}`. See @reference:scripting:is-patterns[testing patterns].
 
 = Matching <matching>
 A `{match}` expression compares a value against a list of patterns and yields the body of the first arm whose pattern fits. If no arm fits, it yields `{none}`.
@@ -162,20 +162,20 @@ Bindings from an arm are only visible in that arm's guard and body.
 
 When the value is a variant of an @reference:scripting:enums[enum], a match must handle it: if no arm fits, the match fails with an error that lists the variants without an arm, instead of yielding `{none}`.
 
-= Conditional matching <if-let>
-When you only care about one pattern, `{if let}` is shorter than a full `{match}`. It evaluates the value after `{=}` and tests it against the pattern before it, exactly like a match arm. If the pattern fits, the body runs with the pattern's bindings. Otherwise, the `{else}` branch runs, if there is one.
+= Testing patterns <is-patterns>
+After `{is}`, you can also write a pattern in parentheses, as in `{pair is (a, b)}`. The test checks whether the value fits the pattern, exactly like a @reference:scripting:matching[match arm], and yields a boolean. When the test is the condition of an `{if}` or a `{while}`, the names in the pattern are bound in the body that runs when the value fits.
 
 ```example
 #let pair = (1, 2)
-#if let (a, b) = pair [
+#if pair is (a, b) [
   A pair of #a and #b.
 ] else [
   Not a pair.
 ]
 
-#let describe(x) = if let n is int = x [
-  an integer #n
-] else if let (first, ..) = x [
+#let describe(x) = if x is int [
+  an integer #x
+] else if x is (first, ..) [
   an array starting with #first
 ] else if x == none [
   nothing
@@ -189,34 +189,27 @@ When you only care about one pattern, `{if let}` is shorter than a full `{match}
 #describe("text")
 ```
 
-The pattern has the same syntax as a @reference:scripting:matching[match arm's pattern]: literals, identifiers, `{_}`, array and dictionary patterns with `{..rest}`, typed patterns such as `{n is int}`, and alternatives joined with `|`. As in a match arm, `|` separates alternatives, so a typed pattern with a union needs parentheses: `{if let t is (int | float) = x}`. An optional type needs none: `{if let t is int? = x}`. Guards are not supported. To test an extra condition, use a plain `{if}` inside the body. An `{if let}` can be chained with plain conditions through `{else if}` and `{else if let}`, and its bodies can be code or content blocks.
+What follows `{is}` decides what is tested:
 
-The bindings are only visible in the body that runs when the pattern fits. They are neither visible in the `{else}` branch nor after the conditional, and they shadow variables of the same name only inside the body.
+- Parentheses hold an array or dictionary pattern with the same parts as a match arm's pattern: identifiers, which bind, `{_}`, literals and paths, which are compared under `{==}`, `{..rest}`, typed patterns such as `{n is int}`, nested patterns, and alternatives joined with `|`. As in a match arm, `|` separates alternatives, so a typed union needs parentheses: `{x is (t is (int | float),)}`.
+- A path followed by parenthesized patterns, such as `{shape.circle(r)}`, fits an instance of that @reference:scripting:enums[variant] or @reference:scripting:custom-types[custom type] and destructures its fields.
+- Anything else is a value to test against, as with a @reference:scripting:type-hints[type pattern]: a type, a union such as `{"a" | "b"}`, an optional type such as `{int?}`, or a constant such as `{art.info}`. A bare name is never a new binding here, so `{x is n}` tests `x` against the variable `n`. New names are bound only inside parentheses.
 
-A pattern that is just an identifier or `{_}` fits any value except `{none}`. This makes `{if let}` a natural way to handle a value that may be missing:
+The names are only bound when the test is the condition of an `{if}` or `{while}`, or an operand of `{and}` in that condition. They flow from left to right: in `{if p is (x, y) and x > 0}`, the operand after `{and}` can use `x`, and it only runs if the pattern fits. The names are visible in the body that runs when the whole condition holds. They are neither visible in the `{else}` branch nor after the conditional, and they shadow variables of the same name only inside the body. A pattern that binds names anywhere else is an error, including after `{or}`, under `{not}`, inside parentheses, after `{is not}`, and outside a condition. To test only the shape of a value there, use `{_}` instead of names, as in `{p is (_, _)}`.
+
+A pattern in parentheses never fits `{none}`. A typed pattern fits `{none}` only if its type accepts it, so `{(none,) is (t is int,)}` is `{false}`, while `{(none,) is (t is int?,)}` is `{true}`. This makes pattern tests a natural way to handle values that may be missing:
 
 ```example
 #let config = (title: "Report", author: none)
-#if let title = config.title [*#title*] \
-#if let name = config.author [by #name] else [anonymous]
+#if config is (title: t, ..) [*#t*] \
+#if config is (author: name is str, ..) [by #name] else [anonymous]
 ```
 
-Other patterns follow their usual rules. A typed pattern fits `{none}` only if its type pattern accepts it, so `{if let t is int = none}` does not fit, while `{if let t is int? = none}` does. An array or dictionary pattern never fits `{none}`. To bind `{none}` to an identifier, use `{match}` instead.
-
-When the value is in a variable or a field, you can leave out the `{=}` and the value. `{if let x}` is short for `{if let x = x}` and shadows `x` with the same value inside the body. `{if let config.author}` is short for `{if let author = config.author}`, and a longer path binds its last field. In this form, a dictionary that lacks a key along the path and a `{none}` along the path both fall to the `{else}` branch instead of failing. Only a variable or a chain of field accesses can be shortened like this, and the shorthand also works with `{else if let}` and `{while let}`.
-
-```example
-#let config = (title: "Report", meta: (author: none))
-#if let config.title [*#title*] \
-#if let config.meta.author [by #author] else [anonymous] \
-#if let config.date [from #date] else [undated]
-```
-
-A `{while let}` loop tests the pattern again before each iteration and stops as soon as the value no longer fits. Each iteration gets fresh bindings, so closures created in the body keep the values of their own iteration. Like any loop, it supports `{break}` and `{continue}`.
+A `{while}` loop with a pattern tests it again before each iteration and stops as soon as the value no longer fits. Each iteration gets fresh bindings, so closures created in the body keep the values of their own iteration. Like any loop, it supports `{break}` and `{continue}`.
 
 ```example
 #let queue = ("one", "two", "three")
-#while let (head, ..rest) = queue {
+#while queue is (head, ..rest) {
   queue = rest
   [#head ]
 }
@@ -402,7 +395,7 @@ A variant can have fields, written as a parameter list after its name like the f
 #(shape.circle(4pt) is shape.circle)
 ```
 
-A path followed by parenthesized patterns, like `{shape.square(side, fill: f)}`, fits an instance of that variant and destructures its fields. Positional patterns take the fields in definition order, named ones like `{fill: f}` take a field by name, `{..}` ignores the remaining fields, and `{..rest}` binds them as a dictionary. Without `{..}`, the pattern must cover every field, so that adding a field to a variant points you to the patterns to update. A value that is not an instance of the variant doesn't fit, but a pattern whose shape doesn't match the variant, for example with too many fields, is an error. These patterns work in `{match}`, `{if let}`, and `{while let}`, and also for instances of custom types, like `{point(x, y)}`. A field that wasn't set when the instance was created gets its value from set rules, so destructuring it requires @reference:context[context]. A `{_}` doesn't read its field. For the check that a match handles all variants, a variant counts as handled by a pattern like `{shape.circle(r)}` whose parts fit any value, or by a type pattern like `{s is shape.circle}`.
+A path followed by parenthesized patterns, like `{shape.square(side, fill: f)}`, fits an instance of that variant and destructures its fields. Positional patterns take the fields in definition order, named ones like `{fill: f}` take a field by name, `{..}` ignores the remaining fields, and `{..rest}` binds them as a dictionary. Without `{..}`, the pattern must cover every field, so that adding a field to a variant points you to the patterns to update. A value that is not an instance of the variant doesn't fit, but a pattern whose shape doesn't match the variant, for example with too many fields, is an error. These patterns work in `{match}` and after `{is}`, and also for instances of custom types, like `{point(x, y)}`. A field that wasn't set when the instance was created gets its value from set rules, so destructuring it requires @reference:context[context]. A `{_}` doesn't read its field. For the check that a match handles all variants, a variant counts as handled by a pattern like `{shape.circle(r)}` whose parts fit any value, or by a type pattern like `{s is shape.circle}`.
 
 Each variant with fields can be used in set, unset, and show rules, like `{set shape.square(fill: red)}`, `{unset shape.square}`, `{show shape.circle: ..}`, or `{show shape.square.where(fill: red): ..}`. As with custom types, only fields with a default can be set. A show rule on the enum itself, like `{show shape: ..}`, applies to the instances of all its variants, and the enum can also be revoked and queried. Set and unset rules on the whole enum and `{shape.where(..)}` are errors, because its variants don't share fields. A `{show}` rule without a selector in the body of an enum is the default show rule of all its variants with fields. An enum without such variants cannot have one.
 
@@ -457,7 +450,7 @@ The body of a loop can be a code or content block:
 - `{for .. in collection [..]}`
 - `{while condition {..}}`
 - `{while condition [..]}`
-- `{while let pattern = value {..}}`, see @reference:scripting:if-let[conditional matching]
+- `{while value is pattern {..}}`, see @reference:scripting:is-patterns[testing patterns]
 
 = Error handling <try-catch>
 A `{try}` expression evaluates a block and, if that fails with an error, evaluates a fallback block instead. The value of the whole expression is the value of whichever block ran last. After `{catch}`, you can name the error to use it in the fallback.
@@ -567,7 +560,7 @@ An _optional field access_ `{a?.b}` and an _optional method call_ `{a?.f(x)}` yi
 
 A method that modifies its value, such as `{arr?.push(x)}`, does nothing and does not evaluate its arguments if the chain is skipped. You can't assign through an optional access, as in `{a?.b = 1}`, because a skipped chain has no place to assign to.
 
-In type hints and after `{is}`, a type followed directly by `?` is _optional:_ `{int?}` is short for `{int | none}`. This works in the type hints of parameters, `{let}` bindings, and fields of custom types, and in typed patterns of match arms and `{if let}`, where it needs no parentheses. Elsewhere, `?` is not an operator.
+In type hints and after `{is}`, a type followed directly by `?` is _optional:_ `{int?}` is short for `{int | none}`. This works in the type hints of parameters, `{let}` bindings, and fields of custom types, and in typed patterns of match arms and of patterns after `{is}`, where it needs no parentheses. Elsewhere, `?` is not an operator.
 
 ```example
 #let greet(name: str? = none) = [Hello, #(name ?? "world")!]
@@ -580,7 +573,7 @@ In type hints and after `{is}`, a type followed directly by `?` is _optional:_ `
 }
 ```
 
-`{if let}` combines well with these operators. `{if let name = config?.author?.name [..]}` runs only if every step of the chain is present, and `{if let n is int = x ?? 0 [..]}` supplies a default first.
+Pattern tests combine well with these operators. `{if config?.author is (name: n, ..) [..]}` runs only if every step of the chain is present and the author has a name.
 
 In markup, `?.` continues an embedded expression like `.` does, so `#x?.y` is the optional field `y` of `x`. To write a question mark and a dot after an embedded expression, escape the question mark: `#x\?.y`. A `?` that is not followed by a field name, such as in `#x?`, is text as before.
 
@@ -716,7 +709,7 @@ The following table lists all available unary and binary operators with effect, 
   [5],
 
   [`{is}`],
-  [Check if a value matches a type pattern],
+  [Check if a value matches a type pattern or a pattern],
   [Binary],
   [5],
 

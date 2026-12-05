@@ -780,8 +780,6 @@ b95a3df82d549476c136d68ff61d6b7e hyphenate-pt-no-repeat-hyphen
 0d008dee14457a258e0212d1a4915567 hyphenate-repeat-style
 86a5aebc680448aed8d00c85b01afb2e hyphenate-shy
 a36a11bdc11c09ada442a95f9cc2f3df if-condition-complex
-d83eb34ad9827cf6586b31f33be2180a if-let-markup
-c192fcee754d75ba386c7488ddaedf21 if-let-shorthand-markup
 f4bba6b6f3088099e0fd5c13b595128b if-markup
 bc4c4e7fda9ccd0e38fbbfb103fc0e6a image-baseline-with-box
 f84a90a3c38898ed90253f356fd88fc7 image-decode-detect-format
@@ -820,6 +818,7 @@ a7fcb9c3a7ddf593089f2332c5b5e403 image-svg-text
 2bfe6b8b3ff0900f99e77221d66e3130 include-file
 5328038e6bf15e25287d11e1932f6e43 include-path
 31e297ea1f86943d1a74feff4eb13d14 int-display
+d83eb34ad9827cf6586b31f33be2180a is-pattern-markup
 9ceee520fe5e75537cf524e747bb9e46 issue-1041-smartquotes-in-outline
 5413ca8bb25028a63e701b2071079451 issue-1050-terms-indent
 f9a602622b3bf7629fab56c2f3bb3269 issue-1052-math-number-spacing
@@ -2359,5 +2358,5 @@ ac426590f4ac03df75755fb4678d6eca warichu-break-across-lines
 0fae7e69fc34a5fd416ac8b2aa50d077 warichu-objects
 9692c2224889163fbb9483ebdba3d914 warichu-size
 e520792da2518bc20181d6b7b2b94982 warichu-unsplittable
-d4dee2f446c9d3b28af64631d5c0b514 while-let-markup
+d4dee2f446c9d3b28af64631d5c0b514 while-is-markup
 7bfad4ad0b834cb8f02d003e75bbad6c while-loop-basic

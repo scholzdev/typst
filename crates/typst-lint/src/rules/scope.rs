@@ -182,6 +182,11 @@ impl Resolver {
                 self.visit_condition(expr.condition(), expr.body());
             }
 
+            Some(ast::Expr::Binary(expr)) if let Some(pattern) = expr.pattern() => {
+                self.visit(expr.lhs().to_untyped());
+                self.visit_pattern_exprs(pattern);
+            }
+
             Some(ast::Expr::Match(expr)) => {
                 self.visit(expr.scrutinee().to_untyped());
                 for arm in expr.arms() {
@@ -286,21 +291,33 @@ impl Resolver {
 
     /// Visits the condition of an `if` or `while` and the body that sees the
     /// condition's bindings.
-    fn visit_condition(&mut self, condition: ast::Condition, body: ast::Expr) {
-        match condition {
-            ast::Condition::Bool(expr) => {
-                self.visit(expr.to_untyped());
-                self.visit(body.to_untyped());
-            }
-            ast::Condition::Let(cond) => {
-                self.visit(cond.scrutinee().to_untyped());
-                self.visit_pattern_exprs(cond.pattern());
-                self.enter();
-                self.define_all(cond.pattern(), Kind::Other);
-                self.visit(body.to_untyped());
-                self.exit();
+    fn visit_condition(&mut self, condition: ast::Expr, body: ast::Expr) {
+        self.enter();
+        self.visit_bound(condition);
+        self.visit(body.to_untyped());
+        self.exit();
+    }
+
+    /// Visits a condition, defining the names of its patterns after `is` for
+    /// the operands of `and` that follow them.
+    fn visit_bound(&mut self, condition: ast::Expr) {
+        if let ast::Expr::Binary(binary) = condition {
+            match binary.op() {
+                ast::BinOp::And => {
+                    self.visit_bound(binary.lhs());
+                    self.visit_bound(binary.rhs());
+                    return;
+                }
+                ast::BinOp::Is if let Some(pattern) = binary.pattern() => {
+                    self.visit(binary.lhs().to_untyped());
+                    self.visit_pattern_exprs(pattern);
+                    self.define_all(pattern, Kind::Other);
+                    return;
+                }
+                _ => {}
             }
         }
+        self.visit(condition.to_untyped());
     }
 
     /// Visits the type hints and constant paths in a pattern, which are

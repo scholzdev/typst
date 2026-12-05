@@ -1147,8 +1147,9 @@ impl<'a> CapturesVisitor<'a> {
                 self.internal.exit();
             }
 
-            // An `if let` or `while let` binds the names in its pattern. These
-            // are active in the body that runs when the pattern matches.
+            // An `is` with a pattern binds names in the condition of an `if`
+            // or `while`. These are active in later operands of `and` and in
+            // the body that runs when the condition holds.
             Some(ast::Expr::Conditional(expr)) => {
                 self.visit_condition(expr.condition(), expr.if_body());
                 if let Some(else_body) = expr.else_body() {
@@ -1157,6 +1158,12 @@ impl<'a> CapturesVisitor<'a> {
             }
             Some(ast::Expr::WhileLoop(expr)) => {
                 self.visit_condition(expr.condition(), expr.body());
+            }
+
+            // Elsewhere, the pattern of an `is` binds nothing.
+            Some(ast::Expr::Binary(expr)) if let Some(pattern) = expr.pattern() => {
+                self.visit(expr.lhs().to_untyped());
+                self.visit_pattern_exprs(pattern);
             }
 
             // Each match arm binds the names in its pattern. These are active in
@@ -1216,23 +1223,35 @@ impl<'a> CapturesVisitor<'a> {
 
     /// Visit the condition of an `if` or `while` and the body that sees the
     /// condition's bindings.
-    fn visit_condition(&mut self, condition: ast::Condition, body: ast::Expr) {
-        match condition {
-            ast::Condition::Bool(expr) => {
-                self.visit(expr.to_untyped());
-                self.visit(body.to_untyped());
-            }
-            ast::Condition::Let(cond) => {
-                self.visit(cond.scrutinee().to_untyped());
-                self.visit_pattern_exprs(cond.pattern());
-                self.internal.enter();
-                for ident in cond.pattern().bindings() {
-                    self.bind(ident);
+    fn visit_condition(&mut self, condition: ast::Expr, body: ast::Expr) {
+        self.internal.enter();
+        self.visit_bound(condition);
+        self.visit(body.to_untyped());
+        self.internal.exit();
+    }
+
+    /// Visit a condition, binding the names of its patterns after `is` for the
+    /// operands of `and` that follow them.
+    fn visit_bound(&mut self, condition: ast::Expr) {
+        if let ast::Expr::Binary(binary) = condition {
+            match binary.op() {
+                ast::BinOp::And => {
+                    self.visit_bound(binary.lhs());
+                    self.visit_bound(binary.rhs());
+                    return;
                 }
-                self.visit(body.to_untyped());
-                self.internal.exit();
+                ast::BinOp::Is if let Some(pattern) = binary.pattern() => {
+                    self.visit(binary.lhs().to_untyped());
+                    self.visit_pattern_exprs(pattern);
+                    for ident in pattern.bindings() {
+                        self.bind(ident);
+                    }
+                    return;
+                }
+                _ => {}
             }
         }
+        self.visit(condition.to_untyped());
     }
 
     /// Visit the hints and defaults of the fields of a type or enum variant.
@@ -1409,20 +1428,20 @@ mod tests {
         test(s, "#try { z } catch z [#z]", &["z"]);
         test(s, "#try { x } catch z { } #z", &["x", "z"]);
 
-        // If let and while let.
-        test(s, "#if let y = x { y + z }", &["x", "z"]);
-        test(s, "#if let x = x { x }", &["x"]);
-        test(s, "#if let (y, ..z) = x { f(y, z) } else { y }", &["f", "x", "y"]);
-        test(s, "#if let y is z = x { y }", &["x", "z"]);
-        test(s, "#if let y = x {} #y", &["x", "y"]);
+        // Patterns after `is`.
+        test(s, "#if x is (y,) { y + z }", &["x", "z"]);
+        test(s, "#if (x,) is (x,) { x }", &["x"]);
+        test(s, "#if x is (y, ..z) { f(y, z) } else { y }", &["f", "x", "y"]);
+        test(s, "#if x is (y is z,) { y }", &["x", "z"]);
+        test(s, "#if x is (y,) {} #y", &["x", "y"]);
+        test(s, "#if x is (y,) and y > z { y }", &["x", "z"]);
+        test(s, "#if y > 0 and x is (y,) { y }", &["x", "y"]);
+        test(s, "#if x is y.z { y }", &["x", "y"]);
+        test(s, "#if x is y.z(w) { w }", &["x", "y"]);
         test(s, "#if x { y } else { z }", &["x", "y", "z"]);
-        test(s, "#while let (y, ..z) = x { x = z; f(y) }", &["f", "x"]);
-        test(s, "#while let y = x {} #y", &["x", "y"]);
-        test(s, "#if let x { x + y }", &["x", "y"]);
-        test(s, "#if let x.y { x + y }", &["x"]);
-        test(s, "#if let x.y.z { y + z }", &["x", "y"]);
-        test(s, "#if let x.y {} else { y } #y", &["x", "y"]);
-        test(s, "#while let x.y { x = y }", &["x"]);
+        test(s, "#while x is (y, ..z) { x = z; f(y) }", &["f", "x"]);
+        test(s, "#while x is (y,) {} #y", &["x", "y"]);
+        test(s, "#(x is (_, y.z))", &["x", "y"]);
 
         // Import.
         test(s, "#import z: x, y", &["z"]);

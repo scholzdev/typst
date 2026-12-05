@@ -8,7 +8,6 @@ use typst_syntax::ast::{self, AstNode};
 use typst_syntax::{Span, SyntaxKind, SyntaxNode};
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::code::access_field_link;
 use crate::{Bindings, Eval, Leaves, Matched, Vm, define, destructure, match_pattern};
 
 /// The maximum number of loop iterations.
@@ -47,12 +46,18 @@ impl Eval for ast::Conditional<'_> {
     type Output = Value;
 
     fn eval(self, vm: &mut Vm) -> SourceResult<Self::Output> {
-        let output = match test_condition(vm, self.condition())? {
-            Some(bindings) => eval_bound(vm, bindings, self.if_body())?,
-            None => match self.else_body() {
-                Some(else_body) => else_body.eval(vm)?,
-                None => Value::None,
-            },
+        let condition = self.condition();
+        let output = if ast::condition_patterns(condition).is_empty() {
+            let holds = condition.eval(vm)?.cast::<bool>().at(condition.span())?;
+            if holds { Some(self.if_body().eval(vm)?) } else { None }
+        } else {
+            eval_bound(vm, condition, self.if_body())?
+        };
+
+        let output = match (output, self.else_body()) {
+            (Some(output), _) => output,
+            (None, Some(else_body)) => else_body.eval(vm)?,
+            (None, None) => Value::None,
         };
 
         // Mark the return as conditional.
@@ -64,86 +69,46 @@ impl Eval for ast::Conditional<'_> {
     }
 }
 
-/// Tests the condition of an `if` or `while`. If it holds, yields the bindings
-/// to define for the body, which are empty for a boolean condition.
-fn test_condition<'a>(
+/// Evaluates the body of an `if` whose condition binds names with `is`, if
+/// the condition holds. The names are defined in a scope around the body.
+#[inline(never)]
+fn eval_bound(
     vm: &mut Vm,
-    condition: ast::Condition<'a>,
-) -> SourceResult<Option<Bindings<'a>>> {
-    match condition {
-        ast::Condition::Bool(expr) => {
-            let holds = expr.eval(vm)?.cast::<bool>().at(expr.span())?;
-            Ok(holds.then(Bindings::new))
-        }
-        ast::Condition::Let(cond) => {
-            let value = match cond.shorthand() {
-                Some(path) => match eval_path(vm, path)? {
-                    Some(value) => value,
-                    None => return Ok(None),
-                },
-                None => cond.scrutinee().eval(vm)?,
-            };
-            match_let(vm, cond.pattern(), value)
-        }
-    }
-}
-
-/// Evaluates the path of a shorthand `if let a.b`. Yields `None` if the path
-/// runs into `none` or into a dictionary without the next key.
-fn eval_path(vm: &mut Vm, path: ast::Expr) -> SourceResult<Option<Value>> {
-    let ast::Expr::FieldAccess(access) = path else {
-        return path.eval(vm).map(Some);
-    };
-    match eval_path(vm, access.target())? {
-        Some(target) => access_field_link(vm, target, access.field(), true),
-        None => Ok(None),
-    }
-}
-
-/// Matches the pattern of an `if let` or `while let` like a match arm, except
-/// that a bare binding (`x` or `_`) does not match `none`.
-fn match_let<'a>(
-    vm: &mut Vm,
-    pattern: ast::Pattern<'a>,
-    value: Value,
-) -> SourceResult<Option<Bindings<'a>>> {
-    let alternatives = match pattern {
-        ast::Pattern::Or(or) => or.alternatives().collect(),
-        pattern => vec![pattern],
-    };
-
-    for alternative in alternatives {
-        if matches!(value, Value::None) && is_bare_binding(alternative) {
-            continue;
-        }
-        if let Matched::Yes(bindings) =
-            match_pattern(vm, alternative, value.clone(), Leaves::Literals)?
-        {
-            return Ok(Some(bindings));
-        }
-    }
-
-    Ok(None)
-}
-
-/// Whether a pattern binds or discards any value without looking at it.
-fn is_bare_binding(pattern: ast::Pattern) -> bool {
-    match pattern {
-        ast::Pattern::Normal(ast::Expr::Ident(_)) | ast::Pattern::Placeholder(_) => true,
-        ast::Pattern::Parenthesized(parens) => is_bare_binding(parens.pattern()),
-        _ => false,
-    }
-}
-
-/// Evaluates a body in a fresh scope with the given bindings defined.
-fn eval_bound(vm: &mut Vm, bindings: Bindings, body: ast::Expr) -> SourceResult<Value> {
-    if bindings.is_empty() {
-        return body.eval(vm);
-    }
+    condition: ast::Expr,
+    body: ast::Expr,
+) -> SourceResult<Option<Value>> {
     vm.scopes.enter();
-    let output = define(vm, bindings).and_then(|()| body.eval(vm));
+    let output = match test_bound(vm, condition) {
+        Ok(true) => body.eval(vm).map(Some),
+        Ok(false) => Ok(None),
+        Err(errors) => Err(errors),
+    };
     vm.scopes.exit();
     output
+}
+
+/// Tests a condition that binds names with `is`, defining the names of a
+/// matching pattern before the operands of `and` that follow it.
+fn test_bound(vm: &mut Vm, condition: ast::Expr) -> SourceResult<bool> {
+    if let ast::Expr::Binary(binary) = condition {
+        match binary.op() {
+            ast::BinOp::And => {
+                return Ok(test_bound(vm, binary.lhs())? && test_bound(vm, binary.rhs())?);
+            }
+            ast::BinOp::Is if let Some(pattern) = binary.pattern() => {
+                let value = binary.lhs().eval(vm)?;
+                let Matched::Yes(bindings) =
+                    match_pattern(vm, pattern, value, Leaves::Literals)?
+                else {
+                    return Ok(false);
+                };
+                define(vm, bindings)?;
+                return Ok(true);
+            }
+            _ => {}
+        }
+    }
+    condition.eval(vm)?.cast::<bool>().at(condition.span())
 }
 
 impl Eval for ast::MatchExpr<'_> {
@@ -390,28 +355,17 @@ impl Eval for ast::WhileLoop<'_> {
         let mut output = Value::None;
         let mut i = 0;
 
-        let condition = self.condition();
         let body = self.body();
-
-        while let Some(bindings) = test_condition(vm, condition)? {
-            if i == 0 && !can_diverge(body.to_untyped()) {
-                match condition {
-                    ast::Condition::Bool(expr) if is_invariant(expr.to_untyped()) => {
-                        bail!(expr.span(), "condition is always true");
-                    }
-                    ast::Condition::Let(cond)
-                        if is_invariant(cond.scrutinee().to_untyped()) =>
-                    {
-                        bail!(cond.span(), "pattern always matches");
-                    }
-                    _ => {}
-                }
+        let binds = !ast::condition_patterns(self.condition()).is_empty();
+        loop {
+            if binds {
+                vm.scopes.enter();
             }
-            if i >= MAX_ITERATIONS {
-                bail!(error!(self.span(), "loop seems to be infinite").uncatchable());
+            let value = iterate(vm, self, binds, i);
+            if binds {
+                vm.scopes.exit();
             }
-
-            let value = eval_bound(vm, bindings, body)?;
+            let Some(value) = value? else { break };
             output = ops::join(output, value).at(body.span())?;
 
             match vm.flow {
@@ -438,6 +392,35 @@ impl Eval for ast::WhileLoop<'_> {
 
         Ok(output)
     }
+}
+
+/// Runs one iteration of a while loop: tests the condition and, if it holds,
+/// evaluates the body. Yields `None` once the condition fails.
+fn iterate(
+    vm: &mut Vm,
+    while_loop: ast::WhileLoop,
+    binds: bool,
+    i: usize,
+) -> SourceResult<Option<Value>> {
+    let condition = while_loop.condition();
+    let body = while_loop.body();
+    let holds = if binds {
+        test_bound(vm, condition)?
+    } else {
+        condition.eval(vm)?.cast::<bool>().at(condition.span())?
+    };
+    if !holds {
+        return Ok(None);
+    }
+
+    if i == 0 && is_invariant(condition.to_untyped()) && !can_diverge(body.to_untyped()) {
+        bail!(condition.span(), "condition is always true");
+    }
+    if i >= MAX_ITERATIONS {
+        bail!(error!(while_loop.span(), "loop seems to be infinite").uncatchable());
+    }
+
+    body.eval(vm).map(Some)
 }
 
 impl Eval for ast::ForLoop<'_> {

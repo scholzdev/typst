@@ -709,7 +709,7 @@ mod tests {
             " > 0",
             Incr("{ match x { y if y > 0 => 2 } }"),
         );
-        test("a #if let (x, y) = p [b] c", Edit::After("b"), "d", Incr("[bd]"));
+        test("a #if p is (x, y) [b] c", Edit::After("b"), "d", Incr("[bd]"));
         test("a #try [b] catch e [x] d", Edit::After("x"), "y", Incr("[xy]"));
         test(
             "#{ try { 1 } catch e { e } }",
@@ -731,17 +731,17 @@ mod tests {
         );
         test(
             "#{ if p { 1 } }",
-            Edit::After("if"),
-            " let (x, y) =",
-            Incr("{ if let (x, y) = p { 1 } }"),
+            Edit::After("p"),
+            " is (x, y)",
+            Incr("{ if p is (x, y) { 1 } }"),
         );
         test(
-            "#{ while let x = p { 1 } }",
-            Edit::After("let x"),
+            "#{ while p is (x,) { 1 } }",
+            Edit::After("(x"),
             " is int",
-            Incr("{ while let x is int = p { 1 } }"),
+            Incr("{ while p is (x is int,) { 1 } }"),
         );
-        test("a #if let p.x [b] c", Edit::After("b"), "d", Incr("[bd]"));
+        test("a #if p is int [b] c", Edit::After("b"), "d", Incr("[bd]"));
         test("a\n\n#x b\n\nc", Edit::After("#x"), "?.y", Incr("a\n\n#x?.y b\n\n"));
         test("a\n\n#x?.y b\n\nc", Edit::After("?."), "z", Incr("a\n\n#x?.zy "));
         test("a\n\n#x?.y b\n\nc", Edit::After("#x"), "\\", Incr("a\n\n#x\\?.y b\n\n"));
@@ -774,16 +774,16 @@ mod tests {
         );
 
         test(
-            "#{ if let p { 1 } }",
-            Edit::After("let p"),
+            "#{ if p is q { 1 } }",
+            Edit::After("is q"),
             ".x",
-            Incr("{ if let p.x { 1 } }"),
+            Incr("{ if p is q.x { 1 } }"),
         );
         test(
-            "#{ if let p { 1 } }",
-            Edit::After("let p"),
-            " = q",
-            Incr("{ if let p = q { 1 } }"),
+            "#{ if p is q { 1 } }",
+            Edit::After("is q"),
+            "(r)",
+            Incr("{ if p is q(r) { 1 } }"),
         );
     }
 

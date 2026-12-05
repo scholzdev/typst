@@ -76,16 +76,16 @@ fn test_if_set() {
 }
 
 #[test]
-fn test_if_let_set() {
+fn test_if_is_set() {
     assert_eq!(
-        lint("#if let x = y { set text(x) }"),
+        lint("#if y is (x,) { set text(x) }"),
         [lint_found("if-set", "set text(x)")]
     );
     assert_eq!(
-        hints("#if let x = y { set text(x) }"),
+        hints("#if y is (x,) { set text(x) }"),
         ["set and show rules only apply to the rest of the block they are in"]
     );
-    assert_eq!(lint("#if let x { set text(x) }"), [lint_found("if-set", "set text(x)")]);
+    assert_eq!(hints("#if y is int { set text(y) }"), ["use `set text(y) if y is int`"]);
 }
 
 #[test]
@@ -158,7 +158,7 @@ fn test_unused_binding() {
         [lint_found("unused-binding", "x")]
     );
     assert_eq!(
-        lint("#let a = 1\n#if let a = 2 [#a]"),
+        lint("#let a = 1\n#if (2,) is (a,) [#a]"),
         [lint_found("unused-binding", "a")]
     );
     assert_eq!(
@@ -185,12 +185,12 @@ fn test_used_binding() {
     assert_eq!(lint("#let k = 1\n#match 2 { n if n > k => n, _ => none }"), []);
     assert_eq!(lint("#let t = int\n#match 2 { n is t => n, _ => none }"), []);
     assert_eq!(lint("#let c = (a: 1)\n#match 2 { c.a => 1, _ => none }"), []);
-    assert_eq!(lint("#let p = (1, 2)\n#if let (a, b) = p [#a #b]"), []);
-    assert_eq!(lint("#let t = int\n#if let n is t = 2 [#n]"), []);
-    assert_eq!(lint("#let l = (1,)\n#while let (h, ..t) = l { l = t; h }"), []);
-    assert_eq!(lint("#let x = 1\n#if let x [#x]"), []);
-    assert_eq!(lint("#let a = (b: 1)\n#if let a.b [#b]"), []);
-    assert_eq!(lint("#let n = (next: none)\n#while let n.next { n = next }"), []);
+    assert_eq!(lint("#let p = (1, 2)\n#if p is (a, b) [#a #b]"), []);
+    assert_eq!(lint("#let p = (1, 2)\n#if p is (a, b) and a > 0 [#b]"), []);
+    assert_eq!(lint("#let t = int\n#if (2,) is (n is t,) [#n]"), []);
+    assert_eq!(lint("#let t = int\n#if 2 is t [two]"), []);
+    assert_eq!(lint("#let c = (a: 1)\n#if (1,) is (c.a,) [one]"), []);
+    assert_eq!(lint("#let l = (1,)\n#while l is (h, ..t) { l = t; h }"), []);
     assert_eq!(lint("#{ let _x = 1 }"), []);
     assert_eq!(lint("#{ let x = (a: 1); x.a = 2 }"), []);
     assert_eq!(lint("#let n = 1\n#let type p(x: int = n)\n#p()"), []);

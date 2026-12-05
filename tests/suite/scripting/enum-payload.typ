@@ -222,16 +222,16 @@
   r is form.rechteck => 2,
 }
 
---- enum-payload-if-let eval ---
+--- enum-payload-is-condition eval ---
 #let enum form(kreis(r), leer)
-#let radius(f) = if let form.kreis(r) = f { r } else { none }
+#let radius(f) = if f is form.kreis(r) { r } else { none }
 #test(radius(form.kreis(2pt)), 2pt)
 #test(radius(form.leer), none)
 
 #let shapes = (form.kreis(1pt), form.kreis(2pt), form.leer, form.kreis(3pt))
 #let sum = 0pt
 #let i = 0
-#while let form.kreis(r) = shapes.at(i) {
+#while shapes.at(i) is form.kreis(r) {
   sum += r
   i += 1
 }

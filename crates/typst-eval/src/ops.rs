@@ -1,10 +1,13 @@
+use ecow::EcoVec;
 use ecow::eco_format;
-use typst_library::diag::{At, HintedStrResult, SourceResult, bail, error};
+use typst_library::diag::{
+    At, HintedStrResult, SourceDiagnostic, SourceResult, bail, error,
+};
 use typst_library::foundations::{IntoValue, NormalBindingGuard, Pattern, Value, ops};
 use typst_syntax::Span;
 use typst_syntax::ast::{self, AstNode};
 
-use crate::{Access, Eval, Vm, access_dict};
+use crate::{Access, Eval, Leaves, Matched, Vm, access_dict, match_pattern};
 
 impl Eval for ast::Unary<'_> {
     type Output = Value;
@@ -106,9 +109,39 @@ impl Eval for ast::OptionalType<'_> {
 /// Test a value against a pattern with `is` or `is not`.
 fn apply_is(binary: ast::Binary, vm: &mut Vm, expected: bool) -> SourceResult<Value> {
     let lhs = binary.lhs().eval(vm)?;
+
+    // A pattern that destructures binds no names here, as the parser ensures.
+    if let Some(pattern) = binary.pattern() {
+        let matched = match_pattern(vm, pattern, lhs, Leaves::Literals)?;
+        return Ok(Value::Bool(matches!(matched, Matched::Yes(_)) == expected));
+    }
+
     let rhs = binary.rhs();
-    let pattern = Pattern::new(rhs.eval(vm)?).at(rhs.span())?;
+    let value = rhs.eval(vm).map_err(|errors| unbound_is_name(vm, rhs, errors))?;
+    let pattern = Pattern::new(value).at(rhs.span())?;
     Ok(Value::Bool(pattern.test(&lhs, vm.context.styles().ok()) == expected))
+}
+
+/// Explains that a name after `is` is a value to test against, not a new
+/// binding, if it is not defined.
+#[cold]
+fn unbound_is_name(
+    vm: &Vm,
+    rhs: ast::Expr,
+    mut errors: EcoVec<SourceDiagnostic>,
+) -> EcoVec<SourceDiagnostic> {
+    if let ast::Expr::Ident(ident) = rhs
+        && vm.scopes.get_binding(&ident).is_err()
+    {
+        let name = ident.as_str();
+        for error in errors.make_mut() {
+            error.hint("after `is`, a bare name is a value to test against, like `int`");
+            error.hint(eco_format!(
+                "new names are only bound inside parentheses, as in `is ({name}, ..)`"
+            ));
+        }
+    }
+    errors
 }
 
 /// Apply an assignment operation.
