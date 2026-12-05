@@ -5,9 +5,9 @@ use ecow::{EcoString, eco_format};
 use rustc_hash::FxHashSet;
 use serde::{Deserialize, Serialize};
 use typst::foundations::{
-    AsOutput, AutoValue, CastInfo, Content, Func, Label, NoneValue, Output, ParamInfo,
-    Repr, Scope, SilentBindingGuard, StyleChain, Styles, Type, Value, WorldBindingExt,
-    fields_on, repr,
+    AsOutput, AutoValue, CastInfo, Content, CustomElem, Func, Label, NoneValue, Output,
+    ParamInfo, Repr, Scope, SilentBindingGuard, StyleChain, Styles, Type, Value,
+    WorldBindingExt, fields_on, repr,
 };
 use typst::layout::{Alignment, Dir};
 use typst::syntax::ast::AstNode;
@@ -21,6 +21,7 @@ use unscanny::Scanner;
 
 use crate::analyze::{
     analyze_expr_with_fallback, analyze_instance_types, definition_body,
+    owning_definition,
 };
 use crate::docs::{find_binding_docs, find_param_docs, find_value_docs};
 use crate::signature::{Accepted, Signature, SignatureParam};
@@ -203,8 +204,9 @@ fn type_def_instance_completions(ctx: &mut CompletionContext, span: Span) {
         return;
     };
     let Some(def) = LinkedNode::new(source.root()).find(span) else { return };
+    let owner = owning_definition(&def);
 
-    let body = definition_body(def.get());
+    let body = definition_body(owner.get());
     let bindings = body.into_iter().flat_map(|body| body.body().exprs());
     let bindings = bindings.filter_map(|expr| match expr {
         ast::Expr::LetBinding(binding) => Some(binding),
@@ -213,7 +215,7 @@ fn type_def_instance_completions(ctx: &mut CompletionContext, span: Span) {
     for binding in bindings {
         let Some(ast::Expr::Closure(closure)) = binding.init() else { continue };
         let [name] = binding.kind().bindings()[..] else { continue };
-        let detail = def
+        let detail = owner
             .find(binding.span())
             .and_then(|node| find_binding_docs(&node))
             .map(|docs| docs.summary());
@@ -221,20 +223,32 @@ fn type_def_instance_completions(ctx: &mut CompletionContext, span: Span) {
         ctx.custom_method_completion(name.get().clone(), takes_args, detail);
     }
 
-    let Some(type_def) = def.cast::<ast::TypeDef>() else {
-        // A variant's only field is its name.
-        ctx.completions.push(Completion {
-            kind: CompletionKind::Constant,
-            label: "name".into(),
-            apply: None,
-            detail: Some("str".into()),
-        });
-        return;
+    // The fields of a type or a variant with fields, or of any variant of an
+    // enum. A variant without fields has its name as its only field.
+    let fields: Vec<_> = if let Some(def) = def.cast::<ast::TypeDef>() {
+        vec![def.params()]
+    } else if let Some(variant) = def.cast::<ast::EnumVariant>() {
+        variant.params().into_iter().collect()
+    } else if let Some(def) = def.cast::<ast::EnumDef>() {
+        if def.variants().children().any(|v| v.params().is_none()) {
+            ctx.completions.push(Completion {
+                kind: CompletionKind::Constant,
+                label: "name".into(),
+                apply: None,
+                detail: Some("str".into()),
+            });
+        }
+        def.variants().children().filter_map(|v| v.params()).collect()
+    } else {
+        vec![]
     };
 
-    method_completions(ctx, Type::of::<Content>().scope());
+    // Instances with fields are content.
+    if !fields.is_empty() {
+        method_completions(ctx, Type::of::<Content>().scope());
+    }
 
-    for param in type_def.params().children() {
+    for param in fields.iter().flat_map(|params| params.children()) {
         let [name] = match param {
             ast::Param::Pos(pattern) => pattern.bindings(),
             ast::Param::Named(named) => vec![named.name()],
@@ -272,7 +286,7 @@ fn field_access_completions(
 ) {
     let value_ty = value.ty();
     let content_ty = Type::of::<Content>();
-    let custom = value_ty.to_custom().is_some();
+    let custom = matches!(value, Value::Content(content) if content.is::<CustomElem>());
     let variant = matches!(value, Value::Variant(_));
     let scopes = {
         // Instances of custom types have the methods of content and enum
@@ -3009,5 +3023,74 @@ mod tests {
         let world = TestWorld::new("#import \"lib.typ\": *\n#let f(a is art) = a\n#f()")
             .with_source("lib.typ", ART);
         test(&world, -2).must_include(["art.info", "art.fehler"]);
+    }
+
+    const FORM: &str = "#let enum form(\n  kreis(r is length),\n  \
+                        rechteck(b is length, h is length: 1cm, \
+                        farbe is \"rot\" | \"blau\": \"rot\"),\n  leer,\n) = {\n  \
+                        let flaeche(f) = 0\n  let skaliert(f, faktor is float) = f\n}\n";
+
+    #[test]
+    fn test_autocomplete_let_enum_payload_variants() {
+        let res = test(format!("{FORM}#form.").as_str(), -1);
+        res.must_include(["kreis", "rechteck", "leer", "flaeche"]);
+        res.at("kreis").must_have_detail("form.kreis(r: length) -> form");
+        res.at("rechteck").must_have_detail(
+            "form.rechteck(b: length, h: length, farbe: \"rot\" | \"blau\") -> form",
+        );
+    }
+
+    #[test]
+    fn test_autocomplete_let_enum_payload_args() {
+        for (doc, at) in [
+            (format!("{FORM}#form.rechteck(1pt, )"), -2),
+            (format!("{FORM}#let g(x) = form.rechteck(x, )"), -2),
+        ] {
+            test(doc.as_str(), at)
+                .must_include(["h", "farbe"])
+                .must_exclude(["b", "r"]);
+        }
+        test(format!("{FORM}#form.rechteck(1pt, farbe: )").as_str(), -2)
+            .must_include(["\"rot\"", "\"blau\""]);
+
+        // A set rule on a variant offers its settable fields.
+        test(format!("{FORM}#set form.rechteck()").as_str(), -2)
+            .must_include(["h", "farbe"])
+            .must_exclude(["b"]);
+    }
+
+    #[test]
+    fn test_autocomplete_let_enum_payload_members() {
+        let res = test(format!("{FORM}#form.kreis(2pt).").as_str(), -1);
+        res.must_include(["r", "flaeche", "skaliert", "func", "fields"])
+            .must_exclude(["kreis", "leer", "variants", "name"]);
+        res.at("skaliert").must_apply_as("skaliert(${})");
+        res.at("flaeche").must_apply_as("flaeche()${}");
+
+        // By type hint, in a function that is never called.
+        test(format!("{FORM}#let f(k is form.kreis) = k.").as_str(), -1)
+            .must_include(["r", "flaeche", "func"])
+            .must_exclude(["b", "name"]);
+        test(format!("{FORM}#let f(k is form) = k.").as_str(), -1)
+            .must_include(["r", "b", "h", "farbe", "name", "skaliert"]);
+    }
+
+    #[test]
+    fn test_autocomplete_let_enum_payload_from_hint() {
+        let source = format!("{FORM}#let f(x is form) = x\n");
+        for (doc, at) in
+            [(format!("{source}#f()"), -2), (format!("{source}#if false {{ f() }}"), -4)]
+        {
+            let res = test(doc.as_str(), at);
+            res.must_include(["form.kreis", "form.rechteck", "form.leer"]);
+            res.at("form.kreis").must_apply_as("form.kreis(${})");
+            res.at("form.leer").must_apply_as(None);
+        }
+
+        // A hint that names one variant.
+        let source = format!("{FORM}#let f(x is form.kreis) = x\n");
+        test(format!("{source}#if false {{ f() }}").as_str(), -4)
+            .must_include(["form.kreis"])
+            .must_exclude(["form.leer"]);
     }
 }

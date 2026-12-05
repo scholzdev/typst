@@ -1,10 +1,11 @@
 use ecow::{EcoString, eco_format};
-use typst::foundations::{ParamInfo, Repr, Value};
+use typst::foundations::{Func, ParamInfo, Repr, Value};
 use typst::syntax::{LinkedNode, Span};
 use typst_doc::comment::{CommentStyle, DocComment};
 use typst_doc::model::{describe_func, describe_param};
 
 use crate::IdeWorld;
+use crate::signature::Signature;
 
 /// Tries to find documentation for an arbitrary value.
 pub fn find_value_docs(world: &dyn IdeWorld, value: &Value) -> Option<Docs> {
@@ -12,12 +13,38 @@ pub fn find_value_docs(world: &dyn IdeWorld, value: &Value) -> Option<Docs> {
     // definitions.
     match value {
         Value::Type(ty) if let Some(enum_) = ty.to_enum() => {
-            let variants: Vec<_> =
-                enum_.variants().iter().map(|v| v.name.as_str()).collect();
+            let variants: Vec<_> = enum_
+                .variants()
+                .iter()
+                .map(|v| match &v.fields {
+                    Some(fields) => {
+                        let names: Vec<_> =
+                            fields.iter().map(|f| f.name.as_str()).collect();
+                        eco_format!("{}({})", v.name, names.join(", "))
+                    }
+                    None => v.name.clone(),
+                })
+                .collect();
             let signature = eco_format!("enum {}({})", enum_.name(), variants.join(", "));
             // The comment belongs to the `let` binding around the definition.
             let docs = comment_before(world, enum_.span(), true);
             return Docs::comment(docs, Some(signature));
+        }
+        // A variant with fields is documented like a function, by the comment
+        // before the variant.
+        Value::Type(ty)
+            if let Some(custom) = ty.to_custom()
+                && custom.owner().is_some() =>
+        {
+            let docs = comment_before(world, custom.span(), false);
+            let func = value.clone().cast::<Func>().ok()?;
+            return Docs::comment(docs, Some(Signature::of_func(world, func).label()));
+        }
+        Value::Func(func)
+            if let Some(custom) = func.to_custom()
+                && custom.owner().is_some() =>
+        {
+            return Docs::comment(comment_before(world, custom.span(), false), None);
         }
         Value::Variant(variant) => {
             let enum_ = variant.enum_type();

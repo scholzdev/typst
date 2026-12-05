@@ -10,7 +10,7 @@ use typst_doc::comment::{CommentStyle, DocComment};
 use crate::IdeWorld;
 use crate::analyze::{
     analyze_expr, analyze_expr_with_fallback, analyze_instance_types, analyze_static,
-    declaration, definition, definition_body,
+    declaration, definition, definition_body, owning_definition,
 };
 use crate::docs::{Docs, find_param_docs, find_value_docs};
 
@@ -89,7 +89,7 @@ impl Signature {
                 analyze_expr_with_fallback(world, &target).is_some_and(|value| {
                     value.scope().is_some_and(|scope| scope.get(&field).is_some())
                 });
-            if !scoped {
+            if !scoped && definition(world, callee).is_none() {
                 return Self::of_method(world, &target, field.get());
             }
         }
@@ -98,8 +98,22 @@ impl Signature {
             return Some(Self::of_func(world, value.cast::<Func>().ok()?));
         }
 
-        let ast::Expr::Ident(ident) = callee.cast::<ast::Expr>()? else { return None };
-        Self::of_declaration(world, &declaration(world, callee, ident.get())?)
+        match callee.cast::<ast::Expr>()? {
+            ast::Expr::Ident(ident) => {
+                Self::of_declaration(world, &declaration(world, callee, ident.get())?)
+            }
+            // A variant with fields, like `form.kreis`.
+            ast::Expr::FieldAccess(_) => {
+                let span = definition(world, callee)?.span();
+                let source = world.source(span.id()?).ok()?;
+                Self::of_definition(
+                    world,
+                    &LinkedNode::new(source.root()).find(span)?,
+                    None,
+                )
+            }
+            _ => None,
+        }
     }
 
     /// The signature of a method called on `target`, without the parameter
@@ -177,16 +191,26 @@ impl Signature {
                 let returns = closure.return_type().map(|ty| text(ty.expr()));
                 let name = closure.name().map(|name| name.get().clone());
                 (name, closure.params(), returns, false)
-            } else {
-                let def = node.cast::<ast::TypeDef>()?;
+            } else if let Some(def) = node.cast::<ast::TypeDef>() {
                 let name = def.name().get().clone();
                 (Some(name.clone()), def.params(), Some(name), true)
+            } else {
+                // A variant with fields constructs an instance of its enum.
+                let variant = node.cast::<ast::EnumVariant>()?;
+                let enum_ = node.parent()?.parent()?.cast::<ast::EnumDef>()?;
+                let enum_name = enum_.name().get().clone();
+                let name = eco_format!("{enum_name}.{}", variant.name().get());
+                (Some(name), variant.params()?, Some(enum_name), true)
             };
 
-        let comment = node
-            .parent()
-            .filter(|binding| binding.is::<ast::LetBinding>())
-            .and_then(|binding| DocComment::collect(binding, CommentStyle::Any));
+        // A variant has its own comment, a definition the one before its `let`.
+        let comment = if node.is::<ast::EnumVariant>() {
+            DocComment::collect(node, CommentStyle::Any)
+        } else {
+            node.parent()
+                .filter(|binding| binding.is::<ast::LetBinding>())
+                .and_then(|binding| DocComment::collect(binding, CommentStyle::Any))
+        };
         let returns = returns.or_else(|| comment.as_ref()?.ty.clone());
         let docs = match func {
             Some(func) => find_value_docs(world, &Value::Func(func.clone())),
@@ -317,7 +341,7 @@ impl SignatureParam {
 /// enum definition at `span`.
 fn type_def_method(world: &dyn IdeWorld, span: Span, name: &str) -> Option<Signature> {
     let source = world.source(span.id()?).ok()?;
-    let def = LinkedNode::new(source.root()).find(span)?;
+    let def = owning_definition(&LinkedNode::new(source.root()).find(span)?);
     let body = definition_body(def.get())?;
     body.body().exprs().find_map(|expr| {
         let ast::Expr::LetBinding(binding) = expr else { return None };
@@ -393,11 +417,12 @@ fn pattern_accepted(pattern: &Pattern, accepted: &mut Vec<Accepted>) {
             (Some(custom), _) => {
                 accepted.push(Accepted::Constructor(custom.name().into()));
             }
-            (_, Some(enum_)) => accepted.extend(
-                enum_
-                    .variant_values()
-                    .map(|variant| Accepted::Variant(variant.repr())),
-            ),
+            (_, Some(enum_)) => {
+                accepted.extend(enum_.variant_values().map(|variant| match variant {
+                    Value::Type(_) => Accepted::Constructor(variant.repr()),
+                    _ => Accepted::Variant(variant.repr()),
+                }));
+            }
             _ => accepted.push(Accepted::Type(ty.clone())),
         },
         Pattern::Selector(_) => {}
@@ -438,7 +463,7 @@ fn syntax_accepted(
             if let Some(def) = definition(world, hint) {
                 match def.cast::<ast::EnumDef>() {
                     Some(def) => accepted.extend(def.variants().children().map(|v| {
-                        Accepted::Variant(eco_format!("{path}.{}", v.name().get()))
+                        variant_accepted(&path, v.name().get(), v.params().is_some())
                     })),
                     None => accepted.push(Accepted::Constructor(path)),
                 }
@@ -449,12 +474,11 @@ fn syntax_accepted(
                     accepted.push(Accepted::Constructor(path));
                 }
                 Some(Value::Type(ty)) => match ty.to_enum() {
-                    Some(enum_) => accepted.extend(
-                        enum_
-                            .variants()
-                            .iter()
-                            .map(|v| Accepted::Variant(eco_format!("{path}.{}", v.name))),
-                    ),
+                    Some(enum_) => {
+                        accepted.extend(enum_.variants().iter().map(|v| {
+                            variant_accepted(&path, &v.name, v.fields.is_some())
+                        }));
+                    }
                     None => accepted.push(Accepted::Type(ty)),
                 },
                 _ => {}
@@ -467,6 +491,12 @@ fn syntax_accepted(
         }
         None => {}
     }
+}
+
+/// A variant of the enum at `path`: called as a constructor if it has fields.
+fn variant_accepted(path: &str, name: &str, fields: bool) -> Accepted {
+    let path = eco_format!("{path}.{name}");
+    if fields { Accepted::Constructor(path) } else { Accepted::Variant(path) }
 }
 
 /// The value of a literal, without tracing.

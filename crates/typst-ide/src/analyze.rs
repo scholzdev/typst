@@ -138,6 +138,15 @@ fn enclosing_type_def(param: &LinkedNode) -> Option<Span> {
     (definition_body(def.get())?.span() == block.span()).then(|| def.span())
 }
 
+/// The `let type` or `let enum` definition that `def` belongs to: the enum of
+/// a variant, else `def` itself.
+pub fn owning_definition<'a>(def: &LinkedNode<'a>) -> LinkedNode<'a> {
+    match def.parent().and_then(LinkedNode::parent) {
+        Some(enum_) if def.is::<ast::EnumVariant>() => enum_.clone(),
+        _ => def.clone(),
+    }
+}
+
 /// The body of a `let type` or `let enum` definition.
 pub fn definition_body(def: &SyntaxNode) -> Option<ast::CodeBlock<'_>> {
     match def.cast::<ast::TypeDef>() {
@@ -162,12 +171,23 @@ fn union_alternatives(expr: ast::Expr) -> Vec<ast::Expr> {
 }
 
 /// The `let type` or `let enum` definition that a name or a module path like
-/// `typen.punkt` refers to, if it refers to one.
+/// `typen.punkt` refers to, if it refers to one, or the variant with fields
+/// that a path like `form.kreis` refers to.
 pub fn definition(world: &dyn IdeWorld, node: &LinkedNode) -> Option<SyntaxNode> {
     let name = match node.cast::<ast::Expr>()? {
         ast::Expr::Ident(ident) => named_items(world, node.clone(), |item| {
             (item.name() == ident.get()).then(|| item.span())
         })?,
+        ast::Expr::FieldAccess(access)
+            if let Some(enum_) =
+                definition(world, &node.find(access.target().span())?)
+                && let Some(def) = enum_.cast::<ast::EnumDef>() =>
+        {
+            let variant = def.variants().children().find(|v| {
+                v.name().get() == access.field().get() && v.params().is_some()
+            })?;
+            return Some(variant.to_untyped().clone());
+        }
         ast::Expr::FieldAccess(access) => {
             let module = binding_value(world, &node.find(access.target().span())?)?;
             module.scope()?.get(&access.field())?.span()

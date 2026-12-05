@@ -641,4 +641,16 @@ mod tests {
         test(format!("{text}#art").as_str(), -2, Side::After)
             .must_be_text("The severity.\n\n`enum art(info, fehler)`");
     }
+
+    #[test]
+    fn test_tooltip_let_enum_payload() {
+        let text = "/// Shapes.\n#let enum form(\n  /// A circle.\n  kreis(r is length),\n  \
+                    rechteck(b, h: 1cm),\n  leer,\n)\n";
+        test(format!("{text}#form.kreis").as_str(), -2, Side::After)
+            .must_be_text("A circle.\n\n`form.kreis(r: length) -> form`");
+        test(format!("{text}#form.rechteck").as_str(), -2, Side::After)
+            .must_be_text("`form.rechteck(b, h) -> form`");
+        test(format!("{text}#form").as_str(), -2, Side::After)
+            .must_be_text("Shapes.\n\n`enum form(kreis(r), rechteck(b, h), leer)`");
+    }
 }

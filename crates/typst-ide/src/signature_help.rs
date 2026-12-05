@@ -511,4 +511,29 @@ mod tests {
         let text = format!("{art}#let g(a is art) = a.ernst(‸)");
         assert_eq!(test(&text).unwrap().label, "ernst(stufe: int) -> bool");
     }
+
+    const FORM: &str = "#let enum form(\n  /// A circle.\n  kreis(r is length),\n  \
+                        rechteck(b is length, h is length: 1cm),\n  leer,\n) = {\n  \
+                        let skaliert(f, faktor is float: 1.0) -> form = f\n}\n";
+
+    #[test]
+    fn test_signature_help_let_enum_variant() {
+        let help = test(&format!("{FORM}#form.rechteck(1pt, ‸)")).unwrap();
+        assert_eq!(help.callee, "form.rechteck");
+        assert_eq!(help.label, "form.rechteck(b: length, h: length) -> form");
+        assert_eq!(active(&format!("{FORM}#form.rechteck(1pt, h: ‸)")), Some(1));
+
+        let help = test(&format!("{FORM}#form.kreis(‸)")).unwrap();
+        assert_eq!(help.docs.as_deref(), Some("A circle."));
+
+        // In a function that is never called.
+        let text = format!("{FORM}#let g(x) = form.rechteck(x, h: ‸)");
+        assert_eq!(active(&text), Some(1));
+
+        // A method on an instance, also by its type hint.
+        let help = test(&format!("{FORM}#form.kreis(1pt).skaliert(‸)")).unwrap();
+        assert_eq!(help.label, "skaliert(faktor: float) -> form");
+        let text = format!("{FORM}#let g(k is form.kreis) = k.skaliert(‸)");
+        assert_eq!(test(&text).unwrap().label, "skaliert(faktor: float) -> form");
+    }
 }
