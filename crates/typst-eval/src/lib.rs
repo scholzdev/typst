@@ -33,7 +33,7 @@ use typst_library::introspection::{EmptyIntrospector, Introspector};
 use typst_library::math::EquationElem;
 use typst_library::routines::SpanMode;
 use typst_library::{Library, World};
-use typst_syntax::{Source, SyntaxMode, ast, parse, parse_code, parse_math};
+use typst_syntax::{Edition, Source, SyntaxMode, ast, parse, parse_code, parse_math};
 use typst_utils::{LazyHash, Protected};
 
 /// Evaluate a source file and return the resulting module.
@@ -68,7 +68,7 @@ pub fn eval(
     let context = Context::none();
     let scopes = Scopes::new(Some(library));
     let root = source.root();
-    let mut vm = Vm::new(engine, context.track(), scopes, root.span());
+    let mut vm = Vm::new(engine, context.track(), scopes, root.span(), source.edition());
 
     // Check for errors or warnings in the syntax tree before evaluating it.
     // However, if we're inspecting a span, we keep going with evaluation
@@ -151,7 +151,8 @@ pub fn eval_string(
 
     // Prepare VM.
     let scopes = Scopes::new(Some(library));
-    let mut vm = Vm::new(engine, context, scopes, root.span());
+    let edition = Edition::of(None, string);
+    let mut vm = Vm::new(engine, context, scopes, root.span(), edition);
     vm.scopes.scopes.push(scope);
 
     // Evaluate the code.

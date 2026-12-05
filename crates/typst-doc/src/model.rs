@@ -206,7 +206,7 @@ pub fn describe_param(
 ) -> ParamDocs {
     let docs = with_node(world, span, |node| DocComment::collect(node, style));
     let (name, hint, kind) = match info {
-        ClosureParamInfo::Pos { name, hint } => (name, hint, ParamKind::Positional),
+        ClosureParamInfo::Pos { name, hint, .. } => (name, hint, ParamKind::Positional),
         ClosureParamInfo::Named { name, default, hint } => {
             let written = with_node(world, span, |node| match node.cast()? {
                 ast::Param::Named(named) => Some(named.expr().to_untyped().full_text()),

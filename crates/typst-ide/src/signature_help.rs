@@ -336,7 +336,7 @@ mod tests {
         );
 
         let [b, h, unit] = help.params.as_slice() else { panic!() };
-        assert!(b.positional && !b.named && b.required && !b.variadic);
+        assert!(b.positional && b.named && b.required && !b.variadic);
         assert_eq!(b.ty.as_deref(), Some("length"));
         assert_eq!(b.default, None);
         assert_eq!(b.docs.as_deref(), Some("The base."));
@@ -355,11 +355,20 @@ mod tests {
     }
 
     #[test]
+    fn test_signature_help_optional_param() {
+        let help = test("#let f(name: str, age: int?) = name\n#f(‸)").unwrap();
+        let [name, age] = help.params.as_slice() else { panic!() };
+        assert!(name.positional && name.named && name.required);
+        assert!(age.positional && age.named && !age.required);
+        assert_eq!(active("#let f(name: str, age: int?) = name\n#f(age: ‸)"), Some(1));
+    }
+
+    #[test]
     fn test_signature_help_typst_edition() {
         let help = test("// @edition typst\n#let f(a, key: 1) = a\n#f(‸)").unwrap();
         assert_eq!(help.label, "f(a, key = 1)");
         let [a, key] = help.params.as_slice() else { panic!() };
-        assert!(a.positional && a.required);
+        assert!(a.positional && !a.named && a.required);
         assert!(key.named && !key.required);
         assert_eq!(key.default.as_deref(), Some("1"));
     }
@@ -532,8 +541,8 @@ mod tests {
     fn test_signature_help_enum_decl() {
         let art = "#enum art(info, fehler) {\n  \
                    let ernst(a, stufe: int = 0) -> bool = a != art.info\n}\n";
-        let help = test(&format!("{art}#let f(a: art?, n: int) = a\n#f(‸)")).unwrap();
-        assert_eq!(help.label, "f(a: art?, n: int)");
+        let help = test(&format!("{art}#let f(n: int, a: art?) = a\n#f(‸)")).unwrap();
+        assert_eq!(help.label, "f(n: int, a: art?)");
 
         let help = test(&format!("{art}#art.fehler.ernst(‸)")).unwrap();
         assert_eq!(help.label, "ernst(stufe: int = 0) -> bool");

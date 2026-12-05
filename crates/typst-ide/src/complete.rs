@@ -761,7 +761,7 @@ fn set_rule_completions(ctx: &mut CompletionContext) {
 /// Whether a parameter of a function can be set with a set rule. The named
 /// fields of a custom type are settable.
 fn settable(func: &Func, param: &ParamInfo) -> bool {
-    param.settable() || (func.to_custom().is_some() && param.named())
+    param.settable() || (func.to_custom().is_some() && param.default().is_some())
 }
 
 /// Add completions for selectors.
@@ -970,6 +970,17 @@ fn param_completions<'a>(
             continue;
         }
 
+        // A positional parameter that is already passed by name takes no
+        // positional argument.
+        let passed_by_name = param.named
+            && param
+                .name
+                .as_deref()
+                .is_some_and(|name| existing_named.contains(name));
+        if passed_by_name {
+            continue;
+        }
+
         if param.positional {
             if skipped_positional < existing_positional && !param.variadic {
                 skipped_positional += 1;
@@ -982,10 +993,6 @@ fn param_completions<'a>(
         if let Some(name) = &param.name
             && param.named
         {
-            if existing_named.contains(name.as_str()) {
-                continue;
-            }
-
             let apply = if name == "caption" {
                 eco_format!("{name}: [${{}}]")
             } else {
@@ -3377,6 +3384,21 @@ mod tests {
             test(format!("{point}{rule}").as_str(), -1).must_include(["x", "y"]);
         }
         test("#type point(x: int) { show: it => it. }", -3).must_include(["x"]);
+    }
+
+    #[test]
+    fn test_autocomplete_positional_params_by_name() {
+        let def = "#let greet(name: str, age: int?) = name\n";
+        test(format!("{def}#greet()").as_str(), -2).must_include(["name", "age"]);
+        test(format!("{def}#greet(name: \"a\", )").as_str(), -2)
+            .must_include(["age"])
+            .must_exclude(["name"]);
+        test(format!("{def}#greet(\"a\", )").as_str(), -2).must_exclude(["name"]);
+        test("// @edition typst\n#let f(key-param, key: 1) = 1\n#f()", -2)
+            .must_include(["key"])
+            .must_exclude(["key-param"]);
+        test("#type person(name: str, title: str = \"\")\n#person()", -2)
+            .must_include(["name", "title"]);
     }
 
     #[test]

@@ -930,7 +930,7 @@ mod tests {
         // Assign initial span numbers so we can properly reparse.
         let id = FileId::new_for_test("reparse_within_warnings");
         root.numberize(id, Span::FULL).unwrap();
-        let mut source = Source::with_root(id, text, root);
+        let mut source = Source::with_root(id, text, root, Edition::Fork);
 
         // First we edit and reparse `nor~mal` into `normal`. The reparsed range
         // should stay within the content block.

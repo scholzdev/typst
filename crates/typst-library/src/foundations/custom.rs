@@ -68,6 +68,9 @@ pub struct CustomField {
     /// without one are required and positional, fields with one are named and
     /// settable.
     pub default: Option<Value>,
+    /// Whether the field is required but typed as `T?`, so that it can be left
+    /// out and is `none` then.
+    pub optional: bool,
     /// The span of the field's parameter.
     pub span: Span,
 }
@@ -218,6 +221,8 @@ impl CustomType {
                 None => ClosureParamInfo::Pos {
                     name: Some(field.name.clone()),
                     hint: field.hint.clone(),
+                    by_name: true,
+                    optional: field.optional,
                 },
             };
             ParamInfo::Closure(Spanned::new(info, field.span))
@@ -226,22 +231,31 @@ impl CustomType {
 
     /// Creates an instance of the type from constructor arguments.
     ///
-    /// Required fields are positional, the others are named. Each value is
-    /// cast through the field's type hint.
+    /// Required fields are positional and can also be passed by name, the
+    /// others are named. Each value is cast through the field's type hint.
     pub fn construct(
         &self,
         args: &mut Args,
         styles: Option<StyleChain>,
     ) -> SourceResult<Content> {
         self.check_declared().at(args.span)?;
+
+        // A required field can also be passed by name, and one typed as `T?`
+        // can be left out. Positional arguments go to the required fields that
+        // are not passed by name, in order. The optional ones come last, so
+        // they get what is left.
         let mut values = EcoVec::with_capacity(self.fields().len());
         for field in self.fields() {
-            let arg = match field.default {
-                Some(_) => args.named::<Spanned<Value>>(&field.name)?,
-                None => Some(args.expect::<Spanned<Value>>(&field.name)?),
+            let value = if field.default.is_some() || is_named(args, &field.name) {
+                args.named::<Spanned<Value>>(&field.name)?
+                    .map(|arg| field.cast(arg.v, styles).at(arg.span))
+                    .transpose()?
+            } else if field.optional && !args.items.iter().any(|arg| arg.name.is_none()) {
+                Some(Value::None)
+            } else {
+                let arg = args.expect::<Spanned<Value>>(&field.name)?;
+                Some(field.cast(arg.v, styles).at(arg.span)?)
             };
-            let value =
-                arg.map(|arg| field.cast(arg.v, styles).at(arg.span)).transpose()?;
             values.push(value);
         }
 
@@ -327,6 +341,11 @@ impl CustomType {
             .or_else(|| self.fields()[index].default.clone())
             .unwrap_or_default()
     }
+}
+
+/// Whether the arguments contain a named argument with the given name.
+fn is_named(args: &Args, name: &str) -> bool {
+    args.items.iter().any(|arg| arg.name.as_deref() == Some(name))
 }
 
 impl CustomField {

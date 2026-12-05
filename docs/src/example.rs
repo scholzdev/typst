@@ -17,7 +17,7 @@ use typst::layout::{
     Size, Transform,
 };
 use typst::loading::{DataSource, LoadSource, Loaded};
-use typst::syntax::{FileId, RangeMapper, Source, Span, Spanned};
+use typst::syntax::{Edition, FileId, RangeMapper, Source, Span, Spanned};
 use typst::text::{Font, FontBook, RawContent, RawElem};
 use typst::visualize::{
     Curve, ImageElem, ImageFormat, PixelEncoding, PixelFormat, RasterFormat,
@@ -136,10 +136,11 @@ fn create_source(
     }
 
     let mapper = RangeMapper::new(ranges).at(raw.span())?;
-    let mut root = typst::syntax::parse(&compile);
+    let edition = Edition::of(None, &compile);
+    let mut root = typst::syntax::parse_edition(&compile, edition);
     root.synthesize_mapped(file_id, &mapper).at(raw.span())?;
 
-    Ok(Source::with_root(file_id, compile, root))
+    Ok(Source::with_root(file_id, compile, root, edition))
 }
 
 /// Applies a zoom trim to a page.

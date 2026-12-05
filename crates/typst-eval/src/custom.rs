@@ -235,18 +235,21 @@ fn captures(vm: &Vm, node: &SyntaxNode) -> Scope {
 fn eval_fields(vm: &mut Vm, params: ast::Params) -> SourceResult<EcoVec<CustomField>> {
     let mut fields = EcoVec::new();
     for param in params.children() {
-        let (ident, default) = match param {
+        let (ident, default, optional) = match param {
             ast::Param::Pos(pattern) => {
-                let pattern = match pattern {
-                    ast::Pattern::Typed(typed) => typed.pattern(),
-                    pattern => pattern,
+                let (pattern, optional) = match pattern {
+                    ast::Pattern::Typed(typed) => (
+                        typed.pattern(),
+                        matches!(typed.hint(), ast::Expr::OptionalType(_)),
+                    ),
+                    pattern => (pattern, false),
                 };
                 let ast::Pattern::Normal(ast::Expr::Ident(ident)) = pattern else {
                     bail!(pattern.span(), "expected a field name");
                 };
-                (ident, None)
+                (ident, None, optional)
             }
-            ast::Param::Named(named) => (named.name(), Some(named.expr())),
+            ast::Param::Named(named) => (named.name(), Some(named.expr()), false),
             ast::Param::Spread(spread) => {
                 bail!(spread.span(), "a type cannot have an argument sink")
             }
@@ -278,6 +281,7 @@ fn eval_fields(vm: &mut Vm, params: ast::Params) -> SourceResult<EcoVec<CustomFi
             name: ident.get().clone(),
             hint,
             default,
+            optional,
             span: param.span(),
         });
     }

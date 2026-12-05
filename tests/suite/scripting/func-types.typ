@@ -78,9 +78,10 @@
 #test((x => x) is (int -> int) | none, true)
 #test(none is (int -> int)?, true)
 #test(5 is (int -> int)?, false)
-#let maybe-apply(f: (int -> int)?, x: int) -> int = if f == none { x } else { f(x) }
-#test(maybe-apply(none, 1), 1)
-#test(maybe-apply(x => x + 1, 1), 2)
+#let maybe-apply(x: int, f: (int -> int)?) -> int = if f == none { x } else { f(x) }
+#test(maybe-apply(1), 1)
+#test(maybe-apply(1, none), 1)
+#test(maybe-apply(1, x => x + 1), 2)
 
 --- func-type-match eval ---
 #let describe(v) = match v {

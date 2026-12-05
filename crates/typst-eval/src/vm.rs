@@ -6,8 +6,8 @@ use typst_library::engine::Engine;
 use typst_library::foundations::{
     Binding, Context, IntoValue, Scopes, Value, WorldBindingExt,
 };
-use typst_syntax::Span;
 use typst_syntax::ast::{self, AstNode};
+use typst_syntax::{Edition, Span};
 
 use crate::FlowEvent;
 
@@ -30,6 +30,8 @@ pub struct Vm<'a> {
     /// Whether the VM evaluates the body of a function or a context expression
     /// rather than a file.
     pub in_function: bool,
+    /// The edition of the code the VM evaluates.
+    pub edition: Edition,
 }
 
 impl<'a> Vm<'a> {
@@ -39,6 +41,7 @@ impl<'a> Vm<'a> {
         context: Tracked<'a, Context<'a>>,
         scopes: Scopes<'a>,
         target: Span,
+        edition: Edition,
     ) -> Self {
         let inspected = target.id().and_then(|id| engine.traced.get(id));
         Self {
@@ -48,6 +51,7 @@ impl<'a> Vm<'a> {
             scopes,
             inspected,
             in_function: false,
+            edition,
         }
     }
 

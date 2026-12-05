@@ -272,10 +272,10 @@ In a `{match}` arm, `{n is int}` fits only values that match exactly. Because `|
 == Editions <editions>
 The colon has a different meaning in upstream Typst, where the parameter `{x: 1}` is named and has the default `{1}`. To keep such files working, each file is written in an _edition:_
 
-- In the `typst` edition, a parameter `x: d` is named and has the default `d`. Parameters cannot declare types and `{let}` bindings cannot either.
-- In the `fork` edition, a parameter `x: T` declares the type `T` and `x = d` gives the default `d`, as described above.
+- In the `typst` edition, a parameter `x: d` is named and has the default `d`. Parameters cannot declare types and `{let}` bindings cannot either. A positional parameter of a function only takes positional arguments.
+- In the `fork` edition, a parameter `x: T` declares the type `T` and `x = d` gives the default `d`, as described above. A call can pass a positional parameter by name, as in `{f(x: 1)}`.
 
-Files in @reference:scripting:packages[packages] use the `typst` edition, so that published packages keep working. All other files use the `fork` edition. A comment in the first line of a file overrides this: `// @edition typst` or `// @edition fork`. Everything else, including calls such as `{f(x: 1)}`, means the same in both editions.
+Files in @reference:scripting:packages[packages] use the `typst` edition, so that published packages keep working. All other files use the `fork` edition. A comment in the first line of a file overrides this: `// @edition typst` or `// @edition fork`. Everything else means the same in both editions.
 
 The command `typst migrate` rewrites files from the `typst` edition to the `fork` edition: every named parameter `x: d` becomes `x = d`. In every file, it also rewrites the old declarations `let type p(..) = { .. }` and `let enum e(..) = { .. }` to the current forms without `let` and `=`, and the old lint comments `// lint-allow: <rules>` to `// @allow <rules>`. It reads a file without an annotation in the `typst` edition, unless the file is already written for the `fork` edition: it only parses in the `fork` edition, or it declares a parameter with a type and a default, like `x: int = 1`. So running the command again changes nothing. A parameter whose default is a type stays a typed parameter, so a file whose only parameters with a colon are typed, like `x: int`, is left alone as well. A default counts as a type if it is the name of a built-in type or of a `{type}` or `{enum}` in the same file, or a union with `|` of names and literals that is not made of unknown names alone, like `{int | none}`, `{"a" | "b"}`, or `{lib.point | none}`. Such a union is a pattern, never a plain value; a union of unknown names alone may be a selector like `{heading | figure}`. A single literal, `{none}`, or any other name is a default. For each typed parameter it keeps, the command prints a note, in case the type was meant as a default; then write `x = int`. Annotate a file with `// @edition fork` to have the command skip its parameters entirely.
 
@@ -291,7 +291,7 @@ With a `{type}` declaration, you can define your own type. It consists of the `{
 #(p is point)
 ```
 
-A positional parameter is a required field. A named parameter is an optional field whose value is the default if a call doesn't set it. Fields can have @reference:scripting:type-hints[type hints], which are checked and applied when an instance is created. A type cannot have an argument sink or destructure its parameters. As with other content, `{p.fields()}` returns the fields that were set and `{p.has("x")}` checks for one.
+A positional parameter is a required field. A call can also pass it by name, as in `{point(y: 2, x: 1)}`, and one typed as optional, like `{note: str?}`, can be left out and is `{none}` then. Optional fields come after the required ones. A named parameter is an optional field whose value is the default if a call doesn't set it. Fields can have @reference:scripting:type-hints[type hints], which are checked and applied when an instance is created. A type cannot have an argument sink or destructure its parameters. As with other content, `{p.fields()}` returns the fields that were set and `{p.has("x")}` checks for one.
 
 The optional body of a type, written as a code block after the fields, defines its scope. Every binding in it can be accessed on the type, and every function in it can be called as a method on an instance, which is then passed as the first argument. Within the body, the type is available under its name.
 

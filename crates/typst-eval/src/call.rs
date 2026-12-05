@@ -14,7 +14,7 @@ use typst_library::introspection::Introspector;
 use typst_library::math::LrElem;
 use typst_library::{Library, World};
 use typst_syntax::ast::{self, AstNode};
-use typst_syntax::{DiagSpan, LinkedNode, Span, Spanned, SyntaxNode};
+use typst_syntax::{DiagSpan, Edition, LinkedNode, Span, Spanned, SyntaxNode};
 use typst_utils::{LazyHash, Protected};
 
 use crate::code::eval_chain_link;
@@ -900,6 +900,7 @@ impl Eval for ast::Closure<'_> {
                 .children()
                 .filter(|p| matches!(p, ast::Param::Pos(_)))
                 .count(),
+            edition: vm.edition,
             params_span: self.params().span(),
             group: None,
         };
@@ -951,7 +952,7 @@ pub fn eval_closure(
     };
 
     // Prepare VM.
-    let mut vm = Vm::new(engine, context, scopes, body.span());
+    let mut vm = Vm::new(engine, context, scopes, body.span(), closure.edition);
     vm.in_function = true;
 
     // Provide the closure itself for recursive calls.
@@ -966,8 +967,16 @@ pub fn eval_closure(
         }
     }
 
+    // A positional parameter can also be passed by name, and one typed as
+    // `T?` can be left out. Positional arguments go to the parameters that are
+    // not passed by name, in order. The optional ones come last, so they get
+    // what is left.
+    let bindings = pos_bindings(closure, params, &args);
+    let slots = bindings.iter().filter(|b| **b != PosBinding::Named).count();
     let num_pos_args = args.to_pos().len();
-    let sink_size = num_pos_args.checked_sub(closure.num_pos_params);
+    let sink_size = num_pos_args.checked_sub(slots);
+    let mut bindings = bindings.into_iter();
+    let mut by_name = None;
 
     let styles = context.styles().ok();
     let mut sink = None;
@@ -981,9 +990,23 @@ pub fn eval_closure(
                 if let ast::Pattern::Typed(typed) = pattern {
                     pattern = typed.pattern();
                 }
+                let binding = bindings.next().unwrap();
                 match pattern {
                     ast::Pattern::Normal(ast::Expr::Ident(ident)) => {
-                        let value = expect_hinted(&mut args, &ident, hint, styles)?;
+                        let value = match binding {
+                            PosBinding::Named => {
+                                by_name.get_or_insert(ident);
+                                named_hinted(&mut args, &ident, hint, styles)?
+                                    .unwrap_or_default()
+                            }
+                            PosBinding::Optional if !has_positional(&args) => Value::None,
+                            PosBinding::Optional => {
+                                expect_hinted(&mut args, &ident, hint, styles)?
+                            }
+                            PosBinding::Required => {
+                                expect_hinted(&mut args, &ident, hint, styles)?
+                            }
+                        };
                         vm.define(ident, value);
                     }
                     pattern => {
@@ -1002,13 +1025,7 @@ pub fn eval_closure(
             ast::Param::Named(named) => {
                 let name = named.name();
                 let default = defaults.next().unwrap();
-                let value = match hint {
-                    None => args.named::<Value>(&name)?,
-                    Some(hint) => args
-                        .named::<Spanned<Value>>(&name)?
-                        .map(|arg| hint.cast(arg.v, styles).at(arg.span))
-                        .transpose()?,
-                };
+                let value = named_hinted(&mut args, &name, hint, styles)?;
                 vm.define(name, value.unwrap_or_else(|| default.clone()));
             }
         }
@@ -1032,6 +1049,15 @@ pub fn eval_closure(
     }
 
     // Ensure all arguments have been used.
+    if let Some(name) = by_name
+        && let Some(arg) = args.items.iter().find(|arg| arg.name.is_none())
+    {
+        bail!(
+            arg.span,
+            "unexpected argument";
+            hint: "`{}` is already passed by name", name.as_str()
+        );
+    }
     args.finish()?;
 
     // Handle control flow.
@@ -1094,6 +1120,69 @@ fn return_error(
     }
 
     Err::<(), _>(error).at(span).unwrap_err()
+}
+
+/// How a positional parameter of a closure gets its value in a call.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+enum PosBinding {
+    /// From the next positional argument.
+    Required,
+    /// From the next positional argument if there is one, and otherwise
+    /// `none`. Parameters typed as `T?` are optional.
+    Optional,
+    /// From the named argument with the parameter's name.
+    Named,
+}
+
+/// How each positional parameter of the closure gets its value from the
+/// arguments, in parameter order.
+fn pos_bindings(closure: &Closure, params: ast::Params, args: &Args) -> Vec<PosBinding> {
+    params
+        .children()
+        .filter_map(|param| {
+            let ast::Param::Pos(pattern) = param else { return None };
+            let (pattern, optional) = match pattern {
+                ast::Pattern::Typed(typed) => {
+                    (typed.pattern(), matches!(typed.hint(), ast::Expr::OptionalType(_)))
+                }
+                pattern => (pattern, false),
+            };
+            let ast::Pattern::Normal(ast::Expr::Ident(ident)) = pattern else {
+                return Some(PosBinding::Required);
+            };
+            Some(if closure.edition == Edition::Fork && is_named(args, &ident) {
+                PosBinding::Named
+            } else if optional {
+                PosBinding::Optional
+            } else {
+                PosBinding::Required
+            })
+        })
+        .collect()
+}
+
+/// Whether the arguments contain a positional argument.
+fn has_positional(args: &Args) -> bool {
+    args.items.iter().any(|arg| arg.name.is_none())
+}
+
+/// Whether the arguments contain a named argument with the given name.
+fn is_named(args: &Args, name: &str) -> bool {
+    args.items.iter().any(|arg| arg.name.as_deref() == Some(name))
+}
+
+/// Takes the named argument with the given name, cast through the parameter's
+/// type hint.
+fn named_hinted(
+    args: &mut Args,
+    name: &str,
+    hint: Option<&Pattern>,
+    styles: Option<StyleChain>,
+) -> SourceResult<Option<Value>> {
+    let Some(hint) = hint else { return args.named(name) };
+    args.named::<Spanned<Value>>(name)?
+        .map(|arg| hint.cast(arg.v, styles).at(arg.span))
+        .transpose()
 }
 
 /// Takes the next positional argument, cast through the parameter's type hint.

@@ -496,6 +496,7 @@ impl Eval for ast::Contextual<'_> {
             returns: None,
             captured,
             num_pos_params: 0,
+            edition: vm.edition,
             params_span: Span::detached(),
             group: None,
         };

@@ -26,6 +26,7 @@ pub struct Source(Arc<LazyHash<SourceInner>>);
 #[derive(Clone, Hash)]
 struct SourceInner {
     id: FileId,
+    edition: Edition,
     root: SyntaxNode,
     lines: Lines<String>,
 }
@@ -37,14 +38,31 @@ impl Source {
         let text: String = text.into();
         #[cfg(feature = "timing")]
         let _scope = typst_timing::TimingScope::new("create source");
-        let mut root = parse_edition(&text, Edition::of(Some(id), &text));
+        let edition = Edition::of(Some(id), &text);
+        let mut root = parse_edition(&text, edition);
         root.numberize(id, Span::FULL).unwrap();
-        Self(Arc::new(LazyHash::new(SourceInner { id, lines: Lines::new(text), root })))
+        Self(Arc::new(LazyHash::new(SourceInner {
+            id,
+            edition,
+            lines: Lines::new(text),
+            root,
+        })))
     }
 
-    /// Create a new source file with an already created syntax tree.
-    pub fn with_root(id: FileId, text: String, root: SyntaxNode) -> Self {
-        Self(Arc::new(LazyHash::new(SourceInner { id, lines: Lines::new(text), root })))
+    /// Create a new source file with an already created syntax tree, parsed
+    /// in the given edition.
+    pub fn with_root(
+        id: FileId,
+        text: String,
+        root: SyntaxNode,
+        edition: Edition,
+    ) -> Self {
+        Self(Arc::new(LazyHash::new(SourceInner {
+            id,
+            edition,
+            lines: Lines::new(text),
+            root,
+        })))
     }
 
     /// The root node of the file's untyped syntax tree.
@@ -55,6 +73,11 @@ impl Source {
     /// The id of the source file.
     pub fn id(&self) -> FileId {
         self.0.id
+    }
+
+    /// The edition the file is parsed in.
+    pub fn edition(&self) -> Edition {
+        self.0.edition
     }
 
     /// The whole source as a string slice.
@@ -109,7 +132,8 @@ impl Source {
         let text = inner.lines.text();
 
         if in_first_line && (was_annotated || Edition::annotation(text).is_some()) {
-            inner.root = parse_edition(text, Edition::of(Some(inner.id), text));
+            inner.edition = Edition::of(Some(inner.id), text);
+            inner.root = parse_edition(text, inner.edition);
             inner.root.numberize(inner.id, Span::FULL).unwrap();
             return 0..text.len();
         }

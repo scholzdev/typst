@@ -1743,6 +1743,7 @@ fn params(p: &mut Parser) {
 
         let mut seen = FxHashSet::default();
         let mut sink = false;
+        let mut optional = false;
 
         while !p.current().is_terminator() {
             if !p.at_set(set::PARAM) {
@@ -1750,7 +1751,25 @@ fn params(p: &mut Parser) {
                 continue;
             }
 
+            let param_m = p.marker();
             param(p, &mut seen, &mut sink);
+
+            // Positional arguments fill the positional parameters in order, so
+            // the ones that can be left out must come last.
+            match p[param_m].kind() {
+                SyntaxKind::Named | SyntaxKind::Spread => {}
+                SyntaxKind::TypedPattern if is_optional_typed(&p[param_m]) => {
+                    optional = true;
+                }
+                _ if optional => {
+                    p[param_m]
+                        .convert_to_error("a required parameter cannot follow an optional one");
+                    p[param_m].hint(
+                        "put the optional parameters last, as in `(name: str, age: int?)`",
+                    );
+                }
+                _ => {}
+            }
 
             if !p.current().is_terminator() {
                 p.expect(SyntaxKind::Comma);
@@ -1760,6 +1779,14 @@ fn params(p: &mut Parser) {
         p.expect_closing_delimiter(m, SyntaxKind::RightParen);
     });
     p.wrap(m, SyntaxKind::Params);
+}
+
+/// Whether the typed parameter is declared optional: `age: int?`.
+fn is_optional_typed(node: &SyntaxNode) -> bool {
+    node.children()
+        .find(|child| child.kind() == SyntaxKind::TypeHint)
+        .and_then(|hint| hint.children().rev().find(|child| !child.kind().is_trivia()))
+        .is_some_and(|ty| ty.kind() == SyntaxKind::OptionalType)
 }
 
 /// Parses a single parameter in a parameter list.

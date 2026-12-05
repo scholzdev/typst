@@ -9,7 +9,7 @@ use std::sync::{Arc, LazyLock};
 use comemo::{Tracked, TrackedMut};
 use ecow::{EcoString, eco_format};
 
-use typst_syntax::{Span, Spanned, SyntaxNode, ast};
+use typst_syntax::{Edition, Span, Spanned, SyntaxNode, ast};
 use typst_utils::{DefSite, LazyHash, Static, singleton};
 
 use crate::diag::{
@@ -79,6 +79,24 @@ use crate::foundations::{
 /// after a colon, as in `x: int` or `x: int = 1`. See
 /// @reference:scripting:type-hints[type hints] and, for files written in
 /// upstream Typst's syntax, @reference:scripting:editions[editions].
+///
+/// A call can pass any parameter by name, also a positional one, as in
+/// `greet(name: "Ada")`. A positional parameter whose type is optional, like
+/// `age: int?`, can be left out and is `{none}` then. Such optional parameters
+/// must come after the required positional ones, because the positional
+/// arguments go to the positional parameters that are not passed by name, in
+/// order.
+///
+/// ```example
+/// #let greet(name: str, age: int?) = {
+///   name
+///   if age != none [ (#age)]
+/// }
+///
+/// #greet("Ada") \
+/// #greet("Ada", 36) \
+/// #greet(age: 41, name: "Alan")
+/// ```
 ///
 /// The right-hand side of a function binding is the function body, which can be
 /// a block or any other expression. It defines the function's return value and
@@ -799,7 +817,11 @@ impl ParamInfo {
     pub fn named(&self) -> bool {
         match self {
             Self::Native(info) => info.named,
-            Self::Closure(info) => matches!(&info.v, ClosureParamInfo::Named { .. }),
+            Self::Closure(info) => matches!(
+                &info.v,
+                ClosureParamInfo::Named { .. }
+                    | ClosureParamInfo::Pos { name: Some(_), by_name: true, .. }
+            ),
             Self::Plugin => false,
         }
     }
@@ -817,7 +839,9 @@ impl ParamInfo {
     pub fn required(&self) -> bool {
         match self {
             Self::Native(info) => info.required,
-            Self::Closure(info) => matches!(&info.v, ClosureParamInfo::Pos { .. }),
+            Self::Closure(info) => {
+                matches!(&info.v, ClosureParamInfo::Pos { optional: false, .. })
+            }
             Self::Plugin => false,
         }
     }
@@ -953,6 +977,9 @@ pub struct Closure {
     pub captured: Scope,
     /// The number of positional parameters in the closure.
     pub num_pos_params: usize,
+    /// The edition of the code that defines the closure. In the fork's
+    /// edition, positional parameters can also be passed by name.
+    pub edition: Edition,
     /// The span of the function parameters.
     pub params_span: Span,
     /// The group of function definitions this closure calls into, with its
@@ -975,6 +1002,7 @@ impl Hash for Closure {
             returns,
             captured,
             num_pos_params,
+            edition,
             params_span,
             group: _,
         } = self;
@@ -984,6 +1012,7 @@ impl Hash for Closure {
         returns.hash(state);
         captured.hash(state);
         num_pos_params.hash(state);
+        edition.hash(state);
         params_span.hash(state);
     }
 }
@@ -1017,8 +1046,10 @@ impl Closure {
             let hint = hints.next().cloned().flatten();
             let info = match param {
                 ast::Param::Pos(mut pattern) => {
+                    let mut optional = false;
                     if let ast::Pattern::Typed(typed) = pattern {
                         pattern = typed.pattern();
+                        optional = matches!(typed.hint(), ast::Expr::OptionalType(_));
                     }
                     ClosureParamInfo::Pos {
                         name: match pattern {
@@ -1028,6 +1059,8 @@ impl Closure {
                             _ => None,
                         },
                         hint,
+                        by_name: self.edition == Edition::Fork,
+                        optional,
                     }
                 }
                 ast::Param::Spread(spread) => ClosureParamInfo::Sink {
@@ -1113,8 +1146,9 @@ impl ClosureGroup {
 #[derive(Debug, Clone)]
 pub enum ClosureParamInfo {
     /// A positional parameter. It might have a name, but it could also be a
-    /// pattern.
-    Pos { name: Option<EcoString>, hint: Option<Pattern> },
+    /// pattern. With a name, it can also be passed by name if `by_name` is
+    /// set. It is optional and `none` when left out if it is typed as `T?`.
+    Pos { name: Option<EcoString>, hint: Option<Pattern>, by_name: bool, optional: bool },
     /// A sink parameter. Might have a name, but could also just be a discarding
     /// sink.
     Sink { name: Option<EcoString>, hint: Option<Pattern> },

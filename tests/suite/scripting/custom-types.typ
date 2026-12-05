@@ -330,3 +330,21 @@
 #test(outer, (1, 1.5))
 #test(inner.at(0), "x")
 #test(repr(inner.at(1)), "c.q")
+
+--- custom-type-fields-by-name eval ---
+#type person(name: str, age: int?, title: str = "")
+#test(person("Ada").age, none)
+#test(person("Ada", 3).age, 3)
+#test(person(age: 4, name: "Bob").name, "Bob")
+#enum shape(circle(r: length), empty)
+#test(shape.circle(r: 2pt).r, 2pt)
+
+--- custom-type-optional-field-before-required eval ---
+// Error: 18-24 a required parameter cannot follow an optional one
+// Hint: 18-24 put the optional parameters last, as in `(name: str, age: int?)`
+#type t(a: int?, b: int)
+
+--- custom-type-fields-by-name-missing eval ---
+#type person(name: str, age: int?)
+// Error: 2-10 missing argument: name
+#person()

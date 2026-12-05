@@ -4,7 +4,7 @@ use typst::foundations::{
     WorldBindingExt,
 };
 use typst::syntax::ast::AstNode;
-use typst::syntax::{LinkedNode, Span, ast};
+use typst::syntax::{Edition, LinkedNode, Span, ast};
 use typst_doc::comment::{CommentStyle, DocComment};
 
 use crate::IdeWorld;
@@ -218,13 +218,22 @@ impl Signature {
                 .map(|comment| Docs::Comment { body: comment.body, signature: None }),
         };
 
+        // Fields of a type can always be passed by name, positional parameters
+        // of a function only in the fork's edition.
+        let by_name = settable
+            || match node.span().id() {
+                Some(id) => {
+                    world.source(id).is_ok_and(|source| source.edition() == Edition::Fork)
+                }
+                None => true,
+            };
         let mut infos = func.into_iter().flat_map(|func| func.params());
         let params = params
             .children()
             .map(|param| {
                 let info = infos.next();
                 let linked = node.find(param.span());
-                syntax_param(param, linked.as_ref(), settable, info)
+                syntax_param(param, linked.as_ref(), settable, by_name, info)
             })
             .collect();
 
@@ -242,7 +251,8 @@ impl Signature {
                 named: info.named(),
                 variadic: info.variadic(),
                 required: info.required(),
-                settable: info.settable() || (func.to_custom().is_some() && info.named()),
+                settable: info.settable()
+                    || (func.to_custom().is_some() && info.default().is_some()),
                 ty: match &info {
                     ParamInfo::Native(native) => Some(cast_text(&native.input)),
                     ParamInfo::Closure(closure) => closure.v.hint().map(Repr::repr),
@@ -359,17 +369,21 @@ fn type_def_method(world: &dyn IdeWorld, span: Span, name: &str) -> Option<Signa
     })
 }
 
-/// A parameter read from syntax.
+/// A parameter read from syntax. With `by_name`, a positional parameter can
+/// also be passed by name.
 fn syntax_param(
     param: ast::Param,
     linked: Option<&LinkedNode>,
     settable: bool,
+    by_name: bool,
     info: Option<ParamInfo>,
 ) -> SignatureParam {
-    let (name, named, variadic, default) = match param {
+    let (name, positional, named, required, default) = match param {
         ast::Param::Pos(mut pattern) => {
+            let mut optional = false;
             if let ast::Pattern::Typed(typed) = pattern {
                 pattern = typed.pattern();
+                optional = matches!(typed.hint(), ast::Expr::OptionalType(_));
             }
             let name = match pattern {
                 ast::Pattern::Normal(ast::Expr::Ident(ident)) => {
@@ -377,25 +391,34 @@ fn syntax_param(
                 }
                 _ => None,
             };
-            (name, false, false, None)
+            let named = by_name && name.is_some();
+            (name, true, named, !optional, None)
         }
-        ast::Param::Named(named) => {
-            (Some(named.name().get().clone()), true, false, Some(text(named.expr())))
-        }
-        ast::Param::Spread(spread) => {
-            (spread.sink_ident().map(|ident| ident.get().clone()), false, true, None)
-        }
+        ast::Param::Named(named) => (
+            Some(named.name().get().clone()),
+            false,
+            true,
+            false,
+            Some(text(named.expr())),
+        ),
+        ast::Param::Spread(spread) => (
+            spread.sink_ident().map(|ident| ident.get().clone()),
+            true,
+            false,
+            false,
+            None,
+        ),
     };
 
     let comment = linked.and_then(|node| DocComment::collect(node, CommentStyle::Any));
     let hint = param.hint();
     SignatureParam {
         name,
-        positional: !named,
+        positional,
         named,
-        variadic,
-        required: !named && !variadic,
-        settable: settable && named,
+        variadic: matches!(param, ast::Param::Spread(_)),
+        required,
+        settable: settable && default.is_some(),
         ty: hint.map(text).or_else(|| comment.as_ref()?.ty.clone()),
         default,
         docs: comment

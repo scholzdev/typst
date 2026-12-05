@@ -85,3 +85,54 @@
 --- issue-1351-parameter-dictionary eval ---
 // Error: 17-22 expected pattern, found string
 #let foo((test: "bar")) = {}
+
+--- params-positional-by-name eval ---
+#let greet(name: str, age: int?) = (name, age)
+#test(greet("Ada"), ("Ada", none))
+#test(greet("Ada", 36), ("Ada", 36))
+#test(greet(name: "Ada"), ("Ada", none))
+#test(greet(age: 41, name: "Alan"), ("Alan", 41))
+#test(greet("Ada", age: 36), ("Ada", 36))
+#let pick(a: int, b: int?, c: int?) = (a, b, c)
+#test(pick(1), (1, none, none))
+#test(pick(1, 2), (1, 2, none))
+#test(pick(1, c: 3), (1, none, 3))
+#let tail(a: int?, ..rest) = (a, rest.pos())
+#test(tail(), (none, ()))
+#test(tail(1, 2), (1, (2,)))
+#let first(x, ..rest) = (x, rest.pos())
+#test(first(1, x: 2), (2, (1,)))
+#let maybe(x: int?) = x
+#test(maybe(), none)
+#test(maybe(x: none), none)
+
+--- params-positional-by-name-missing eval ---
+#let greet(name: str, age: int?) = name
+// Error: 2-9 missing argument: name
+#greet()
+
+--- params-positional-by-name-twice eval ---
+#let greet(name: str) = name
+// Error: 8-11 unexpected argument
+// Hint: 8-11 `name` is already passed by name
+#greet("a", name: "b")
+
+--- params-positional-by-name-type eval ---
+#let greet(name: str) = name
+// Error: 14-15 expected string, found integer
+#greet(name: 1)
+
+--- params-optional-before-required eval ---
+// Error: 17-23 a required parameter cannot follow an optional one
+// Hint: 17-23 put the optional parameters last, as in `(name: str, age: int?)`
+#let f(a: int?, b: int) = a
+
+--- params-optional-before-pattern eval ---
+// Error: 17-23 a required parameter cannot follow an optional one
+// Hint: 17-23 put the optional parameters last, as in `(name: str, age: int?)`
+#let f(a: int?, (x, y), b = 1) = a
+
+--- params-optional-too-many eval ---
+#let f(a: int?) = a
+// Error: 7-8 unexpected argument
+#f(1, 2)

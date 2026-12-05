@@ -55,3 +55,12 @@
 // @edition 2027
 #let f(x = 1) = x
 #test(f(), 1)
+
+--- edition-typst-positional-not-by-name eval ---
+// @edition typst
+#let g(x, ..rest) = (x, rest.named())
+#test(g(1, x: 2), (1, (x: 2)))
+#let h(x) = x
+// Error: 4-8 the argument `x` is positional
+// Hint: 4-8 try removing `x:`
+#h(x: 1)
