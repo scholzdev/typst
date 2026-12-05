@@ -41,6 +41,7 @@ pub fn is_blocky(expr: Expr) -> bool {
         expr,
         Expr::CodeBlock(_)
             | Expr::Conditional(_)
+            | Expr::Try(_)
             | Expr::WhileLoop(_)
             | Expr::ForLoop(_)
             | Expr::Contextual(_)

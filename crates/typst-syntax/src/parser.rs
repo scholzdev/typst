@@ -710,10 +710,12 @@ fn code_primary(p: &mut Parser, atomic: bool) {
     let m = p.marker();
     match p.current() {
         SyntaxKind::Ident => {
-            let unset = p.current_text() == "unset";
+            let text = p.current_text();
             p.eat();
-            if unset && p.at(SyntaxKind::Ident) && !p.had_newline() {
+            if text == "unset" && p.at(SyntaxKind::Ident) && !p.had_newline() {
                 unset_rule(p, m);
+            } else if text == "try" && at_try_body(p, atomic) {
+                try_expr(p, m);
             } else if !atomic && !p.arrow_ends_expr && p.at(SyntaxKind::Arrow) {
                 p.wrap(m, SyntaxKind::Params);
                 p.assert(SyntaxKind::Arrow);
@@ -956,6 +958,41 @@ fn unset_rule(p: &mut Parser, m: Marker) {
         code_expr(p);
     }
     p.wrap(m, SyntaxKind::UnsetRule);
+}
+
+/// Whether the token after a `try` identifier starts the body of a try-catch
+/// expression: a block on the same line. A content block must not directly
+/// follow, as `try[..]` calls a function named `try`. In code, `try catch` is
+/// also a try-catch expression, with a missing body.
+fn at_try_body(p: &Parser, atomic: bool) -> bool {
+    !p.had_newline()
+        && (p.at(SyntaxKind::LeftBrace)
+            || (p.at(SyntaxKind::LeftBracket) && p.had_trivia())
+            || (!atomic && p.at_catch()))
+}
+
+/// Parses the rest of a try-catch expression after the `try` identifier, which
+/// the node at the marker holds: `try { x } catch e { y }`.
+///
+/// `try` and `catch` are no keywords, so that they stay usable as identifiers.
+/// `try` starts a try-catch expression only if a block follows on the same
+/// line, which was a syntax error in code before.
+fn try_expr(p: &mut Parser, m: Marker) {
+    p[m].convert_to_kind(SyntaxKind::Try);
+    block(p);
+    if p.at_catch() {
+        p.convert_and_eat(SyntaxKind::Catch);
+        if p.at(SyntaxKind::Ident) {
+            p.eat();
+        } else if p.current().is_keyword() {
+            p.expect(SyntaxKind::Ident);
+        }
+        block(p);
+    } else {
+        p.expected("keyword `catch`");
+        p.hint("a `try` block must be followed by `catch` and a block that handles its errors");
+    }
+    p.wrap(m, SyntaxKind::TryExpr);
 }
 
 /// Parses a contextual expression: `context text.lang`.
@@ -2092,6 +2129,19 @@ impl<'s> Parser<'s> {
     /// The current token's text.
     fn current_text(&self) -> &'s str {
         &self.text[self.token.start..self.current_end()]
+    }
+
+    /// Whether the current token is the `catch` of a try-catch expression. Like
+    /// `else`, it may start a new line in code.
+    fn at_catch(&self) -> bool {
+        let continues = match self.token.kind {
+            SyntaxKind::Ident => true,
+            SyntaxKind::End => self.nl_mode == AtNewline::ContextualContinue,
+            _ => false,
+        };
+        continues
+            && self.token.node.kind() == SyntaxKind::Ident
+            && self.token.node.leaf_text() == "catch"
     }
 
     /// The offset into `text` of the current token's start.

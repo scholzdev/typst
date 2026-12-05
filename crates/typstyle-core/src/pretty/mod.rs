@@ -281,6 +281,7 @@ impl<'a> PrettyPrinter<'a> {
             Expr::LoopContinue(_) => self.convert_literal("continue"),
             Expr::FuncReturn(r) => self.convert_return(ctx, r),
             Expr::Match(m) => self.convert_match(ctx, m),
+            Expr::Try(t) => self.convert_try(ctx, t),
         }
     }
 

@@ -443,6 +443,10 @@ pub struct SourceDiagnostic {
     /// - When a span is given, the hint is related to a secondary piece of code
     ///   and will be annotated at that code.
     pub hints: EcoVec<Spanned<EcoString, DiagSpan>>,
+    /// Whether a `try` expression lets this error propagate instead of
+    /// catching it, because it reports a limit of the engine, such as the
+    /// maximum call depth, rather than a mistake that code can handle.
+    pub uncatchable: bool,
 }
 
 /// The severity of a [`SourceDiagnostic`].
@@ -465,6 +469,7 @@ impl SourceDiagnostic {
             trace: eco_vec![],
             message: message.into(),
             hints: eco_vec![],
+            uncatchable: false,
         }
     }
 
@@ -476,6 +481,7 @@ impl SourceDiagnostic {
             trace: eco_vec![],
             message: message.into(),
             hints: eco_vec![],
+            uncatchable: false,
         }
     }
 
@@ -487,7 +493,14 @@ impl SourceDiagnostic {
             trace: eco_vec![],
             message: message.into(),
             hints: eco_vec![],
+            uncatchable: false,
         }
+    }
+
+    /// Marks the error as one that `try` does not catch.
+    pub fn uncatchable(mut self) -> Self {
+        self.uncatchable = true;
+        self
     }
 
     /// Adds a single hint to the diagnostic.
@@ -542,6 +555,7 @@ impl From<SyntaxDiagnostic> for SourceDiagnostic {
             message,
             trace: eco_vec![],
             hints,
+            uncatchable: false,
         }
     }
 }

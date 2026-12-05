@@ -669,6 +669,25 @@ mod tests {
             Incr("{ match x { y if y > 0 => 2 } }"),
         );
         test("a #if let (x, y) = p [b] c", Edit::After("b"), "d", Incr("[bd]"));
+        test("a #try [b] catch e [x] d", Edit::After("x"), "y", Incr("[xy]"));
+        test(
+            "#{ try { 1 } catch e { e } }",
+            Edit::After("{ 1"),
+            " + x",
+            Incr("{ 1 + x }"),
+        );
+        test(
+            "#{ try { 1 } catch { 2 } }",
+            Edit::After("catch"),
+            " e",
+            Incr("{ try { 1 } catch e { 2 } }"),
+        );
+        test(
+            "a\n\n#try [b] c\n\nd",
+            Edit::After("[b]"),
+            " catch [x]",
+            Incr("a\n\n#try [b] catch [x] c\n\n"),
+        );
         test(
             "#{ if p { 1 } }",
             Edit::After("if"),

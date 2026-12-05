@@ -379,6 +379,8 @@ pub enum Expr<'a> {
     Conditional(Conditional<'a>),
     /// A match expression: `match x { 0 => "zero", n => "other" }`.
     Match(MatchExpr<'a>),
+    /// A try-catch expression: `try { x } catch e { y }`.
+    Try(TryExpr<'a>),
     /// A while loop: `while x { y }`.
     WhileLoop(WhileLoop<'a>),
     /// A for loop: `for x in y { z }`.
@@ -476,6 +478,7 @@ impl<'a> AstNode<'a> for Expr<'a> {
             SyntaxKind::Contextual => Some(Self::Contextual(Contextual(node))),
             SyntaxKind::Conditional => Some(Self::Conditional(Conditional(node))),
             SyntaxKind::MatchExpr => Some(Self::Match(MatchExpr(node))),
+            SyntaxKind::TryExpr => Some(Self::Try(TryExpr(node))),
             SyntaxKind::WhileLoop => Some(Self::WhileLoop(WhileLoop(node))),
             SyntaxKind::ForLoop => Some(Self::ForLoop(ForLoop(node))),
             SyntaxKind::ModuleImport => Some(Self::ModuleImport(ModuleImport(node))),
@@ -550,6 +553,7 @@ impl<'a> AstNode<'a> for Expr<'a> {
             Self::Contextual(v) => v.to_untyped(),
             Self::Conditional(v) => v.to_untyped(),
             Self::Match(v) => v.to_untyped(),
+            Self::Try(v) => v.to_untyped(),
             Self::WhileLoop(v) => v.to_untyped(),
             Self::ForLoop(v) => v.to_untyped(),
             Self::ModuleImport(v) => v.to_untyped(),
@@ -593,6 +597,7 @@ impl Expr<'_> {
                 | Self::Contextual(_)
                 | Self::Conditional(_)
                 | Self::Match(_)
+                | Self::Try(_)
                 | Self::WhileLoop(_)
                 | Self::ForLoop(_)
                 | Self::ModuleImport(_)
@@ -2895,6 +2900,40 @@ impl<'a> MatchArm<'a> {
             .skip_while(|&c| c.kind() != SyntaxKind::Arrow)
             .find_map(SyntaxNode::cast)
             .unwrap_or_else(Expr::placeholder)
+    }
+}
+
+node! {
+    /// A try-catch expression: `try { x } catch e { y }` or
+    /// `try { x } catch { y }`.
+    struct TryExpr
+}
+
+impl<'a> TryExpr<'a> {
+    /// The block whose errors are caught.
+    pub fn body(self) -> Expr<'a> {
+        self.0.cast_first()
+    }
+
+    /// The name the caught error is bound to in the catch block.
+    pub fn binding(self) -> Option<Ident<'a>> {
+        self.catch_part().find_map(SyntaxNode::cast)
+    }
+
+    /// The block to evaluate if the try block fails.
+    pub fn catch_body(self) -> Expr<'a> {
+        self.catch_part()
+            .filter(|c| c.kind() != SyntaxKind::Ident)
+            .find_map(SyntaxNode::cast)
+            .unwrap_or_else(Expr::placeholder)
+    }
+
+    /// The children after the `catch` keyword.
+    fn catch_part(self) -> impl Iterator<Item = &'a SyntaxNode> {
+        self.0
+            .children()
+            .skip_while(|&c| c.kind() != SyntaxKind::Catch)
+            .skip(1)
     }
 }
 

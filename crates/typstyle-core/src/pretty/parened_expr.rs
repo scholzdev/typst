@@ -92,6 +92,7 @@ fn is_paren_needed(expr: Expr<'_>) -> bool {
             | Expr::Dict(_)
             | Expr::Conditional(_)
             | Expr::Match(_)
+            | Expr::Try(_)
             | Expr::WhileLoop(_)
             | Expr::ForLoop(_)
             | Expr::Contextual(_)

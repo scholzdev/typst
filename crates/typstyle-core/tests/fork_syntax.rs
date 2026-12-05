@@ -1,7 +1,8 @@
 //! Tests for the syntax this fork adds to Typst: `match` expressions,
 //! or-patterns, typed patterns, `is` type hints, the `is`, `is not`, and
 //! `|` operators, revoke and unset rules, `let type` definitions, and
-//! `if let` and `while let` with their shorthand `if let a.b`.
+//! `if let` and `while let` with their shorthand `if let a.b`, and `try`
+//! expressions.
 
 use typstyle_core::{Config, Typstyle};
 
@@ -247,5 +248,20 @@ fn if_let_shorthand() {
         80,
         "#{while let node.next{out.push(node);node=next}}",
         "#{\n  while let node.next {\n    out.push(node)\n    node = next\n  }\n}\n",
+    );
+}
+
+#[test]
+fn try_catch() {
+    check(
+        80,
+        "#let x=try{json(\"a.json\")}catch e{(:)}",
+        "#let x = try { json(\"a.json\") } catch e { (:) }\n",
+    );
+    check(80, "#try [#f()]   catch    [fallback]", "#try [#f()] catch [fallback]\n");
+    check(
+        80,
+        "#{try{let a=1;f(a)}\ncatch err{err.message}}",
+        "#{\n  try {\n    let a = 1\n    f(a)\n  } catch err { err.message }\n}\n",
     );
 }

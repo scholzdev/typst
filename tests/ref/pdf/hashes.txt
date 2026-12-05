@@ -2348,6 +2348,7 @@ b5d99fa7c67548ebaecd08a9ec1d6e38 transform-skew-both-axes
 858360a369a84484d6de373be1fa1c42 transform-tex-logo
 31188c0bc33d0f0c3c4fb9c7e2632d73 trim-weak-space-line-beginning
 67a750177c2c349a74a5ff5794f45783 trim-weak-space-line-end
+d2098f8c2edb820ccae8e14aac8cd3dc try-catch-markup
 67912bf5222f60226ddd6295c9b64331 underline-background
 528aa121bf9a527fb0e2d7c22efe5ceb underline-overline-strike
 42b40f7520388ae5818c470a10d220aa underline-stroke-folding

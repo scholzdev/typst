@@ -150,6 +150,14 @@ fn test_unused_binding() {
     );
     assert_eq!(lint("#let (a, b) = (1, 2)\n#a"), [lint_found("unused-binding", "b")]);
     assert_eq!(
+        lint("#let e = 1\n#try { 2 } catch e [#e]"),
+        [lint_found("unused-binding", "e")]
+    );
+    assert_eq!(
+        lint("#try { let x = 1; panic() } catch { 0 }"),
+        [lint_found("unused-binding", "x")]
+    );
+    assert_eq!(
         lint("#let a = 1\n#if let a = 2 [#a]"),
         [lint_found("unused-binding", "a")]
     );
@@ -166,6 +174,8 @@ fn test_unused_binding() {
 #[test]
 fn test_used_binding() {
     assert_eq!(lint("#{ let x = 1; x }"), []);
+    assert_eq!(lint("#let x = 1\n#try { x } catch e [#e]"), []);
+    assert_eq!(lint("#let y = 1\n#try { panic() } catch { y }"), []);
     assert_eq!(lint("#{ let x = 1; let x = x + 1; x }"), []);
     assert_eq!(lint("#let alpha2 = 1\n$alpha2$"), []);
     assert_eq!(lint("#let point = (x: 1)\n$point.x$"), []);

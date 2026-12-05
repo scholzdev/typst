@@ -1240,6 +1240,12 @@ fn code_completions(ctx: &mut CompletionContext, hash: bool) {
     );
 
     ctx.snippet_completion(
+        "try-catch expression",
+        "try {\n\t${}\n} catch ${error} {\n\t${}\n}",
+        "Computes or inserts something, with a fallback if it fails.",
+    );
+
+    ctx.snippet_completion(
         "match expression",
         "match ${value} {\n\t${pattern} => ${},\n\t_ => ${},\n}",
         "Computes or inserts something based on which pattern a value matches.",
@@ -1974,6 +1980,7 @@ mod tests {
             "if conditional",
             "if-let conditional",
             "match expression",
+            "try-catch expression",
             "while-let loop",
         ]);
         test("#i", -1).must_include(["int", "if conditional"]);

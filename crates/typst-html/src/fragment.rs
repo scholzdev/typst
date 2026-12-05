@@ -1,6 +1,6 @@
 use comemo::{Track, Tracked, TrackedMut};
 use ecow::EcoVec;
-use typst_library::diag::{At, SourceResult};
+use typst_library::diag::SourceResult;
 use typst_library::engine::{Engine, Route, Sink, Traced};
 use typst_library::foundations::{Content, StyleChain};
 use typst_library::introspection::{Introspector, Locator, LocatorLink, SplitLocator};
@@ -63,7 +63,7 @@ fn html_block_fragment_impl(
         route: Route::extend(route),
     };
 
-    engine.route.check_html_depth().at(content.span())?;
+    engine.route.check_html_depth(content.span())?;
 
     let arenas = Arenas::default();
     let children = realize_fragment(&mut engine, &mut locator, &arenas, content, styles)?;
@@ -94,7 +94,7 @@ pub fn html_inline_fragment(
     whitespace: Whitespace,
 ) -> SourceResult<EcoVec<HtmlNode>> {
     engine.route.increase();
-    engine.route.check_html_depth().at(content.span())?;
+    engine.route.check_html_depth(content.span())?;
 
     let arenas = Arenas::default();
     let children = realize_fragment(engine, locator, &arenas, content, styles)?;
@@ -123,7 +123,7 @@ pub fn html_math_fragment(
     whitespace: Whitespace,
 ) -> SourceResult<EcoVec<HtmlNode>> {
     engine.route.increase();
-    engine.route.check_html_depth().at(content.span())?;
+    engine.route.check_html_depth(content.span())?;
 
     let arenas = Arenas::default();
     let children = (engine.library.routines.realize)(

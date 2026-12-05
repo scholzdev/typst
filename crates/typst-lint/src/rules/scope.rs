@@ -11,7 +11,8 @@ pub enum Kind {
     Let,
     /// An imported module or item.
     Import,
-    /// A parameter, loop variable, match binding, or a closure's own name.
+    /// A parameter, loop variable, match binding, caught error, or a closure's
+    /// own name.
     Other,
 }
 
@@ -174,6 +175,16 @@ impl Resolver {
                     self.visit(arm.body().to_untyped());
                     self.exit();
                 }
+            }
+
+            Some(ast::Expr::Try(expr)) => {
+                self.visit(expr.body().to_untyped());
+                self.enter();
+                if let Some(name) = expr.binding() {
+                    self.define(name, Kind::Other);
+                }
+                self.visit(expr.catch_body().to_untyped());
+                self.exit();
             }
 
             Some(ast::Expr::ModuleImport(import)) => {

@@ -1,5 +1,5 @@
 use typst_library::diag::{At, SourceDiagnostic, SourceResult, bail, error};
-use typst_library::foundations::{IntoValue, Value, ops};
+use typst_library::foundations::{Array, Dict, IntoValue, Str, Value, dict, ops};
 use typst_syntax::ast::{self, AstNode};
 use typst_syntax::{Span, SyntaxKind, SyntaxNode};
 use unicode_segmentation::UnicodeSegmentation;
@@ -194,6 +194,63 @@ fn eval_arm(
     arm.body().eval(vm).map(Some)
 }
 
+impl Eval for ast::TryExpr<'_> {
+    type Output = Value;
+
+    fn eval(self, vm: &mut Vm) -> SourceResult<Self::Output> {
+        let depth = vm.scopes.scopes.len();
+        let flow = vm.flow.clone();
+        let output = match self.body().eval(vm) {
+            Err(errors) if errors.iter().all(|error| !error.uncatchable) => {
+                // A failed block skips exiting the scopes it entered, and its
+                // control flow event never takes effect.
+                while vm.scopes.scopes.len() > depth {
+                    vm.scopes.exit();
+                }
+                vm.flow = flow;
+
+                let error = error_value(&errors);
+                match self.binding() {
+                    Some(name) => {
+                        vm.scopes.enter();
+                        vm.define(name, error);
+                        let output = self.catch_body().eval(vm);
+                        vm.scopes.exit();
+                        output?
+                    }
+                    None => self.catch_body().eval(vm)?,
+                }
+            }
+            result => result?,
+        };
+
+        // Mark the return as conditional.
+        if let Some(FlowEvent::Return(_, _, conditional)) = &mut vm.flow {
+            *conditional = true;
+        }
+
+        Ok(output)
+    }
+}
+
+/// The value a catch block receives for the errors of its try block: the
+/// message and hints of the first error, and the same for every error under
+/// `errors`.
+fn error_value(errors: &[SourceDiagnostic]) -> Dict {
+    let describe = |error: &SourceDiagnostic| {
+        let hints: Array = error
+            .hints
+            .iter()
+            .map(|hint| Str::from(hint.v.clone()).into_value())
+            .collect();
+        dict! { "message" => Str::from(error.message.clone()), "hints" => hints }
+    };
+    let mut value = errors.first().map(describe).unwrap_or_default();
+    let all: Array = errors.iter().map(|error| describe(error).into_value()).collect();
+    value.insert("errors".into(), all.into_value());
+    value
+}
+
 impl Eval for ast::WhileLoop<'_> {
     type Output = Value;
 
@@ -221,7 +278,7 @@ impl Eval for ast::WhileLoop<'_> {
                 }
             }
             if i >= MAX_ITERATIONS {
-                bail!(self.span(), "loop seems to be infinite");
+                bail!(error!(self.span(), "loop seems to be infinite").uncatchable());
             }
 
             let value = eval_bound(vm, bindings, body)?;

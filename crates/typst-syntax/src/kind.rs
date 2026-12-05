@@ -225,6 +225,11 @@ pub enum SyntaxKind {
     /// The contextual `unset` keyword. The lexer produces an identifier for
     /// it, which the parser converts when it starts an unset rule.
     Unset,
+    /// The contextual `try` keyword. The lexer produces an identifier for it,
+    /// which the parser converts when it starts a `try` expression.
+    Try,
+    /// The contextual `catch` keyword of a `try` expression.
+    Catch,
     /// The `context` keyword.
     Context,
     /// The `if` keyword.
@@ -319,6 +324,8 @@ pub enum SyntaxKind {
     MatchExpr,
     /// An arm of a match expression: `n if n > 0 => "positive"`.
     MatchArm,
+    /// A try-catch expression: `try { x } catch e { y }`.
+    TryExpr,
     /// A while loop: `while x { y }`.
     WhileLoop,
     /// A for loop: `for x in y { z }`.
@@ -412,6 +419,8 @@ impl SyntaxKind {
                 | Self::Show
                 | Self::Revoke
                 | Self::Unset
+                | Self::Try
+                | Self::Catch
                 | Self::Context
                 | Self::If
                 | Self::Else
@@ -553,6 +562,8 @@ impl SyntaxKind {
             Self::Show => "keyword `show`",
             Self::Revoke => "keyword `revoke`",
             Self::Unset => "keyword `unset`",
+            Self::Try => "keyword `try`",
+            Self::Catch => "keyword `catch`",
             Self::Context => "keyword `context`",
             Self::If => "keyword `if`",
             Self::Else => "keyword `else`",
@@ -599,6 +610,7 @@ impl SyntaxKind {
             Self::LetCondition => "`let` condition",
             Self::MatchExpr => "`match` expression",
             Self::MatchArm => "match arm",
+            Self::TryExpr => "`try` expression",
             Self::WhileLoop => "while-loop expression",
             Self::ForLoop => "for-loop expression",
             Self::ModuleImport => "`import` expression",
@@ -770,6 +782,8 @@ impl SyntaxKind {
             Self::Show => Known(Code),
             Self::Revoke => Known(Code),
             Self::Unset => Known(Code),
+            Self::Try => Known(Code),
+            Self::Catch => Known(Code),
             Self::Context => Known(Code),
             Self::If => Known(Code),
             Self::Else => Known(Code),
@@ -817,6 +831,7 @@ impl SyntaxKind {
             Self::LetCondition => Known(Code),
             Self::MatchExpr => Known(Code),
             Self::MatchArm => Known(Code),
+            Self::TryExpr => Known(Code),
             Self::WhileLoop => Known(Code),
             Self::ForLoop => Known(Code),
             Self::ModuleImport => Known(Code),

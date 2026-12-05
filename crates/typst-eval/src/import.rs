@@ -241,7 +241,7 @@ fn import_file(engine: &mut Engine, id: FileId, span: Span) -> SourceResult<Modu
 
     // Prevent cyclic importing.
     if engine.route.contains(source.id()) {
-        bail!(span, "cyclic import");
+        bail!(error!(span, "cyclic import").uncatchable());
     }
 
     // Evaluate the file.

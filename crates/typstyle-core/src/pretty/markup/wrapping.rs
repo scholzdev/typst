@@ -272,6 +272,7 @@ fn reflow_keeps_break_after(node: &SyntaxNode) -> bool {
                 | SyntaxKind::CodeBlock
                 | SyntaxKind::ContentBlock
                 | SyntaxKind::Conditional
+                | SyntaxKind::TryExpr
                 | SyntaxKind::WhileLoop
                 | SyntaxKind::ForLoop
                 | SyntaxKind::Contextual

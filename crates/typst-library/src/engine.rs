@@ -9,7 +9,7 @@ use rustc_hash::FxHashSet;
 use typst_syntax::{FileId, Span};
 use typst_utils::{LazyHash, Protected};
 
-use crate::diag::{HintedStrResult, SourceDiagnostic, SourceResult, StrResult, bail};
+use crate::diag::{SourceDiagnostic, SourceResult, bail, error};
 use crate::foundations::{NormalBindingGuard, Styles, Value};
 use crate::introspection::{Introspect, Introspection, Introspector};
 use crate::{Library, World};
@@ -386,43 +386,52 @@ impl Route<'_> {
     const MAX_CALL_DEPTH: usize = 80;
 
     /// Ensures that we are within the maximum show rule depth.
-    pub fn check_show_depth(&self) -> HintedStrResult<()> {
+    pub fn check_show_depth(&self, span: Span) -> SourceResult<()> {
         if !self.within(Route::MAX_SHOW_RULE_DEPTH) {
             bail!(
-                "maximum show rule depth exceeded";
-                hint: "maybe a show rule matches its own output";
-                hint: "maybe there are too deeply nested elements";
+                error!(
+                    span, "maximum show rule depth exceeded";
+                    hint: "maybe a show rule matches its own output";
+                    hint: "maybe there are too deeply nested elements";
+                )
+                .uncatchable()
             );
         }
         Ok(())
     }
 
     /// Ensures that we are within the maximum layout depth.
-    pub fn check_layout_depth(&self) -> HintedStrResult<()> {
+    pub fn check_layout_depth(&self, span: Span) -> SourceResult<()> {
         if !self.within(Route::MAX_LAYOUT_DEPTH) {
             bail!(
-                "maximum layout depth exceeded";
-                hint: "try to reduce the amount of nesting in your layout";
+                error!(
+                    span, "maximum layout depth exceeded";
+                    hint: "try to reduce the amount of nesting in your layout";
+                )
+                .uncatchable()
             );
         }
         Ok(())
     }
 
     /// Ensures that we are within the maximum HTML depth.
-    pub fn check_html_depth(&self) -> HintedStrResult<()> {
+    pub fn check_html_depth(&self, span: Span) -> SourceResult<()> {
         if !self.within(Route::MAX_HTML_DEPTH) {
             bail!(
-                "maximum HTML depth exceeded";
-                hint: "try to reduce the amount of nesting of your HTML";
+                error!(
+                    span, "maximum HTML depth exceeded";
+                    hint: "try to reduce the amount of nesting of your HTML";
+                )
+                .uncatchable()
             );
         }
         Ok(())
     }
 
     /// Ensures that we are within the maximum function call depth.
-    pub fn check_call_depth(&self) -> StrResult<()> {
+    pub fn check_call_depth(&self, span: Span) -> SourceResult<()> {
         if !self.within(Route::MAX_CALL_DEPTH) {
-            bail!("maximum function call depth exceeded");
+            bail!(error!(span, "maximum function call depth exceeded").uncatchable());
         }
         Ok(())
     }

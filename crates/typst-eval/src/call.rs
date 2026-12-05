@@ -29,7 +29,7 @@ impl Eval for ast::FuncCall<'_> {
         let span = self.span();
         let callee = self.callee();
 
-        vm.engine.route.check_call_depth().at(span)?;
+        vm.engine.route.check_call_depth(span)?;
 
         // Try to evaluate as a call to an associated function or field.
         if let ast::Expr::FieldAccess(access) = callee {
@@ -96,7 +96,7 @@ fn eval_math_call(vm: &mut Vm, math_call: ast::MathCall) -> SourceResult<Value> 
     let callee = math_call.callee();
     let mut target_span = Span::detached();
 
-    vm.engine.route.check_call_depth().at(span)?;
+    vm.engine.route.check_call_depth(span)?;
 
     let math_call_result = match callee {
         ast::MathAccess::MathIdent(ident) => {
@@ -1062,6 +1062,17 @@ impl<'a> CapturesVisitor<'a> {
                 }
             }
 
+            // A try-catch expression binds the caught error in the catch block.
+            Some(ast::Expr::Try(expr)) => {
+                self.visit(expr.body().to_untyped());
+                self.internal.enter();
+                if let Some(name) = expr.binding() {
+                    self.bind(name);
+                }
+                self.visit(expr.catch_body().to_untyped());
+                self.internal.exit();
+            }
+
             // An import contains items, but these are active only after the
             // path is evaluated.
             Some(ast::Expr::ModuleImport(expr)) => {
@@ -1247,6 +1258,12 @@ mod tests {
         test(s, "#match x { y => 1 } #y", &["x", "y"]);
         test(s, "#match x { y is z => y }", &["x", "z"]);
         test(s, "#match x { (y is y, z) => z }", &["x", "y"]);
+
+        // Try and catch.
+        test(s, "#try { x } catch { y }", &["x", "y"]);
+        test(s, "#try { x } catch z { z + y }", &["x", "y"]);
+        test(s, "#try { z } catch z [#z]", &["z"]);
+        test(s, "#try { x } catch z { } #z", &["x", "z"]);
 
         // If let and while let.
         test(s, "#if let y = x { y + z }", &["x", "z"]);

@@ -14,7 +14,7 @@ use bumpalo::Bump;
 use comemo::{Track, Tracked, TrackedMut};
 use ecow::EcoVec;
 use rustc_hash::FxHashSet;
-use typst_library::diag::{At, SourceResult, bail};
+use typst_library::diag::{SourceResult, bail};
 use typst_library::engine::{Engine, Route, Sink, Traced};
 use typst_library::foundations::{Content, Packed, Resolve, StyleChain};
 use typst_library::introspection::{
@@ -165,7 +165,7 @@ fn layout_fragment_impl(
         route: Route::extend(route),
     };
 
-    engine.route.check_layout_depth().at(content.span())?;
+    engine.route.check_layout_depth(content.span())?;
 
     let mut kind = FragmentKind::Block;
     let arenas = Arenas::default();

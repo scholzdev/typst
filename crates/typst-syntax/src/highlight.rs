@@ -257,6 +257,8 @@ pub fn highlight(node: &LinkedNode) -> Option<Tag> {
         SyntaxKind::Show => Some(Tag::Keyword),
         SyntaxKind::Revoke => Some(Tag::Keyword),
         SyntaxKind::Unset => Some(Tag::Keyword),
+        SyntaxKind::Try => Some(Tag::Keyword),
+        SyntaxKind::Catch => Some(Tag::Keyword),
         SyntaxKind::Context => Some(Tag::Keyword),
         SyntaxKind::If => Some(Tag::Keyword),
         SyntaxKind::Else => Some(Tag::Keyword),
@@ -304,6 +306,7 @@ pub fn highlight(node: &LinkedNode) -> Option<Tag> {
         SyntaxKind::LetCondition => None,
         SyntaxKind::MatchExpr => None,
         SyntaxKind::MatchArm => None,
+        SyntaxKind::TryExpr => None,
         SyntaxKind::WhileLoop => None,
         SyntaxKind::ForLoop => None,
         SyntaxKind::ModuleImport => None,
@@ -537,6 +540,31 @@ mod tests {
         );
 
         test("#unset", &[(0..1, Interpolated), (1..6, Interpolated)]);
+
+        test(
+            "#try {} catch e [#e]",
+            &[
+                (0..1, Keyword),
+                (1..4, Keyword),
+                (5..6, Punctuation),
+                (6..7, Punctuation),
+                (8..13, Keyword),
+                (16..17, Punctuation),
+                (17..18, Interpolated),
+                (18..19, Interpolated),
+                (19..20, Punctuation),
+            ],
+        );
+        test("#try", &[(0..1, Interpolated), (1..4, Interpolated)]);
+        test(
+            "#try[]",
+            &[
+                (0..1, Function),
+                (1..4, Function),
+                (4..5, Punctuation),
+                (5..6, Punctuation),
+            ],
+        );
 
         test(
             "#if let (h, ..t) = l [#h] else {}",

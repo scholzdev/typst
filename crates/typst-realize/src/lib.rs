@@ -15,7 +15,7 @@ use bumpalo::collections::{CollectIn, String as BumpString, Vec as BumpVec};
 use comemo::Track;
 use ecow::{EcoString, eco_format};
 use typst_html::HtmlElem;
-use typst_library::diag::{At, SourceResult, bail, warning};
+use typst_library::diag::{SourceResult, bail, error, warning};
 use typst_library::engine::Engine;
 use typst_library::foundations::{
     Chainable, Content, Context, ContextElem, Element, NativeElement, NativeShowRule,
@@ -435,7 +435,7 @@ fn visit_show_rules<'a>(
     let prev_outside = s.outside;
     s.outside &= content.is::<ContextElem>();
     s.engine.route.increase();
-    s.engine.route.check_show_depth().at(content.span())?;
+    s.engine.route.check_show_depth(content.span())?;
 
     visit_styled(s, realized, Cow::Owned(map), styles)?;
 
@@ -880,7 +880,9 @@ fn visit_grouping_rules<'a>(
             // by the show rule, and so on. The two must be at an equilibrium,
             // otherwise either the "maximum show rule depth" or "maximum
             // grouping depth" errors are triggered.
-            bail!(content.span(), "maximum grouping depth exceeded");
+            bail!(
+                error!(content.span(), "maximum grouping depth exceeded").uncatchable()
+            );
         }
     }
 
@@ -995,7 +997,9 @@ where
         finish_innermost_grouping(s)?;
         i += 1;
         if i > 512 {
-            bail!(Span::detached(), "maximum grouping depth exceeded");
+            bail!(
+                error!(Span::detached(), "maximum grouping depth exceeded").uncatchable()
+            );
         }
     }
     Ok(())

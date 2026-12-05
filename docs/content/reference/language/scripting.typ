@@ -370,6 +370,50 @@ The body of a loop can be a code or content block:
 - `{while condition [..]}`
 - `{while let pattern = value {..}}`, see @reference:scripting:if-let[conditional matching]
 
+= Error handling <try-catch>
+A `{try}` expression evaluates a block and, if that fails with an error, evaluates a fallback block instead. The value of the whole expression is the value of whichever block ran last. After `{catch}`, you can name the error to use it in the fallback.
+
+```example
+#let parse(text) = try { int(text) } catch { 0 }
+#parse("12") \
+#parse("twelve")
+
+#try {
+  assert(1 > 2, message: "math broke")
+} catch err [
+  Failed: #err.message
+]
+```
+
+The error is a dictionary with three keys:
+
+- `message`: The message of the error, as a @str[string].
+- `hints`: An @array[array] of the hints that accompany the error, as strings.
+- `errors`: An array of all errors that occurred, each a dictionary with its own `message` and `hints`. Most failures produce a single error, but some, like a call to @eval with several syntax errors, produce more. The `message` and `hints` keys of the outer dictionary repeat those of the first error.
+
+Both blocks can be code or content blocks, independently of each other, and the expression works anywhere an expression does: `{let x = try {..} catch err {..}}` or `[#try [..] catch [..]]` in markup. The name after `{catch}` is optional and only visible in the fallback block. To pass an error on after inspecting it, raise a new one with @panic, for example `{panic(err.message)}`.
+
+```example
+#let read-config(text) = try {
+  eval(text)
+} catch err {
+  (error: err.message, count: err.errors.len())
+}
+
+#read-config("(size: 12pt)") \
+#read-config("(size: )")
+```
+
+User-level errors are caught: failed function calls, type errors, failed @assert[assertions], calls to @panic, and files that are missing or can't be parsed. Errors that mean Typst stopped evaluating to protect itself are not caught and always end compilation: exceeding the maximum function call depth, a loop that seems to be infinite, a cyclic import or include, and exceeding the maximum show rule, layout, or grouping depth. Syntax errors in the file that contains the `{try}` are reported before anything is evaluated, so they can't be caught either.
+
+Keep the following in mind when using `{try}`:
+
+- *Nothing is rolled back.* Changes to variables from outside the `{try}` block that happen before the error stay in effect, and so do warnings emitted before the error. Variables defined inside the failed block are gone, as with any block.
+- *Only errors during construction are caught.* A content block is evaluated into content right away, but some of its parts run only later, during layout: the bodies of `{context}` expressions, show rules, and other functions that Typst calls while laying out the document. An error in those parts happens after the `{try}` is done and is not caught. So `{try}` around content only catches errors that happen while the content is constructed.
+- *Control flow passes through.* A `{break}`, `{continue}`, or `{return}` in the `{try}` block takes effect normally if the block reaches it without an error.
+
+Like `{unset}`, `{try}` and `{catch}` are only keywords where they start a `try` expression, so you can still use them as names elsewhere. `{try}` starts an expression if a block follows it on the same line. In code, `{catch}` may start the line after the `{try}` block, like `{else}`. Write a space between `{try}` and a content block, as `{try[..]}` calls a function named `try`.
+
 = Fields <fields>
 You can use _dot notation_ to access fields on a value. For values of type @content, you can also use the @content.fields[`fields`] function to list the fields.
 

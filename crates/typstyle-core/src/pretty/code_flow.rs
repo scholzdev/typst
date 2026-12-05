@@ -312,6 +312,15 @@ impl<'a> PrettyPrinter<'a> {
         })
     }
 
+    /// Converts a `try`-`catch` expression.
+    pub(super) fn convert_try(
+        &'a self,
+        ctx: Context,
+        try_expr: TryExpr<'a>,
+    ) -> ArenaDoc<'a> {
+        self.convert_expr_flow(ctx, try_expr.to_untyped())
+    }
+
     /// Converts a `for` loop.
     pub(super) fn convert_for_loop(
         &'a self,

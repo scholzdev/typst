@@ -174,6 +174,16 @@ pub fn named_items<T>(
                 }
             }
 
+            // The catch block of a `try` expression sees the caught error.
+            if let Some(name) = parent
+                .cast::<ast::TryExpr>()
+                .filter(|v| v.catch_body().span() == node.span())
+                .and_then(|v| v.binding())
+                && let Some(res) = recv(NamedItem::Var(name))
+            {
+                return Some(res);
+            }
+
             if let Some(v) = parent.cast::<ast::Closure>().filter(|v| {
                 // Check if the node is in the body of the closure.
                 let body = parent.find(v.body().span());
@@ -417,6 +427,14 @@ mod tests {
         test(s, 21).must_include(["a", "b"]).must_exclude(["c"]);
         test(s, 34).must_include(["a", "b"]).must_exclude(["c"]);
         test(s, 42).must_include(["c"]).must_exclude(["a", "b"]);
+    }
+
+    #[test]
+    fn test_named_items_try() {
+        let s = "#try { a } catch e { e + b }";
+        test(s, 7).must_exclude(["e"]);
+        test(s, 21).must_include(["e"]);
+        test("#try { a } catch e { b } #c", 26).must_exclude(["e"]);
     }
 
     #[test]
