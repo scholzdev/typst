@@ -12,14 +12,14 @@ use typst::foundations::{
 use typst::layout::{Alignment, Dir};
 use typst::syntax::ast::AstNode;
 use typst::syntax::{
-    LinkedNode, Side, Source, SyntaxKind, SyntaxMode, VirtualPath, ast, is_id_continue,
-    is_id_start, is_ident,
+    LinkedNode, Side, Source, Span, SyntaxKind, SyntaxMode, VirtualPath, ast,
+    is_id_continue, is_id_start, is_ident,
 };
 use typst::text::{FontFlags, RawElem};
 use typst::visualize::Color;
 use unscanny::Scanner;
 
-use crate::analyze::{analyze_expr_with_fallback, analyze_instance_type};
+use crate::analyze::{analyze_expr_with_fallback, analyze_instance_types};
 use crate::docs::{find_binding_docs, find_param_docs, find_value_docs};
 use crate::utils::{check_value_recursively, globals, summarize_font_family};
 use crate::{IdeWorld, analyze_expr, analyze_import, analyze_labels, named_items};
@@ -158,26 +158,45 @@ fn complete_field_accesses(ctx: &mut CompletionContext) -> bool {
 }
 
 /// Add completions for the fields of the expression before a dot, from its
-/// traced value, else from the `let type` it is an instance of by syntax, else
-/// from the standard library. The last two give results in dead code. Returns
-/// whether any of them applied.
+/// traced value, else from the `let type`s it is an instance of by syntax, else
+/// from an import or the standard library. The last two give results in dead
+/// code. Returns whether any of them applied.
 fn target_field_completions(ctx: &mut CompletionContext, target: &LinkedNode) -> bool {
     if let Some((value, styles)) = analyze_expr(ctx.world, target).into_iter().next() {
         field_access_completions(ctx, &value, &styles);
-    } else if let Some(def) = analyze_instance_type(ctx.world, target) {
-        type_def_instance_completions(ctx, &def);
-    } else if let Some(value) = analyze_expr_with_fallback(ctx.world, target) {
-        field_access_completions(ctx, &value, &None);
-    } else {
-        return false;
+        return true;
     }
-    true
+
+    let defs = analyze_instance_types(ctx.world, target);
+    if !defs.is_empty() {
+        // An instance of one of several types has the members of any of them.
+        let start = ctx.completions.len();
+        for def in defs {
+            type_def_instance_completions(ctx, def);
+        }
+        let added = ctx.completions.split_off(start);
+        let mut seen = FxHashSet::default();
+        ctx.completions
+            .extend(added.into_iter().filter(|c| seen.insert(c.label.clone())));
+        return true;
+    }
+
+    if let Some(value) = analyze_expr_with_fallback(ctx.world, target) {
+        field_access_completions(ctx, &value, &None);
+        return true;
+    }
+
+    false
 }
 
 /// Add completions for an instance of a type defined with `let type`, read from
-/// the definition's syntax: the functions in its body, the methods of content,
-/// and its fields.
-fn type_def_instance_completions(ctx: &mut CompletionContext, def: &LinkedNode) {
+/// the syntax of the definition at `span`: the functions in its body, the
+/// methods of content, and its fields.
+fn type_def_instance_completions(ctx: &mut CompletionContext, span: Span) {
+    let Some(source) = span.id().and_then(|id| ctx.world.source(id).ok()) else {
+        return;
+    };
+    let Some(def) = LinkedNode::new(source.root()).find(span) else { return };
     let Some(type_def) = def.cast::<ast::TypeDef>() else { return };
 
     let bindings = type_def.body().into_iter().flat_map(|body| body.body().exprs());
@@ -2008,6 +2027,76 @@ mod tests {
         res.must_include(["x", "length", "scale"]);
         res.at("length").must_apply_as("length()${}");
         res.at("scale").must_apply_as("scale(${})");
+    }
+
+    /// Completes `text` at the end of its last occurrence of `access`, with
+    /// `PUNKT` in the file `typen.typ`.
+    #[track_caller]
+    fn test_imported(text: &str, access: &str) -> Response {
+        let world =
+            TestWorld::new(text).with_source("typen.typ", &format!("{PUNKT}}}\n"));
+        test(&world, (text.rfind(access).unwrap() + access.len()) as isize)
+    }
+
+    /// A type hint can name a type imported from another file, by name or
+    /// through its module.
+    #[test]
+    fn test_autocomplete_type_def_instance_imported() {
+        for text in [
+            "#import \"typen.typ\": punkt\n#let f(q is punkt) = q.",
+            "#import \"typen.typ\": *\n#let f(q is punkt) = q.",
+            "#import \"typen.typ\"\n#let f(q is typen.punkt) = q.",
+            "#import \"typen.typ\" as t\n#let f(q is t.punkt) = q.",
+            "#import \"typen.typ\": punkt as p\n#let f(q is p) = q.",
+        ] {
+            let res = test_imported(text, "q.");
+            res.must_include(["x", "y", "length", "fields"])
+                .must_exclude(["origin", "sqrt"]);
+            res.at("length")
+                .must_have_detail("The distance to the origin.")
+                .must_apply_as("length()${}");
+        }
+
+        test_imported("#import \"typen.typ\"\n#let f(q is punkt) = q.", "q.")
+            .must_exclude(["x", "length"]);
+    }
+
+    /// A type hint that is a union completes the members of the custom types
+    /// in it.
+    #[test]
+    fn test_autocomplete_type_def_instance_union() {
+        for hint in [
+            "punkt | none",
+            "none | punkt",
+            "(punkt | none)",
+            "(none | (auto | punkt)) | int",
+        ] {
+            let text = format!("{PUNKT}}}\n#let f(q is {hint}) = q.");
+            test_after(&text, "q.").must_include(["x", "y", "length"]);
+        }
+
+        let text = format!("{PUNKT}}}\n#let f(r is punkt | none: none) = r.");
+        test_after(&text, "r.").must_include(["x", "y", "length"]);
+
+        let text = "#import \"typen.typ\"\n#let f(q is typen.punkt | none) = q.";
+        test_imported(text, "q.").must_include(["x", "y", "length"]);
+
+        let text = format!("{PUNKT}}}\n#let f(q is int | str) = q.");
+        test_after(&text, "q.").must_exclude(["x", "y", "length"]);
+    }
+
+    /// A type hint that names several custom types completes the members of
+    /// all of them, once each.
+    #[test]
+    fn test_autocomplete_type_def_instance_several() {
+        let text = format!(
+            "{PUNKT}}}\n#let type kreis(x, r) = {{ let area(k) = k.r }}\n\
+             #let f(q is punkt | kreis) = q."
+        );
+        let res = test_after(&text, "q.");
+        res.must_include(["x", "y", "r", "length", "area"]);
+        let xs = res.completions().iter().filter(|c| c.label == "x").count();
+        assert_eq!(xs, 1);
     }
 
     /// A name bound in the code has precedence over a standard library

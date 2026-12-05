@@ -4,7 +4,7 @@ use rustc_hash::FxHashSet;
 use typst::foundations::{AsOutput, Label, Styles, Value, WorldBindingExt};
 use typst::model::{BibliographyElem, FigureElem};
 use typst::syntax::ast::AstNode;
-use typst::syntax::{LinkedNode, SyntaxKind, ast};
+use typst::syntax::{LinkedNode, Span, SyntaxKind, ast};
 use typst_layout::PagedDocument;
 
 use crate::{IdeWorld, named_items};
@@ -91,27 +91,34 @@ pub fn analyze_expr_with_fallback(
     }
 }
 
-/// Finds the `let type` definition whose instance an identifier holds, judging
+/// Finds the `let type` definitions whose instance an identifier holds, judging
 /// by syntax alone, so that it works in dead code.
 ///
 /// That is the case for the first parameter of a function in the body of a
-/// type definition and for a parameter whose type hint names a type definition.
-/// Returns the definition's node.
-pub fn analyze_instance_type<'a>(
-    world: &dyn IdeWorld,
-    node: &LinkedNode<'a>,
-) -> Option<LinkedNode<'a>> {
-    let ident = node.cast::<ast::Ident>()?;
-    let param = declaring_param(&declaration(world, node, ident.get())?)?;
+/// type definition and for a parameter whose type hint names type definitions,
+/// alone or in a union, from this file or an imported one. Returns the spans of
+/// the definitions.
+pub fn analyze_instance_types(world: &dyn IdeWorld, node: &LinkedNode) -> Vec<Span> {
+    let Some(param) = node
+        .cast::<ast::Ident>()
+        .and_then(|ident| declaration(world, node, ident.get()))
+        .and_then(|decl| declaring_param(&decl))
+    else {
+        return vec![];
+    };
 
-    if let Some(hint) = param.cast::<ast::Param>()?.hint() {
-        let ast::Expr::Ident(name) = hint else { return None };
-        let decl = declaration(world, &param.find(name.span())?, name.get())?;
-        let def = decl.parent()?;
-        return (def.cast::<ast::TypeDef>()?.name().span() == decl.span())
-            .then(|| def.clone());
+    match param.cast::<ast::Param>().and_then(ast::Param::hint) {
+        Some(hint) => union_alternatives(hint)
+            .into_iter()
+            .filter_map(|alt| type_def(world, &param.find(alt.span())?))
+            .collect(),
+        None => enclosing_type_def(&param).into_iter().collect(),
     }
+}
 
+/// The type definition in whose body a function takes `param` as its first
+/// parameter.
+fn enclosing_type_def(param: &LinkedNode) -> Option<Span> {
     let params = param.parent()?;
     if params.cast::<ast::Params>()?.children().next()?.span() != param.span() {
         return None;
@@ -121,7 +128,57 @@ pub fn analyze_instance_type<'a>(
     let binding = closure.parent().filter(|node| node.is::<ast::LetBinding>())?;
     let block = binding.parent()?.parent()?;
     let def = block.parent()?;
-    (def.cast::<ast::TypeDef>()?.body()?.span() == block.span()).then(|| def.clone())
+    (def.cast::<ast::TypeDef>()?.body()?.span() == block.span()).then(|| def.span())
+}
+
+/// The alternatives of a type hint that may be a union, like `(a | none) | b`.
+fn union_alternatives(expr: ast::Expr) -> Vec<ast::Expr> {
+    match expr {
+        ast::Expr::Parenthesized(paren) => union_alternatives(paren.expr()),
+        ast::Expr::Binary(binary) if binary.op() == ast::BinOp::Union => {
+            let mut alternatives = union_alternatives(binary.lhs());
+            alternatives.extend(union_alternatives(binary.rhs()));
+            alternatives
+        }
+        expr => vec![expr],
+    }
+}
+
+/// The span of the type definition that a name or a module path like
+/// `typen.punkt` refers to, if it refers to one.
+fn type_def(world: &dyn IdeWorld, node: &LinkedNode) -> Option<Span> {
+    let name = match node.cast::<ast::Expr>()? {
+        ast::Expr::Ident(ident) => named_items(world, node.clone(), |item| {
+            (item.name() == ident.get()).then(|| item.span())
+        })?,
+        ast::Expr::FieldAccess(access) => {
+            let module = binding_value(world, &node.find(access.target().span())?)?;
+            module.scope()?.get(&access.field())?.span()
+        }
+        _ => return None,
+    };
+
+    // The binding of a type is its name in the definition, in whichever file.
+    let source = world.source(name.id()?).ok()?;
+    let name = LinkedNode::new(source.root()).find(name)?;
+    let def = name.parent()?;
+    (def.cast::<ast::TypeDef>()?.name().span() == name.span()).then(|| def.span())
+}
+
+/// The value of the binding that a name or a module path refers to, which is
+/// known without tracing only for imports.
+fn binding_value(world: &dyn IdeWorld, node: &LinkedNode) -> Option<Value> {
+    match node.cast::<ast::Expr>()? {
+        ast::Expr::Ident(ident) => named_items(world, node.clone(), |item| {
+            (item.name() == ident.get()).then(|| item.value())
+        })?,
+        ast::Expr::FieldAccess(access) => {
+            let target = binding_value(world, &node.find(access.target().span())?)?;
+            let binding = target.scope()?.get(&access.field())?;
+            binding.read(world.silent_binding_guard()).ok().cloned()
+        }
+        _ => None,
+    }
 }
 
 /// Finds the node that declares the name visible at `node`, if it is in the
