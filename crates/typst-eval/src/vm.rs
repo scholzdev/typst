@@ -27,6 +27,9 @@ pub struct Vm<'a> {
     pub inspected: Option<Span>,
     /// Data that is contextually made accessible to code behind the scenes.
     pub context: Tracked<'a, Context<'a>>,
+    /// Whether the VM evaluates the body of a function or a context expression
+    /// rather than a file.
+    pub in_function: bool,
 }
 
 impl<'a> Vm<'a> {
@@ -38,7 +41,14 @@ impl<'a> Vm<'a> {
         target: Span,
     ) -> Self {
         let inspected = target.id().and_then(|id| engine.traced.get(id));
-        Self { engine, context, flow: None, scopes, inspected }
+        Self {
+            engine,
+            context,
+            flow: None,
+            scopes,
+            inspected,
+            in_function: false,
+        }
     }
 
     /// Access the underlying world.

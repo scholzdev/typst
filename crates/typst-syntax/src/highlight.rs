@@ -261,6 +261,7 @@ pub fn highlight(node: &LinkedNode) -> Option<Tag> {
         SyntaxKind::Show => Some(Tag::Keyword),
         SyntaxKind::Revoke => Some(Tag::Keyword),
         SyntaxKind::Unset => Some(Tag::Keyword),
+        SyntaxKind::Private => Some(Tag::Keyword),
         SyntaxKind::Try => Some(Tag::Keyword),
         SyntaxKind::Catch => Some(Tag::Keyword),
         SyntaxKind::Context => Some(Tag::Keyword),
@@ -566,6 +567,23 @@ mod tests {
         test(
             "#let enum = 1",
             &[(0..1, Keyword), (1..4, Keyword), (10..11, Operator), (12..13, Number)],
+        );
+
+        test(
+            "#private let f(x) = x",
+            &[
+                (0..1, Keyword),
+                (1..8, Keyword),
+                (9..12, Keyword),
+                (13..14, Function),
+                (14..15, Punctuation),
+                (16..17, Punctuation),
+                (18..19, Operator),
+            ],
+        );
+        test(
+            "#let private = 1",
+            &[(0..1, Keyword), (1..4, Keyword), (13..14, Operator), (15..16, Number)],
         );
 
         test(

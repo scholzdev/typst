@@ -839,6 +839,7 @@ pub fn eval_closure(
 
     // Prepare VM.
     let mut vm = Vm::new(engine, context, scopes, body.span());
+    vm.in_function = true;
 
     // Provide the closure itself for recursive calls.
     if let Some(name) = name {

@@ -7,7 +7,7 @@ use typst::foundations::{
     Array, ClosureParamInfo, Dict, Func, IntoValue, Module, ParamInfo, Pattern, Repr,
     SilentBindingGuard, Value, dict,
 };
-use typst::syntax::{LinkedNode, Span, SyntaxKind};
+use typst::syntax::{LinkedNode, Span, SyntaxKind, ast};
 
 use crate::comment::{CommentStyle, DocComment, Example, split_types};
 
@@ -53,6 +53,8 @@ pub struct FuncDocs {
     /// The types the function returns, from its declared return type or else
     /// from a `-> type` in its doc comment. Empty if unknown.
     pub returns: Vec<EcoString>,
+    /// Whether the function is defined with `private let`.
+    pub private: bool,
 }
 
 /// The documentation of a parameter of a function defined in Typst.
@@ -99,7 +101,8 @@ impl ModuleDocs {
 
 /// Extracts the documentation of an evaluated module.
 ///
-/// Definitions whose names start with an underscore are private and left out.
+/// Definitions marked `private` and those whose names start with an underscore
+/// are left out.
 pub fn describe_module(world: &dyn World, module: &Module) -> ModuleDocs {
     let docs = module
         .file_id()
@@ -110,7 +113,7 @@ pub fn describe_module(world: &dyn World, module: &Module) -> ModuleDocs {
     let items = module
         .scope()
         .iter()
-        .filter(|(name, _)| !name.starts_with('_'))
+        .filter(|(name, binding)| !name.starts_with('_') && !binding.is_private())
         .filter_map(|(name, binding)| {
             let value = binding.read(&guard).ok()?;
             Some(describe_item(world, name.clone(), value, binding.span()))
@@ -132,7 +135,7 @@ fn describe_item(
     span: Span,
 ) -> ItemDocs {
     if let Value::Func(func) = value
-        && let Some(FuncDocs { docs, params, returns }) =
+        && let Some(FuncDocs { docs, params, returns, .. }) =
             describe_func(world, func, CommentStyle::Doc)
     {
         return ItemDocs {
@@ -160,12 +163,14 @@ pub fn describe_func(
     func: &Func,
     style: CommentStyle,
 ) -> Option<FuncDocs> {
-    let docs = with_node(world, func.span(), |node| {
+    let (docs, private) = with_node(world, func.span(), |node| {
         (node.kind() == SyntaxKind::Closure).then(|| {
-            let parent = node
-                .parent()
-                .filter(|parent| parent.kind() == SyntaxKind::LetBinding)?;
-            DocComment::collect(parent, style)
+            let parent =
+                node.parent().filter(|parent| parent.kind() == SyntaxKind::LetBinding);
+            let private = parent
+                .and_then(|parent| parent.cast::<ast::LetBinding>())
+                .is_some_and(ast::LetBinding::private);
+            (parent.and_then(|parent| DocComment::collect(parent, style)), private)
         })
     })?;
 
@@ -184,7 +189,7 @@ pub fn describe_func(
         None => docs.as_ref().map(DocComment::types).unwrap_or_default(),
     };
 
-    Some(FuncDocs { docs, params, returns })
+    Some(FuncDocs { docs, params, returns, private })
 }
 
 /// Extracts the documentation of a closure parameter.
@@ -223,12 +228,18 @@ impl FuncDocs {
     /// parameters have no known types.
     pub fn signature(&self, name: &str) -> Option<EcoString> {
         let returns = &self.returns;
-        if returns.is_empty() && self.params.iter().all(|param| param.types.is_empty()) {
+        if !self.private
+            && returns.is_empty()
+            && self.params.iter().all(|param| param.types.is_empty())
+        {
             return None;
         }
 
         let params: Vec<_> = self.params.iter().map(ParamDocs::signature).collect();
         let mut signature = EcoString::new();
+        if self.private {
+            signature.push_str("private ");
+        }
         signature.push_str(name);
         signature.push('(');
         signature.push_str(&params.join(", "));

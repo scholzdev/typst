@@ -4,7 +4,7 @@ use std::sync::Arc;
 use ecow::{EcoString, eco_format};
 use typst_syntax::FileId;
 
-use crate::diag::{HintedStrResult, bail};
+use crate::diag::{HintedStrResult, HintedString, bail};
 use crate::foundations::{BindingAccess, BindingGuard, Content, Repr, Scope, Value, ty};
 
 /// A collection of variables and functions that are commonly related to a
@@ -142,6 +142,7 @@ impl Module {
         guard: impl BindingGuard,
     ) -> HintedStrResult<&Value> {
         match self.scope().get(field) {
+            Some(binding) if binding.is_private() => Err(self.private_error(field)),
             Some(binding) => {
                 binding.read(guard).or_cannot(format_args!("access field `{field}`"))
             }
@@ -150,6 +151,21 @@ impl Module {
                 None => bail!("module does not contain `{field}`"),
             },
         }
+    }
+
+    /// The error for accessing a binding that is private to the module's
+    /// file from outside of it.
+    #[cold]
+    pub fn private_error(&self, name: &str) -> HintedString {
+        let file = self.file_id().and_then(|id| id.get().vpath().file_name());
+        HintedString::new(match (file, &self.name) {
+            (Some(file), _) => eco_format!("`{name}` is private in {file}"),
+            (None, Some(module)) => {
+                eco_format!("`{name}` is private in module `{module}`")
+            }
+            (None, None) => eco_format!("`{name}` is private in its module"),
+        })
+        .with_hint("only the file that defines a private binding can use it")
     }
 
     /// Extract the module's content.

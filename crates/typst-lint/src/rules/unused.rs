@@ -8,9 +8,9 @@ pub const BINDING_DOCS: &str = "\
 A `let` binding that nothing uses.
 
 Unused bindings are often left over from an edit or hint at a typo in a later \
-use. Top-level bindings are only reported in the entry point, as other files \
-may import the top-level bindings of the files they import. Prefix a name \
-with an underscore to keep it anyway.";
+use. Top-level bindings are only reported in the entry point or if they are \
+`private`, as other files may import the other top-level bindings of the \
+files they import. Prefix a name with an underscore to keep it anyway.";
 
 pub const IMPORT_DOCS: &str = "\
 An imported module or item that nothing uses.

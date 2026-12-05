@@ -328,7 +328,9 @@ fn field_access_completions(
 
     if let Some(scope) = value.scope() {
         for (name, binding) in scope.iter() {
-            if let Ok(value) = binding.read(ctx.binding_guard()) {
+            if !binding.is_private()
+                && let Ok(value) = binding.read(ctx.binding_guard())
+            {
                 ctx.call_completion(name.clone(), value);
             }
         }
@@ -483,7 +485,8 @@ fn import_item_completions<'a>(
     }
 
     for (name, binding) in scope.iter() {
-        if existing.iter().all(|item| item.original_name().as_str() != name)
+        if !binding.is_private()
+            && existing.iter().all(|item| item.original_name().as_str() != name)
             && let Ok(value) = binding.read(ctx.binding_guard())
         {
             ctx.value_completion(name.clone(), value);
@@ -2683,6 +2686,29 @@ mod tests {
         test(&world, ("second.typ", 23))
             .must_include(["this", "that"])
             .must_exclude(["*", "figure"]);
+    }
+
+    #[test]
+    fn test_autocomplete_import_items_skip_private() {
+        let lib = "#private let hidden = 1\n#let shown = 2\n#private let f() = 3";
+        let world = TestWorld::new("#import \"lib.typ\": ")
+            .with_source("lib.typ", lib)
+            .with_source("field.typ", "#import \"lib.typ\"\n#lib.")
+            .with_source("star.typ", "#import \"lib.typ\": *\n#");
+        test(&world, ("main.typ", 19))
+            .must_include(["shown"])
+            .must_exclude(["hidden", "f"]);
+        test(&world, ("field.typ", 23))
+            .must_include(["shown"])
+            .must_exclude(["hidden", "f"]);
+        test(&world, ("star.typ", 22))
+            .must_include(["shown"])
+            .must_exclude(["hidden", "f"]);
+    }
+
+    #[test]
+    fn test_autocomplete_private_in_same_file() {
+        test("#private let hidden = 1\n#", -1).must_include(["hidden"]);
     }
 
     #[test]

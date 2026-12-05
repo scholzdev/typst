@@ -131,8 +131,11 @@ fn import_tooltip(world: &dyn IdeWorld, leaf: &LinkedNode) -> Option<Tooltip> {
         && let Some(value) = analyze_import(world, &node)
         && let Some(scope) = value.scope()
     {
-        let names: Vec<_> =
-            scope.iter().map(|(name, ..)| eco_format!("`{name}`")).collect();
+        let names: Vec<_> = scope
+            .iter()
+            .filter(|(_, binding)| !binding.is_private())
+            .map(|(name, ..)| eco_format!("`{name}`"))
+            .collect();
         let list = repr::separated_list(&names, "and");
         return Some(Tooltip::Text(eco_format!("This star imports {list}")));
     }
@@ -550,6 +553,21 @@ mod tests {
             .with_source("other.typ", "#let (a, b, c) = (1, 2, 3)");
         test(&world, -2, Side::Before).must_be_none();
         test(&world, -2, Side::After).must_be_text("This star imports `a`, `b`, and `c`");
+    }
+
+    #[test]
+    fn test_tooltip_star_import_skips_private() {
+        let world = TestWorld::new("#import \"other.typ\": *")
+            .with_source("other.typ", "#let (a, b) = (1, 2)\n#private let c = 3");
+        test(&world, -2, Side::After).must_be_text("This star imports `a` and `b`");
+    }
+
+    #[test]
+    fn test_tooltip_private_function() {
+        let text = "/// Doubles.\n#private let double(x) = 2 * x\n#double(1)";
+        test(text, -5, Side::After).must_be_text("Doubles.\n\n`private double(x)`");
+        let text = "#private let twice(x is int) -> int = 2 * x\n#twice(1)";
+        test(text, -5, Side::After).must_be_text("`private twice(x: int) -> int`");
     }
 
     #[test]

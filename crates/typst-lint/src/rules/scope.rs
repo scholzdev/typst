@@ -22,6 +22,9 @@ pub struct Definition {
     pub name: EcoString,
     pub span: Span,
     pub kind: Kind,
+    /// Whether the definition is a `private let` binding, which other files
+    /// cannot import.
+    private: bool,
     used: bool,
 }
 
@@ -29,7 +32,8 @@ pub struct Definition {
 #[derive(Debug, Default)]
 pub struct Resolution {
     /// Definitions that nothing refers to. Top-level definitions are only
-    /// included for the entry point, as other files may import them.
+    /// included for the entry point or if they are private, as other files
+    /// may import them otherwise.
     pub unused: Vec<Definition>,
     /// Identifiers in math that no definition in the file provides.
     pub free_math: Vec<(EcoString, Span)>,
@@ -45,12 +49,10 @@ pub fn resolve(root: &SyntaxNode, is_main: bool) -> Resolution {
     };
     resolver.visit(root);
     let top = resolver.scopes.pop().unwrap_or_default();
-    if is_main {
-        resolver
-            .resolution
-            .unused
-            .extend(top.into_iter().filter(|def| !def.used));
-    }
+    resolver
+        .resolution
+        .unused
+        .extend(top.into_iter().filter(|def| !def.used && (is_main || def.private)));
     resolver.resolution
 }
 
@@ -152,6 +154,12 @@ impl Resolver {
                 }
                 for ident in binding.kind().bindings() {
                     self.define(ident, Kind::Let);
+                    if binding.private()
+                        && let Some(def) =
+                            self.scopes.last_mut().and_then(|s| s.last_mut())
+                    {
+                        def.private = true;
+                    }
                 }
             }
 
@@ -391,7 +399,7 @@ impl Resolver {
 
     fn push(&mut self, name: EcoString, span: Span, kind: Kind) {
         if let Some(scope) = self.scopes.last_mut() {
-            scope.push(Definition { name, span, kind, used: false });
+            scope.push(Definition { name, span, kind, private: false, used: false });
         }
     }
 

@@ -233,6 +233,9 @@ pub enum SyntaxKind {
     /// The contextual `unset` keyword. The lexer produces an identifier for
     /// it, which the parser converts when it starts an unset rule.
     Unset,
+    /// The contextual `private` keyword. The lexer produces an identifier for
+    /// it, which the parser converts when a `let` binding directly follows.
+    Private,
     /// The contextual `try` keyword. The lexer produces an identifier for it,
     /// which the parser converts when it starts a `try` expression.
     Try,
@@ -440,6 +443,7 @@ impl SyntaxKind {
                 | Self::Show
                 | Self::Revoke
                 | Self::Unset
+                | Self::Private
                 | Self::Try
                 | Self::Catch
                 | Self::Context
@@ -587,6 +591,7 @@ impl SyntaxKind {
             Self::Show => "keyword `show`",
             Self::Revoke => "keyword `revoke`",
             Self::Unset => "keyword `unset`",
+            Self::Private => "keyword `private`",
             Self::Try => "keyword `try`",
             Self::Catch => "keyword `catch`",
             Self::Context => "keyword `context`",
@@ -817,6 +822,7 @@ impl SyntaxKind {
             Self::Show => Known(Code),
             Self::Revoke => Known(Code),
             Self::Unset => Known(Code),
+            Self::Private => Known(Code),
             Self::Try => Known(Code),
             Self::Catch => Known(Code),
             Self::Context => Known(Code),

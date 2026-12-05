@@ -2644,6 +2644,15 @@ impl<'a> LetBinding<'a> {
         }
     }
 
+    /// Whether the binding is marked `private`, which keeps it out of the
+    /// file's exports.
+    pub fn private(self) -> bool {
+        self.0
+            .children()
+            .next()
+            .is_some_and(|node| node.kind() == SyntaxKind::Private)
+    }
+
     /// The expression the binding is initialized with.
     pub fn init(self) -> Option<Expr<'a>> {
         match self.kind() {

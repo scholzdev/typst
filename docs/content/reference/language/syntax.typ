@@ -303,6 +303,10 @@ Within code blocks and expressions, new expressions can start without a leading 
   [`{let x = 1}`],
   [@reference:scripting:bindings[Scripting]],
 
+  [Private binding],
+  [`{private let x = 1}`],
+  [@reference:scripting:private[Scripting]],
+
   [Named function],
   [`{let f(x) = 2 * x}`],
   [@function[Function]],

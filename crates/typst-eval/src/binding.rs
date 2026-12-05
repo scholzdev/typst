@@ -15,42 +15,71 @@ impl Eval for ast::LetBinding<'_> {
     type Output = Value;
 
     fn eval(self, vm: &mut Vm) -> SourceResult<Self::Output> {
-        match self.kind() {
-            ast::LetBindingKind::Type(def) => {
-                crate::custom::eval_type_def(vm, self, def)?;
-                return Ok(Value::None);
-            }
-            ast::LetBindingKind::Enum(def) => {
-                crate::custom::eval_enum_def(vm, self, def)?;
-                return Ok(Value::None);
-            }
-            _ => {}
+        if self.private() {
+            eval_private_let(vm, self)?;
+        } else {
+            eval_let(vm, self)?;
         }
-
-        let value = match self.init() {
-            Some(expr) => expr.eval(vm)?,
-            None => Value::None,
-        };
-        if vm.flow.is_some() {
-            return Ok(Value::None);
-        }
-
-        match self.kind() {
-            ast::LetBindingKind::Normal(ast::Pattern::Typed(typed)) => {
-                let pattern = eval_hint(vm, typed.hint())?;
-                let span = self.init().map_or(typed.span(), |init| init.span());
-                let value = pattern.cast(value, vm.context.styles().ok()).at(span)?;
-                destructure(vm, typed.pattern(), value)?;
-            }
-            ast::LetBindingKind::Normal(pattern) => destructure(vm, pattern, value)?,
-            ast::LetBindingKind::Closure(ident) => vm.define(ident, value),
-            ast::LetBindingKind::Type(_) | ast::LetBindingKind::Enum(_) => {
-                unreachable!()
-            }
-        }
-
         Ok(Value::None)
     }
+}
+
+/// Evaluates a let binding, defining its names in the current scope.
+fn eval_let(vm: &mut Vm, binding: ast::LetBinding) -> SourceResult<()> {
+    match binding.kind() {
+        ast::LetBindingKind::Type(def) => {
+            return crate::custom::eval_type_def(vm, binding, def);
+        }
+        ast::LetBindingKind::Enum(def) => {
+            return crate::custom::eval_enum_def(vm, binding, def);
+        }
+        _ => {}
+    }
+
+    let value = match binding.init() {
+        Some(expr) => expr.eval(vm)?,
+        None => Value::None,
+    };
+    if vm.flow.is_some() {
+        return Ok(());
+    }
+
+    match binding.kind() {
+        ast::LetBindingKind::Normal(ast::Pattern::Typed(typed)) => {
+            let pattern = eval_hint(vm, typed.hint())?;
+            let span = binding.init().map_or(typed.span(), |init| init.span());
+            let value = pattern.cast(value, vm.context.styles().ok()).at(span)?;
+            destructure(vm, typed.pattern(), value)?;
+        }
+        ast::LetBindingKind::Normal(pattern) => destructure(vm, pattern, value)?,
+        ast::LetBindingKind::Closure(ident) => vm.define(ident, value),
+        ast::LetBindingKind::Type(_) | ast::LetBindingKind::Enum(_) => {
+            unreachable!()
+        }
+    }
+
+    Ok(())
+}
+
+/// Evaluates a `private let` binding, which hides the names it defines from
+/// files that import the current one.
+#[inline(never)]
+fn eval_private_let(vm: &mut Vm, binding: ast::LetBinding) -> SourceResult<()> {
+    if vm.in_function || !vm.scopes.scopes.is_empty() {
+        let keyword = binding.to_untyped().children().next().unwrap();
+        bail!(
+            keyword.span(), "`private` is only allowed at the top level of a file";
+            hint: "bindings in blocks and functions are never visible to other files";
+        );
+    }
+
+    eval_let(vm, binding)?;
+    for name in binding.kind().bindings() {
+        if let Some(binding) = vm.scopes.top.get_mut(&name) {
+            binding.make_private();
+        }
+    }
+    Ok(())
 }
 
 impl Eval for ast::DestructAssignment<'_> {

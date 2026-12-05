@@ -593,6 +593,24 @@ Instead of a string or @path[path], you can also use a @module[module value], as
 #face.grin
 ```
 
+== Private bindings <private>
+Every top-level binding of a file is part of its module, so other files can import it. Writing `{private}` directly before `{let}` keeps a binding out of the module: the file that defines it can use it as usual, but a wildcard import skips it, and importing it by name or accessing it as a field of the module is an error. This works for all kinds of `{let}` bindings, including functions, destructuring, custom types, and enums. Bindings stay public unless they are marked.
+
+```typ
+// In utils.typ
+#private let scale = 1.5
+#let enlarge(size) = size * scale
+```
+
+```typ
+// In main.typ
+#import "utils.typ": *
+#enlarge(10pt) // Works.
+#scale // Error: unknown variable `scale`.
+```
+
+Only top-level bindings can be private, since bindings in blocks and functions are never visible to other files. `{private}` is a keyword only before `{let}`, so it remains usable as a variable name. The documentation that `typst doc` generates for a module leaves private bindings out, and the linter reports private bindings that their file does not use.
+
 = Packages <packages>
 To reuse building blocks across projects, you can also create and import Typst _packages._ A package import is specified as a triple of a namespace, a name, and a version.
 

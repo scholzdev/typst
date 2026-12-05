@@ -239,6 +239,24 @@ fn test_top_level_binding_outside_main() {
 }
 
 #[test]
+fn test_private_binding_outside_main() {
+    let library = source(
+        "lib.typ",
+        "#private let helper = 1\n#private let used = 2\n#let public = used\n\
+         #private let (a, _b) = (3, 4)\n#private let type token(x)\n\
+         #private let f() = g()\n#private let g() = f()",
+    );
+    assert_eq!(
+        found(&lint_file(&library, false, &Config::default()), &[library]),
+        [
+            lint_found("unused-binding", "helper"),
+            lint_found("unused-binding", "a"),
+            lint_found("unused-binding", "token"),
+        ]
+    );
+}
+
+#[test]
 fn test_unused_import() {
     assert_eq!(lint("#import \"a.typ\": b, c\n#c"), [lint_found("unused-import", "b")]);
     assert_eq!(lint("#import \"a.typ\": b as d\n#b"), [lint_found("unused-import", "d")]);

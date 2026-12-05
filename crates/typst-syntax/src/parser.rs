@@ -604,9 +604,9 @@ fn embedded_code_expr(p: &mut Parser) {
         let stmt = p.at_set(set::STMT);
         code_expr_prec(p, true, 0);
         let stmt = stmt
-            || p.nodes
-                .get(m.0)
-                .is_some_and(|node| node.kind() == SyntaxKind::UnsetRule);
+            || p.nodes.get(m.0).is_some_and(|node| {
+                matches!(node.kind(), SyntaxKind::UnsetRule | SyntaxKind::LetBinding)
+            });
 
         // Note: 2d math arguments rely on the `directly_at` check.
         let semi = (stmt || p.directly_at(SyntaxKind::Semicolon))
@@ -744,6 +744,9 @@ fn code_primary(p: &mut Parser, atomic: bool) {
             p.eat();
             if text == "unset" && p.at(SyntaxKind::Ident) && !p.had_newline() {
                 unset_rule(p, m);
+            } else if text == "private" && p.at(SyntaxKind::Let) && !p.had_newline() {
+                p[m].convert_to_kind(SyntaxKind::Private);
+                let_binding(p, m);
             } else if text == "try" && at_try_body(p, atomic) {
                 try_expr(p, m);
             } else if !atomic && !p.arrow_ends_expr && p.at(SyntaxKind::Arrow) {
@@ -772,7 +775,7 @@ fn code_primary(p: &mut Parser, atomic: bool) {
         SyntaxKind::LeftBracket => content_block(p),
         SyntaxKind::LeftParen => expr_with_paren(p, atomic),
         SyntaxKind::Dollar => equation(p),
-        SyntaxKind::Let => let_binding(p),
+        SyntaxKind::Let => let_binding(p, m),
         SyntaxKind::Set => set_rule(p),
         SyntaxKind::Show => show_rule(p),
         SyntaxKind::Revoke => revoke_rule(p),
@@ -846,9 +849,9 @@ fn content_block(p: &mut Parser) {
     p.wrap(m, SyntaxKind::ContentBlock);
 }
 
-/// Parses a let binding: `let x = 1`.
-fn let_binding(p: &mut Parser) {
-    let m = p.marker();
+/// Parses a let binding: `let x = 1`. The marker precedes a `private` keyword
+/// if the binding has one.
+fn let_binding(p: &mut Parser, m: Marker) {
     p.assert(SyntaxKind::Let);
 
     let m2 = p.marker();

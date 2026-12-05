@@ -109,9 +109,11 @@ impl Eval for ast::ModuleImport<'_> {
             }
             Some(ast::Imports::Wildcard) => {
                 for (var, binding) in scope.iter() {
-                    // Filter out values that are in feature gated bindings and
-                    // ignore any deprecation warnings that are emitted.
-                    if binding.read(vm.engine.world.silent_binding_guard()).is_ok() {
+                    // Filter out private and feature gated bindings and ignore
+                    // any deprecation warnings that are emitted.
+                    if !binding.is_private()
+                        && binding.read(vm.engine.world.silent_binding_guard()).is_ok()
+                    {
                         vm.scopes.top.bind(var.clone(), binding.clone());
                     }
                 }
@@ -121,6 +123,7 @@ impl Eval for ast::ModuleImport<'_> {
                 for item in items.iter() {
                     let mut path = item.path().iter().peekable();
                     let mut scope = scope;
+                    let mut owner = &source;
 
                     while let Some(component) = &path.next() {
                         let field = component.as_str();
@@ -128,6 +131,17 @@ impl Eval for ast::ModuleImport<'_> {
                             errors.push(error!(component.span(), "unresolved import"));
                             break;
                         };
+
+                        if binding.is_private()
+                            && let Value::Module(module) = owner
+                        {
+                            errors.push(
+                                module
+                                    .private_error(field)
+                                    .into_error_at(component.span()),
+                            );
+                            break;
+                        }
 
                         let value = binding
                             .read(vm.engine.binding_guard(component.span()))
@@ -162,6 +176,7 @@ impl Eval for ast::ModuleImport<'_> {
 
                             // Walk into the submodule.
                             scope = submodule;
+                            owner = value;
                         } else {
                             // Now that we have the scope of the innermost submodule
                             // in the import path, we may extract the desired item from

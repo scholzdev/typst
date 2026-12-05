@@ -329,6 +329,9 @@ pub struct Binding {
     kind: BindingKind,
     /// A span associated with the binding.
     span: Span,
+    /// Whether the binding was defined with `private let`, which hides it from
+    /// other files that import the module defining it.
+    private: bool,
     /// Whether this binding has additional checks that should be performed
     /// before accessing it. This boolean is just an optimization, so the happy
     /// path stays fast. The concrete checks are performed on the properties of
@@ -356,6 +359,7 @@ impl Binding {
             value: value.into_value(),
             span,
             kind: BindingKind::Normal,
+            private: false,
             check_access: false,
             info: None,
         }
@@ -467,6 +471,17 @@ impl Binding {
             kind: BindingKind::Captured(capturer),
             ..self.clone()
         }
+    }
+
+    /// Marks the binding as private to the file that defines it.
+    pub fn make_private(&mut self) {
+        self.private = true;
+    }
+
+    /// Whether the binding is private to the file that defines it, so that
+    /// importing files cannot access it.
+    pub fn is_private(&self) -> bool {
+        self.private
     }
 
     /// A span associated with the stored value.

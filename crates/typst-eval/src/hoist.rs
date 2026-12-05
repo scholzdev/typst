@@ -108,8 +108,14 @@ fn link(vm: &mut Vm, names: &[ast::Ident]) {
     let group = ClosureGroup::new(funcs, links);
     for (i, name) in names.iter().enumerate() {
         if linked[i] {
-            let binding = Binding::new(group.member(i), name.span());
-            vm.scopes.top.bind(name.get().clone(), binding);
+            let private = vm.scopes.top.get(name).is_some_and(Binding::is_private);
+            let binding = vm
+                .scopes
+                .top
+                .bind(name.get().clone(), Binding::new(group.member(i), name.span()));
+            if private {
+                binding.make_private();
+            }
         }
     }
 }

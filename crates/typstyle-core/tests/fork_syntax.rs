@@ -3,7 +3,7 @@
 //! `|` operators, revoke and unset rules, `let type` and `let enum`
 //! definitions, constant path patterns, `if let` and `while let` with their
 //! shorthand `if let a.b`, `try` expressions, the none operators `??`, `?.`,
-//! and `T?`, return types, and constructor patterns.
+//! and `T?`, return types, constructor patterns, and `private let`.
 
 use typstyle_core::{Config, Typstyle};
 
@@ -428,4 +428,15 @@ fn return_types() {
 ",
     );
     check(80, "#let f(x) -> /* type */ int = x", "#let f(x) -> /* type */ int = x\n");
+}
+
+#[test]
+fn private_let() {
+    check(
+        80,
+        "#private  let helper(x)=x*2\n#private let (a,b)=(1,2)\n#private let type t(x)\n#private let enum e(a,b)",
+        "#private let helper(x) = x * 2\n#private let (a, b) = (1, 2)\n#private let type t(x)\n#private let enum e(a, b)\n",
+    );
+    check(80, "#private let x=1; text", "#private let x = 1; text\n");
+    check(80, "#{private;let private=1}", "#{\n  private\n  let private = 1\n}\n");
 }

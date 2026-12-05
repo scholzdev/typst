@@ -77,6 +77,9 @@ pub fn named_items<T>(
                     Some(ast::Imports::Wildcard) => {
                         if let Some(scope) = source_value.and_then(Value::scope) {
                             for (name, binding) in scope.iter() {
+                                if binding.is_private() {
+                                    continue;
+                                }
                                 let Ok(value) =
                                     binding.read(world.silent_binding_guard())
                                 else {

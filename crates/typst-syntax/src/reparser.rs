@@ -724,6 +724,18 @@ mod tests {
             Incr("{ let f(x) -> int? = x }"),
         );
         test("a\n\n#x b\n\nc", Edit::After("#x"), "->", Incr("a\n\n#x-> b\n\n"));
+        test(
+            "#{ let x = 1 }",
+            Edit::After("{ "),
+            "private ",
+            Incr("{ private let x = 1 }"),
+        );
+        test(
+            "#{ private let x = 1 }",
+            Edit::After("private"),
+            ";",
+            Incr("{ private; let x = 1 }"),
+        );
 
         test(
             "#{ if let p { 1 } }",
