@@ -215,6 +215,15 @@ fn complete_field_accesses(ctx: &mut CompletionContext) -> bool {
         return true;
     }
 
+    // A field accessor in the arguments of a method on a collection:
+    // "people.map(.|)", "people.sorted(key: .na|)".
+    if let Some((accessor_start, call_target)) = accessor_context(ctx)
+        && accessor_field_completions(ctx, &call_target)
+    {
+        ctx.from = accessor_start;
+        return true;
+    }
+
     // After a path in a `match` arm that is still missing its last name:
     // "level.|". The arm ends before the dot, which is an error.
     if ctx.leaf.kind() == SyntaxKind::Error
@@ -250,6 +259,98 @@ fn complete_field_accesses(ctx: &mut CompletionContext) -> bool {
     }
 
     false
+}
+
+/// If the cursor is at the first name of a field accessor (or at a lone dot
+/// that starts one) inside the arguments of a method call, returns where the
+/// name starts and the value the method is called on.
+fn accessor_context<'a>(ctx: &CompletionContext<'a>) -> Option<(usize, LinkedNode<'a>)> {
+    let leaf = &ctx.leaf;
+    let (start, inner) = match leaf.kind() {
+        // "map(.|)": the dot alone is not an accessor yet, but an error.
+        SyntaxKind::Error if leaf.leaf_text() == "." => {
+            (ctx.cursor, LinkedNode::clone(leaf))
+        }
+        // "sorted(key: .|)": after a colon it parses as a field access
+        // without a target.
+        SyntaxKind::Dot
+            if leaf.parent_kind() == Some(SyntaxKind::FieldAccess)
+                && leaf.prev_sibling().is_none() =>
+        {
+            (ctx.cursor, leaf.parent()?.clone())
+        }
+        // "map(.na|)": the first name of an accessor.
+        SyntaxKind::Ident
+            if leaf.parent_kind() == Some(SyntaxKind::Accessor)
+                && leaf.prev_sibling_kind() == Some(SyntaxKind::Dot)
+                && leaf.prev_sibling()?.prev_sibling().is_none() =>
+        {
+            (leaf.offset(), leaf.parent()?.clone())
+        }
+        _ => return None,
+    };
+    let mut args = inner.parent()?.clone();
+    if args.kind() == SyntaxKind::Named {
+        args = args.parent()?.clone();
+    }
+    if args.kind() != SyntaxKind::Args {
+        return None;
+    }
+    let call = args.parent()?;
+    let call_ast = call.cast::<ast::FuncCall>()?;
+    let ast::Expr::FieldAccess(access) = call_ast.callee() else { return None };
+    let target = call.find(access.target().span())?;
+    Some((start, target))
+}
+
+/// Completes the fields of the elements of the collection `target` evaluates
+/// to: the names an accessor like `.name` can read from each of them.
+fn accessor_field_completions(ctx: &mut CompletionContext, target: &LinkedNode) -> bool {
+    let Some((value, _)) = analyze_expr(ctx.world, target).into_iter().next() else {
+        return false;
+    };
+    let items: Vec<Value> = match value {
+        Value::Array(array) => array.into_iter().collect(),
+        Value::Dict(dict) => dict.into_iter().map(|(_, v)| v).collect(),
+        _ => return false,
+    };
+
+    let start = ctx.completions.len();
+    for item in &items {
+        match item {
+            Value::Dict(dict) => {
+                for (name, value) in dict {
+                    ctx.value_completion(name.clone(), value);
+                }
+            }
+            Value::Content(content) => {
+                for (name, value) in content.fields() {
+                    ctx.value_completion(name, &value);
+                }
+                if let Some(custom) = item.ty().to_custom() {
+                    for field in custom.fields() {
+                        if let Some(default) = &field.default {
+                            ctx.value_completion(field.name.clone(), default);
+                        }
+                    }
+                }
+            }
+            _ => {
+                for &field in fields_on(&item.ty()) {
+                    if let Ok(value) = item.field(field, ctx.binding_guard()) {
+                        ctx.value_completion(field, &value);
+                    }
+                }
+            }
+        }
+    }
+
+    // Every element lists its fields: keep the first of each name.
+    let added = ctx.completions.split_off(start);
+    let mut seen = FxHashSet::default();
+    ctx.completions
+        .extend(added.into_iter().filter(|c| seen.insert(c.label.clone())));
+    ctx.completions.len() > start
 }
 
 /// Whether `node` is the pattern of a `match` arm.
@@ -2308,6 +2409,20 @@ mod tests {
             .must_exclude(["spacing"]);
         test("#unset std.text(fi)", -2).must_include(["fill"]);
         test("#x.unset ", -1).must_exclude(["text"]);
+    }
+
+    #[test]
+    fn test_autocomplete_accessor_fields() {
+        let people = "#let people = ((name: \"a\", age: 1), (name: \"b\", boss: none))\n";
+        test(format!("{people}#repr(people.map(.))").as_str(), -3)
+            .must_include(["name", "age", "boss"])
+            .must_exclude(["len", "map"]);
+        test(format!("{people}#repr(people.map(.na))").as_str(), -3)
+            .must_include(["name", "age"]);
+        test(format!("{people}#repr(people.sorted(key: .))").as_str(), -3)
+            .must_include(["age"]);
+        test(format!("{people}#repr(people.map(.name.))").as_str(), -3)
+            .must_exclude(["age"]);
     }
 
     #[test]
