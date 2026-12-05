@@ -361,6 +361,8 @@ pub enum Expr<'a> {
     FuncType(FuncType<'a>),
     /// A field access: `properties.age`.
     FieldAccess(FieldAccess<'a>),
+    /// A function that accesses a field of its argument: `.name`.
+    Accessor(Accessor<'a>),
     /// An invocation of a function or method: `f(x, y)`.
     FuncCall(FuncCall<'a>),
     /// A closure: `(x, y) => z`.
@@ -475,6 +477,7 @@ impl<'a> AstNode<'a> for Expr<'a> {
             SyntaxKind::OptionalType => Some(Self::OptionalType(OptionalType(node))),
             SyntaxKind::FuncType => Some(Self::FuncType(FuncType(node))),
             SyntaxKind::FieldAccess => Some(Self::FieldAccess(FieldAccess(node))),
+            SyntaxKind::Accessor => Some(Self::Accessor(Accessor(node))),
             SyntaxKind::FuncCall => Some(Self::FuncCall(FuncCall(node))),
             SyntaxKind::Closure => Some(Self::Closure(Closure(node))),
             SyntaxKind::LetBinding => Some(Self::LetBinding(LetBinding(node))),
@@ -556,6 +559,7 @@ impl<'a> AstNode<'a> for Expr<'a> {
             Self::OptionalType(v) => v.to_untyped(),
             Self::FuncType(v) => v.to_untyped(),
             Self::FieldAccess(v) => v.to_untyped(),
+            Self::Accessor(v) => v.to_untyped(),
             Self::FuncCall(v) => v.to_untyped(),
             Self::Closure(v) => v.to_untyped(),
             Self::LetBinding(v) => v.to_untyped(),
@@ -2259,6 +2263,31 @@ impl<'a> FieldAccess<'a> {
     /// without the field.
     pub fn optional(self) -> bool {
         self.0.children().any(|child| child.kind() == SyntaxKind::QuestionDot)
+    }
+}
+
+node! {
+    /// A function that accesses a field of its argument: `.name`, `.a?.b`.
+    /// It is short for `it => it.name`, but only reads fields.
+    struct Accessor
+}
+
+impl<'a> Accessor<'a> {
+    /// The fields to access in order, each with whether its access is
+    /// optional, as in `?.b`.
+    pub fn fields(self) -> impl Iterator<Item = (Ident<'a>, bool)> {
+        let mut optional = false;
+        self.0.children().filter_map(move |child| match child.kind() {
+            SyntaxKind::QuestionDot => {
+                optional = true;
+                Option::None
+            }
+            SyntaxKind::Dot => {
+                optional = false;
+                Option::None
+            }
+            _ => child.cast().map(|ident| (ident, optional)),
+        })
     }
 }
 

@@ -933,7 +933,7 @@ pub fn eval_closure(
                 node.cast::<ast::Closure>().expect("node to be an `ast::Closure`");
             (closure.name(), closure.params(), closure.body())
         }
-        ClosureNode::Context(ref node) => {
+        ClosureNode::Context(ref node) | ClosureNode::Accessor(ref node) => {
             (None, ast::Params::placeholder(), node.cast().unwrap())
         }
     };
@@ -957,6 +957,12 @@ pub fn eval_closure(
     // Prepare VM.
     let mut vm = Vm::new(engine, context, scopes, body.span(), closure.edition);
     vm.in_function = true;
+
+    if let ast::Expr::Accessor(accessor) = body {
+        let value = args.expect::<Value>("it")?;
+        args.finish()?;
+        return crate::code::apply_accessor(&mut vm, accessor, value);
+    }
 
     // Provide the closure itself for recursive calls.
     if let Some(name) = name {

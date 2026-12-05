@@ -979,6 +979,9 @@ pub enum ClosureNode {
     /// Synthetic closure used for `context` expressions. Can be any `ast::Expr`
     /// and has no parameters.
     Context(SyntaxNode),
+    /// Synthetic closure for a field accessor like `.name`. Must always be
+    /// castable to an `ast::Accessor` and has a single positional parameter.
+    Accessor(SyntaxNode),
 }
 
 /// A user-defined closure.
@@ -1045,7 +1048,7 @@ impl Closure {
             ClosureNode::Closure(ref node) => {
                 node.cast::<ast::Closure>()?.name().map(|ident| ident.as_str())
             }
-            ClosureNode::Context(_) => None,
+            ClosureNode::Context(_) | ClosureNode::Accessor(_) => None,
         }
     }
 
@@ -1058,12 +1061,21 @@ impl Closure {
                     .params()
                     .children(),
             ),
-            ClosureNode::Context(_) => None,
+            ClosureNode::Context(_) | ClosureNode::Accessor(_) => None,
         };
+        let accessor = matches!(self.node, ClosureNode::Accessor(_)).then(|| {
+            let info = ClosureParamInfo::Pos {
+                name: Some("it".into()),
+                hint: None,
+                by_name: false,
+                optional: false,
+            };
+            Spanned::new(info, self.params_span)
+        });
 
         let mut defaults = self.defaults.iter();
         let mut hints = self.hints.iter();
-        params.into_iter().flatten().map(move |param| {
+        let declared = params.into_iter().flatten().map(move |param| {
             let hint = hints.next().cloned().flatten();
             let info = match param {
                 ast::Param::Pos(ast::Pattern::Typed(typed)) if typed.named() => {
@@ -1108,7 +1120,8 @@ impl Closure {
                 },
             };
             Spanned::new(info, param.span())
-        })
+        });
+        declared.chain(accessor)
     }
 }
 

@@ -310,6 +310,8 @@ pub enum SyntaxKind {
     Binary,
     /// A field access: `properties.age`.
     FieldAccess,
+    /// A function that accesses a field of its argument: `.name`, `.a?.b`.
+    Accessor,
     /// An invocation of a function or method: `f(x, y)`.
     FuncCall,
     /// A function call's argument list: `(12pt, y)`.
@@ -636,6 +638,7 @@ impl SyntaxKind {
             Self::Unary => "unary expression",
             Self::Binary => "binary expression",
             Self::FieldAccess => "field access",
+            Self::Accessor => "field accessor",
             Self::FuncCall => "function call",
             Self::Args => "call arguments",
             Self::Spread => "spread",
@@ -870,6 +873,7 @@ impl SyntaxKind {
             Self::Unary => Known(Code),
             Self::Binary => Known(Code),
             Self::FieldAccess => Known(Code),
+            Self::Accessor => Known(Code),
             Self::FuncCall => Known(Code),
             Self::Args => Known(Code),
             Self::Spread => Parent, // code: part | math: MathArgs

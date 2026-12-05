@@ -267,6 +267,7 @@ impl<'a> PrettyPrinter<'a> {
             }
             Expr::FuncType(ty) => self.convert_func_type(ctx, ty),
             Expr::FieldAccess(fa) => self.convert_field_access(ctx, fa),
+            Expr::Accessor(a) => self.convert_verbatim(a),
             Expr::FuncCall(fc) => self.convert_func_call(ctx, fc),
             Expr::Closure(c) => self.convert_closure(ctx, c),
             Expr::LetBinding(l) => self.convert_let_binding(ctx, l),

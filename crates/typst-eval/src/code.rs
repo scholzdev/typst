@@ -5,7 +5,7 @@ use typst_library::diag::{At, SourceDiagnostic, SourceResult, bail, error, warni
 use typst_library::engine::Engine;
 use typst_library::foundations::{
     Array, Capturer, Closure, ClosureNode, Content, ContextElem, Dict, Func,
-    NativeElement, Selector, Str, Value, ops,
+    NativeElement, Scope, Selector, Str, Value, ops,
 };
 use typst_library::introspection::{Counter, State};
 use typst_syntax::ast::{self, AstNode};
@@ -156,6 +156,7 @@ impl Eval for ast::Expr<'_> {
             Self::Dict(v) => v.eval(vm).map(Value::Dict),
             Self::Parenthesized(v) => v.eval(vm),
             Self::FieldAccess(v) => v.eval(vm),
+            Self::Accessor(v) => v.eval(vm),
             Self::FuncCall(v) => v.eval(vm),
             Self::Closure(v) => v.eval(vm),
             Self::Unary(v) => v.eval(vm),
@@ -436,6 +437,57 @@ fn access_field_link(
         Value::Dict(dict) if optional => Ok(dict.get(field.as_str()).ok().cloned()),
         target => access_field(vm, target, field.as_str(), field.span()).map(Some),
     }
+}
+
+impl Eval for ast::Accessor<'_> {
+    type Output = Value;
+
+    fn eval(self, vm: &mut Vm) -> SourceResult<Self::Output> {
+        let closure = Closure {
+            node: ClosureNode::Accessor(self.to_untyped().clone()),
+            defaults: vec![],
+            hints: vec![],
+            returns: None,
+            captured: Scope::new(),
+            num_pos_params: 1,
+            edition: vm.edition,
+            params_span: self.span(),
+            group: None,
+        };
+        Ok(Value::Func(Func::from(closure).spanned(self.span())))
+    }
+}
+
+/// Applies a field accessor like `.a?.b` to the value it is called with.
+pub(crate) fn apply_accessor(
+    vm: &mut Vm,
+    accessor: ast::Accessor,
+    mut value: Value,
+) -> SourceResult<Value> {
+    for (field, optional) in accessor.fields() {
+        let ty = value.ty();
+        match access_field_link(vm, value, field, optional) {
+            Ok(Some(next)) => value = next,
+            Ok(None) => return Ok(Value::None),
+            Err(_) if ty.scope().get(field.as_str()).is_some() => {
+                return Err(method_not_field(field));
+            }
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(value)
+}
+
+/// The error for a field accessor that names a method.
+#[cold]
+#[inline(never)]
+fn method_not_field(field: ast::Ident) -> EcoVec<SourceDiagnostic> {
+    let name = field.as_str();
+    eco_vec![error!(
+        field.span(), "`{name}` is a method, not a field";
+        hint: "a field accessor only reads fields";
+        hint: "use a function instead, as in `it => it.{name}()`";
+    )]
 }
 
 /// Access a field on a target value.

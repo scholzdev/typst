@@ -555,6 +555,20 @@ The value in question can be either:
 
 ```
 
+== Field accessors <field-accessors>
+A dot followed by a field name, without a value in front, is a _field accessor_: a function that reads that field from its argument. `{.name}` is short for `{it => it.name}`. This is handy with functions that take a function, like @array.map or the `key` of @array.sorted. Accessors can chain fields and use `?.`, which yields `{none}` when a value in the chain is `{none}` or a dictionary lacks the key.
+
+```example
+#let people = (
+  (name: "Ada", born: 1815),
+  (name: "Alan", born: 1912),
+)
+#people.sorted(key: .born).map(.name) \
+#((a: (b: 1)), (a: none)).map(.a?.b)
+```
+
+An accessor only reads fields. It cannot call a method: write `{it => it.len()}` instead of `{.len()}`. Accessing a field whose name is a method of the value's type is an error with the same hint.
+
 = Methods <methods>
 A _method call_ is a convenient way to call a function that is scoped to a value's @type[type]. For example, we can call the @str.len function in the following two equivalent ways:
 

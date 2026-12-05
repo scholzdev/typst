@@ -590,7 +590,7 @@ fn code_exprs(p: &mut Parser, stop_set: SyntaxSet) {
 
     while !p.at_set(stop_set) {
         p.with_nl_mode(AtNewline::ContextualContinue, |p| {
-            if !p.at_set(set::CODE_EXPR) {
+            if !at_code_expr(p, set::CODE_EXPR) {
                 p.unexpected();
                 return;
             }
@@ -889,6 +889,8 @@ fn code_primary(p: &mut Parser, atomic: bool) {
             }
         }
 
+        SyntaxKind::Dot if !atomic && at_accessor(p) => accessor(p, m),
+
         SyntaxKind::LeftBrace => code_block(p),
         SyntaxKind::LeftBracket => content_block(p),
         SyntaxKind::LeftParen => expr_with_paren(p, atomic),
@@ -938,6 +940,40 @@ pub(super) fn reparse_block(
     block(&mut p);
     (p.balanced && p.prev_end() == range.end)
         .then(|| p.finish().into_iter().next().unwrap())
+}
+
+/// Whether the parser is at a kind in the set or at a field accessor, which
+/// can both start an expression.
+fn at_code_expr(p: &Parser, set: SyntaxSet) -> bool {
+    p.at_set(set) || at_accessor(p)
+}
+
+/// Whether the parser is at a field accessor: a dot directly followed by an
+/// identifier.
+fn at_accessor(p: &Parser) -> bool {
+    p.at(SyntaxKind::Dot) && p.lexer.clone().next().0 == SyntaxKind::Ident
+}
+
+/// Parses a field accessor: `.name`, `.a.b`, `.a?.b`. It only reads fields,
+/// so a call right after it is an error.
+fn accessor(p: &mut Parser, m: Marker) {
+    p.assert(SyntaxKind::Dot);
+    p.assert(SyntaxKind::Ident);
+    while (p.directly_at(SyntaxKind::Dot) || p.directly_at(SyntaxKind::QuestionDot))
+        && p.lexer.clone().next().0 == SyntaxKind::Ident
+    {
+        p.eat();
+        p.eat();
+    }
+    p.wrap(m, SyntaxKind::Accessor);
+    if p.directly_at(SyntaxKind::LeftParen) || p.directly_at(SyntaxKind::LeftBracket) {
+        let field = p[m].children().last().map(|node| node.leaf_text().clone());
+        p[m].convert_to_error("a field accessor cannot call a method");
+        p[m].hint(eco_format!(
+            "use a function instead, as in `it => it.{}(..)`",
+            field.unwrap_or_default()
+        ));
+    }
 }
 
 /// Parses a content or code block.
@@ -1330,7 +1366,7 @@ fn match_arm(p: &mut Parser) {
     }
 
     // Parse the body even without an arrow, assuming it was forgotten.
-    if p.expect(SyntaxKind::Arrow) || p.at_set(set::CODE_EXPR) {
+    if p.expect(SyntaxKind::Arrow) || at_code_expr(p, set::CODE_EXPR) {
         code_expr(p);
     }
 
@@ -1455,7 +1491,7 @@ fn continue_stmt(p: &mut Parser) {
 fn return_stmt(p: &mut Parser) {
     let m = p.marker();
     p.assert(SyntaxKind::Return);
-    if p.at_set(set::CODE_EXPR) {
+    if at_code_expr(p, set::CODE_EXPR) {
         code_expr(p);
     }
     p.wrap(m, SyntaxKind::FuncReturn);
@@ -1573,7 +1609,7 @@ fn parenthesized_or_array_or_dict(p: &mut Parser) -> SyntaxKind {
         }
 
         while !p.current().is_terminator() {
-            if !p.at_set(set::ARRAY_OR_DICT_ITEM) {
+            if !at_code_expr(p, set::ARRAY_OR_DICT_ITEM) {
                 p.unexpected();
                 continue;
             }
@@ -1680,7 +1716,7 @@ fn args(p: &mut Parser) {
 
             let mut seen = FxHashSet::default();
             while !p.current().is_terminator() {
-                if !p.at_set(set::ARG) {
+                if !at_code_expr(p, set::ARG) {
                     p.unexpected();
                     continue;
                 }
@@ -1715,7 +1751,7 @@ fn arg<'s>(p: &mut Parser<'s>, seen: &mut FxHashSet<&'s str>) {
     }
 
     // Parses a normal positional argument or an argument name.
-    let was_at_expr = p.at_set(set::CODE_EXPR);
+    let was_at_expr = at_code_expr(p, set::CODE_EXPR);
     let text = p.current_text();
     code_expr(p);
 

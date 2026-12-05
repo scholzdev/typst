@@ -298,6 +298,7 @@ pub fn highlight(node: &LinkedNode) -> Option<Tag> {
         SyntaxKind::Unary => None,
         SyntaxKind::Binary => None,
         SyntaxKind::FieldAccess => None,
+        SyntaxKind::Accessor => None,
         SyntaxKind::FuncCall => None,
         SyntaxKind::Args => None,
         SyntaxKind::Spread => None,
