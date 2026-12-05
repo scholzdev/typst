@@ -730,6 +730,50 @@ impl Str {
         }
         s.into()
     }
+
+    /// Converts the string to uppercase.
+    ///
+    /// This is the same as the global [`upper`]($upper) function applied to a
+    /// string.
+    ///
+    /// ```example
+    /// #"Hello".upper()
+    /// ```
+    #[func(title = "Uppercase", since = "0.15.0")]
+    pub fn upper(&self) -> Str {
+        self.to_uppercase().into()
+    }
+
+    /// Converts the string to lowercase.
+    ///
+    /// This is the same as the global [`lower`]($lower) function applied to a
+    /// string.
+    ///
+    /// ```example
+    /// #"Hello".lower()
+    /// ```
+    #[func(title = "Lowercase", since = "0.15.0")]
+    pub fn lower(&self) -> Str {
+        self.to_lowercase().into()
+    }
+
+    /// Converts the first character of the string to uppercase.
+    ///
+    /// The rest of the string is left unchanged.
+    ///
+    /// ```example
+    /// #"hello world".capitalize()
+    /// ```
+    #[func(since = "0.15.0")]
+    pub fn capitalize(&self) -> Str {
+        let mut chars = self.chars();
+        let mut s = EcoString::new();
+        if let Some(first) = chars.next() {
+            s.extend(first.to_uppercase());
+        }
+        s.push_str(chars.as_str());
+        s.into()
+    }
 }
 
 impl Deref for Str {

@@ -393,6 +393,29 @@
 #test("abc".rev(), "cba")
 #test("ax̂e".rev(), "ex̂a")
 
+--- string-upper eval ---
+// Test the `upper` method.
+#test("abc".upper(), "ABC")
+#test("äöü".upper(), "ÄÖÜ")
+#test("".upper(), "")
+#test("abc".upper(), upper("abc"))
+
+--- string-lower eval ---
+// Test the `lower` method.
+#test("ABC".lower(), "abc")
+#test("ÄÖÜ".lower(), "äöü")
+#test("".lower(), "")
+#test("ABC".lower(), lower("ABC"))
+
+--- string-capitalize eval ---
+// Test the `capitalize` method.
+#test("hello".capitalize(), "Hello")
+#test("hELLO".capitalize(), "HELLO")
+#test("hello World".capitalize(), "Hello World")
+#test("äöü".capitalize(), "Äöü")
+#test("ßa".capitalize(), "SSa")
+#test("".capitalize(), "")
+
 --- string-unclosed eval ---
 // Error: 1:2-2:1 unclosed string
 #"hello\"
