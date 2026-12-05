@@ -6,7 +6,7 @@ use typst_library::foundations::{Args, Str, Type, Value};
 use typst_syntax::Span;
 
 /// Whether a specific method is mutating.
-pub(crate) fn is_mutating_method(method: &str) -> bool {
+pub fn is_mutating_method(method: &str) -> bool {
     matches!(method, "push" | "pop" | "insert" | "remove")
 }
 

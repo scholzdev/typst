@@ -18,15 +18,9 @@ pub fn analyze_expr(
         return eco_vec![];
     };
 
-    let val = match expr {
-        ast::Expr::None(_) => Value::None,
-        ast::Expr::Auto(_) => Value::Auto,
-        ast::Expr::Bool(v) => Value::Bool(v.get()),
-        ast::Expr::Int(v) if v.get().is_ok() => Value::Int(v.get().unwrap()),
-        ast::Expr::Float(v) => Value::Float(v.get()),
-        ast::Expr::Numeric(v) => Value::numeric(v.get()),
-        ast::Expr::Str(v) => Value::Str(v.get().into()),
-        _ => {
+    let val = match literal_value(expr) {
+        Some(val) => val,
+        None => {
             if node.kind() == SyntaxKind::Contextual
                 && let Some(child) = node.children().next_back()
             {
@@ -48,6 +42,20 @@ pub fn analyze_expr(
     };
 
     eco_vec![(val, None)]
+}
+
+/// The value of a literal expression, if it is one.
+pub(crate) fn literal_value(expr: ast::Expr) -> Option<Value> {
+    Some(match expr {
+        ast::Expr::None(_) => Value::None,
+        ast::Expr::Auto(_) => Value::Auto,
+        ast::Expr::Bool(v) => Value::Bool(v.get()),
+        ast::Expr::Int(v) if v.get().is_ok() => Value::Int(v.get().unwrap()),
+        ast::Expr::Float(v) => Value::Float(v.get()),
+        ast::Expr::Numeric(v) => Value::numeric(v.get()),
+        ast::Expr::Str(v) => Value::Str(v.get().into()),
+        _ => return None,
+    })
 }
 
 /// Tries to determine a single value for an expression with tracing, falling

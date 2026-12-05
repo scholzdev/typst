@@ -1,15 +1,17 @@
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
+use comemo::Track;
 use ecow::{EcoString, eco_format};
 use rustc_hash::FxHashSet;
 use serde::{Deserialize, Serialize};
 use typst::foundations::{
-    AsOutput, AutoValue, CastInfo, Content, CustomElem, Dict, Func, Label, NoneValue,
-    Output, ParamInfo, Pattern, Repr, Scope, SilentBindingGuard, StyleChain, Styles,
-    Type, Value, WorldBindingExt, fields_on, repr,
+    Arg, Args, AsOutput, AutoValue, CastInfo, Content, Context, CustomElem, Dict, Func,
+    Label, NoneValue, Output, ParamInfo, Pattern, Repr, Scope, SilentBindingGuard, Str,
+    StyleChain, Styles, Type, Value, WorldBindingExt, fields_on, repr,
 };
 use typst::layout::{Alignment, Dir};
+use typst::syntax::Spanned;
 use typst::syntax::ast::AstNode;
 use typst::syntax::{
     LinkedNode, Side, Source, Span, SyntaxKind, SyntaxMode, VirtualPath, ast,
@@ -17,15 +19,19 @@ use typst::syntax::{
 };
 use typst::text::{FontFlags, RawElem};
 use typst::visualize::Color;
+use typst_eval::is_mutating_method;
 use unscanny::Scanner;
 
 use crate::analyze::{
     analyze_expr_with_fallback, analyze_hint_types, analyze_instance_types,
-    analyze_static, definition, definition_body, is_caught_error, owning_definition,
+    analyze_static, definition, definition_body, is_caught_error, literal_value,
+    owning_definition,
 };
 use crate::docs::{find_binding_docs, find_param_docs, find_value_docs};
 use crate::signature::{Accepted, Signature, SignatureParam};
-use crate::utils::{check_value_recursively, globals, summarize_font_family};
+use crate::utils::{
+    check_value_recursively, globals, summarize_font_family, with_engine,
+};
 use crate::{IdeWorld, analyze_expr, analyze_import, analyze_labels, named_items};
 
 /// Autocomplete a cursor position in a source file.
@@ -264,7 +270,32 @@ fn complete_field_accesses(ctx: &mut CompletionContext) -> bool {
 
 /// The segments of an accessor that precede the cursor: the field name and
 /// whether it is called.
-type AccessorPath = Vec<(EcoString, bool)>;
+type AccessorPath = Vec<AccessorSegment>;
+
+/// One segment of an accessor path.
+struct AccessorSegment {
+    name: EcoString,
+    /// `None` for a field, `Some` for a call, with its arguments if they are
+    /// all literals.
+    call: Option<Option<LiteralArgs>>,
+}
+
+/// Argument values with their names, if named.
+type LiteralArgs = Vec<(Option<Str>, Value)>;
+
+/// The values of call arguments if all of them are literals.
+fn literal_args(args: ast::Args) -> Option<LiteralArgs> {
+    args.items()
+        .map(|arg| match arg {
+            ast::Arg::Pos(expr) => Some((None, literal_value(expr)?)),
+            ast::Arg::Named(named) => Some((
+                Some(named.name().get().as_str().into()),
+                literal_value(named.expr())?,
+            )),
+            ast::Arg::Spread(_) => None,
+        })
+        .collect()
+}
 
 /// If the cursor is at a name of a field accessor (or at a lone dot that starts
 /// or continues one) inside the arguments of a method call, returns where the
@@ -334,7 +365,10 @@ fn accessor_path(accessor: ast::Accessor, stop: Option<Span>) -> Option<Accessor
         if stop == Some(field.span()) {
             break;
         }
-        path.push((field.get().clone(), args.is_some()));
+        path.push(AccessorSegment {
+            name: field.get().clone(),
+            call: args.map(literal_args),
+        });
     }
     Some(path)
 }
@@ -358,23 +392,30 @@ fn accessor_field_completions(
 
     let start = ctx.completions.len();
     'items: for item in items {
-        // Calls are not evaluated: after one, only the types of the value are
-        // known, from the method's signature.
+        // A call on a known value is evaluated if its arguments are literals,
+        // else only the types of the result are known, from the signature.
         let mut reached = Ok(item);
-        for (name, called) in path {
-            reached = match (reached, called) {
-                (Ok(value), false) => match value.field(name, ctx.binding_guard()) {
+        for AccessorSegment { name, call } in path {
+            reached = match (reached, call) {
+                (Ok(value), None) => match value.field(name, ctx.binding_guard()) {
                     Ok(next) => Ok(next),
                     Err(_) => continue 'items,
                 },
-                (Ok(value), true) => Err(method_return_types(ctx, &value.ty(), name)),
-                (Err(types), true) => Err(types
+                (Ok(value), Some(args)) => match args
+                    .as_ref()
+                    .and_then(|args| call_method(ctx, &value, name, args))
+                {
+                    Some(next) => Ok(next),
+                    // shortcut: only literal arguments are evaluated; trace them if needed.
+                    None => Err(method_return_types(ctx, &value.ty(), name)),
+                },
+                (Err(types), Some(_)) => Err(types
                     .iter()
                     .flat_map(|ty| method_return_types(ctx, ty, name))
                     .collect()),
                 // shortcut: a field after a call needs the value, which we do
                 // not evaluate; evaluate the calls if that is needed.
-                (Err(_), false) => continue 'items,
+                (Err(_), None) => continue 'items,
             };
         }
         match reached {
@@ -393,6 +434,46 @@ fn accessor_field_completions(
     ctx.completions
         .extend(added.into_iter().filter(|c| seen.insert(c.label.clone())));
     ctx.completions.len() > start
+}
+
+/// Calls the non-mutating method `name` on `value`, if it exists and succeeds.
+fn call_method(
+    ctx: &CompletionContext,
+    value: &Value,
+    name: &str,
+    args: &[(Option<Str>, Value)],
+) -> Option<Value> {
+    if is_mutating_method(name) {
+        return None;
+    }
+    // The same lookup order as the evaluator's `eval_field_callee`.
+    let ty = value.ty();
+    let content_ty = Type::of::<Content>();
+    let binding = ty.scope().get(name).or_else(|| match value {
+        Value::Content(content) => content
+            .elem()
+            .scope()
+            .get(name)
+            .or_else(|| content_ty.scope().get(name)),
+        _ => None,
+    })?;
+    let func = binding.read(ctx.binding_guard()).ok()?.clone().cast::<Func>().ok()?;
+    let span = Span::detached();
+    let mut call_args = Args::new(span, [value.clone()]);
+    for (arg_name, arg) in args {
+        match arg_name {
+            None => call_args.push(span, arg.clone()),
+            Some(n) => call_args.items.push(Arg {
+                span,
+                name: Some(n.clone()),
+                value: Spanned::new(arg.clone(), span),
+            }),
+        }
+    }
+    with_engine(ctx.world, |engine| {
+        func.call::<Value>(engine, Context::none().track(), call_args, span)
+            .ok()
+    })
 }
 
 /// The types the method `name` of type `ty` can return.
@@ -2518,11 +2599,69 @@ mod tests {
             -3,
         )
         .must_include(["capitalize"]);
-        // An untraceable target does not fall back to generic completions.
+        // Calls on known values are evaluated.
+        let nested = "#let people = ((\"a\", \"b\"), (\"c\",))\n";
+        test(format!("{nested}#repr(people.map(.first().))").as_str(), -3)
+            .must_include(["capitalize", "len"]);
+        test(format!("{nested}#repr(people.map(.at(0).))").as_str(), -3)
+            .must_include(["capitalize"]);
+        let tags = "#let people = ((name: \"a\", tags: (\"x\", \"y\")),)\n";
+        test(format!("{tags}#repr(people.map(.tags.first().))").as_str(), -3)
+            .must_include(["capitalize"]);
+        let rows = "#let rows = (((name: \"a\"),),)\n";
+        test(format!("{rows}#repr(rows.map(.first().))").as_str(), -3)
+            .must_include(["name"]);
+        test(format!("{rows}#repr(rows.map(.first().na))").as_str(), -3)
+            .must_include(["name"]);
+        // Non-literal arguments and mutating methods are not evaluated.
+        test(format!("{nested}#let i = 0\n#repr(people.map(.at(i).))").as_str(), -3)
+            .must_exclude(["length"]);
+        test(format!("{nested}#repr(people.map(.pop().))").as_str(), -3)
+            .must_exclude(["length"]);
+        let custom = "#type point(_ x: int, y: int) {\n  \
+                      let label(p) = str(p.x) + \"!\"\n  \
+                      let both(p) = (a: p.x, b: p.y)\n}\n\
+                      #let pts = (point(3, y: 4),)\n";
+        test(format!("{custom}#repr(pts.map(.label().))").as_str(), -3)
+            .must_include(["capitalize"]);
+        test(format!("{custom}#repr(pts.map(.both().))").as_str(), -3)
+            .must_include(["a", "b"]);
+        // The target is traced despite the earlier evaluation error, and does
+        // not fall back to generic completions.
         let broken = "#let people = ((name: \"a\"),)\n\
                       #repr(people.map(.name).capitalize())\n\
                       #repr(people.map(.na))";
-        test(broken, -3).must_exclude(["length", "label"]);
+        test(broken, -3)
+            .must_include(["name"])
+            .must_exclude(["length", "label"]);
+    }
+
+    #[test]
+    fn test_autocomplete_after_eval_error() {
+        let err = "#let people = ((name: \"a\"),)\n\
+                   #repr(people.map(.name).capitalize())\n";
+        test(format!("{err}#people.").as_str(), -1).must_include(["first", "len"]);
+        test(format!("{err}#let s = \"x\"\n#s.").as_str(), -1)
+            .must_include(["len", "capitalize"]);
+
+        // Unconditional double recursion must still fail fast. Debug builds
+        // need more than the default test stack to reach the depth limit.
+        std::thread::Builder::new()
+            .stack_size(16 << 20)
+            .spawn(|| {
+                test("#let f(n) = { f(n) + f(n) }\n#f(1)\n#let s = \"x\"\n#s.", -1);
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+
+        // The catch block still runs while tracing.
+        test(
+            "#try { panic(\"x\") } catch err { let m = err.message; m }\n#let s = \"x\"\n#s.",
+            -1,
+        )
+        .must_include(["len"]);
+        test("#try { panic(\"x\") } catch err { err. }", -3).must_include(["message"]);
     }
 
     #[test]
