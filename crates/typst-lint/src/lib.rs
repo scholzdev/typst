@@ -12,7 +12,7 @@
 //! - Compiler rules give ids to warnings that the compiler already emits, so
 //!   that these can be configured and silenced like any other lint.
 //!
-//! A `// lint-allow: <id>, <id>` comment silences the listed rules on the next
+//! A `// @allow <id>, <id>` comment silences the listed rules on the next
 //! line, or on its own line if code precedes it there.
 
 mod config;

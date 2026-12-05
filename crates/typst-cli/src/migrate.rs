@@ -76,6 +76,9 @@ fn migrate_file(command: &MigrateCommand, path: &Path) -> StrResult<bool> {
     if migration.declarations > 0 {
         counts.push(count(migration.declarations, "declaration"));
     }
+    if migration.allows > 0 {
+        counts.push(count(migration.allows, "lint comment"));
+    }
     let counts = counts.join(", ");
     if command.check {
         println!("{name} needs migration ({counts})");

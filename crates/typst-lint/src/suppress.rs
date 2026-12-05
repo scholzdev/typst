@@ -5,11 +5,11 @@ use typst_syntax::{DiagSpan, DiagSpanKind, FileId, LinkedNode, Source, SyntaxKin
 
 use crate::{Lint, walk};
 
-/// The comment prefix that silences rules.
-const MARKER: &str = "lint-allow:";
+/// The annotation that silences rules, as in `// @allow if-set`.
+const ANNOTATION: &str = "@allow";
 
-/// Drops the lints that a `// lint-allow: <ids>` comment silences and orders
-/// the rest by file and position.
+/// Drops the lints that a `// @allow <ids>` comment silences and orders the
+/// rest by file and position.
 ///
 /// A comment alone on its line applies to the next line. A comment after code
 /// applies to its own line.
@@ -47,8 +47,8 @@ fn locate(span: DiagSpan, sources: &[Source]) -> Option<(usize, Range<usize>)> {
     Some((index, range))
 }
 
-/// Collects the lines that `lint-allow` comments apply to, with the rule ids
-/// they silence there.
+/// Collects the lines that `@allow` comments apply to, with the rule ids they
+/// silence there.
 fn allowances(source: &Source) -> Vec<(usize, &str)> {
     let text = source.text();
     let lines = source.lines();
@@ -59,12 +59,7 @@ fn allowances(source: &Source) -> Vec<(usize, &str)> {
         }
         let start = node.offset();
         let comment = &text[node.range()];
-        let Some(ids) = comment
-            .strip_prefix("//")
-            .and_then(|rest| rest.trim_start().strip_prefix(MARKER))
-        else {
-            return;
-        };
+        let Some(ids) = allowed_ids(comment) else { return };
         let Some(line) = lines.byte_to_line(start) else { return };
         let line_start = lines.line_to_byte(line).unwrap_or(start);
         let alone = text[line_start..start].trim().is_empty();
@@ -72,4 +67,11 @@ fn allowances(source: &Source) -> Vec<(usize, &str)> {
         allowed.extend(ids.split(',').map(|id| (target, id.trim())));
     });
     allowed
+}
+
+/// The rule ids that a line comment like `// @allow if-set, show-set` lists,
+/// if it is such a comment.
+fn allowed_ids(comment: &str) -> Option<&str> {
+    let rest = comment.strip_prefix("//")?.trim_start().strip_prefix(ANNOTATION)?;
+    (rest.is_empty() || rest.starts_with(char::is_whitespace)).then_some(rest)
 }

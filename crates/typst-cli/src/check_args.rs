@@ -21,7 +21,7 @@ pub struct CheckCommand {
     ///
     /// Rules are configured in the `[tool.lint]` table of the `typst.toml` in
     /// the project root, e.g. `unused-binding = "allow"`. A
-    /// `// lint-allow: <rule>` comment silences a rule on the next line.
+    /// `// @allow <rule>` comment silences a rule on the next line.
     #[clap(long)]
     pub lint: bool,
 

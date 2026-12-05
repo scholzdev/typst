@@ -14,8 +14,9 @@ use crate::{Edition, LinkedNode, SyntaxKind, parse_edition};
 /// the `typst` edition by default.
 ///
 /// In both editions, the old declarations `let type p(..) = { .. }` and
-/// `let enum e(..) = { .. }` lose their `let` and `=`. A file annotated with
-/// `// @edition fork` only gets this rewrite.
+/// `let enum e(..) = { .. }` lose their `let` and `=`, and the old lint
+/// comments `// lint-allow: <ids>` become `// @allow <ids>`. A file annotated
+/// with `// @edition fork` only gets these rewrites.
 ///
 /// A file without an annotation is read in the `typst` edition, so this must
 /// only run on files written for it: in a file that is already in the `fork`
@@ -30,13 +31,19 @@ pub fn migrate(text: &str, annotate: bool) -> Result<Migration, MigrateError> {
     let mut edits = vec![];
     let root = parse_edition(text, edition);
     let declarations = collect_declarations(&LinkedNode::new(&root), text, &mut edits);
+    let allows = collect_allows(&LinkedNode::new(&root), text, &mut edits);
     let text = &apply(text, edits);
     if edition == Edition::Fork {
         let root = parse_edition(text, edition);
         if let Some(error) = first_error(&LinkedNode::new(&root)) {
             return Err(error);
         }
-        return Ok(Migration { text: text.clone(), params: 0, declarations });
+        return Ok(Migration {
+            text: text.clone(),
+            params: 0,
+            declarations,
+            allows,
+        });
     }
 
     let root = parse_edition(text, Edition::Typst);
@@ -70,7 +77,7 @@ pub fn migrate(text: &str, annotate: bool) -> Result<Migration, MigrateError> {
         return Err(MigrateError::Invalid(Box::new(error)));
     }
 
-    Ok(Migration { text: migrated, params, declarations })
+    Ok(Migration { text: migrated, params, declarations, allows })
 }
 
 /// Applies non-overlapping replacements to a text.
@@ -96,6 +103,8 @@ pub struct Migration {
     pub params: usize,
     /// How many `let type` and `let enum` declarations were rewritten.
     pub declarations: usize,
+    /// How many `// lint-allow:` comments became `// @allow`.
+    pub allows: usize,
 }
 
 /// Why a file could not be migrated.
@@ -175,6 +184,29 @@ fn collect_declarations(
     count
 }
 
+/// Finds the replacements that turn each `// lint-allow: <ids>` comment into
+/// `// @allow <ids>`. Returns how many comments it found.
+fn collect_allows(
+    node: &LinkedNode,
+    text: &str,
+    edits: &mut Vec<(Range<usize>, String)>,
+) -> usize {
+    const OLD: &str = "lint-allow:";
+    if node.kind() == SyntaxKind::LineComment {
+        let range = node.range();
+        let comment = &text[range.clone()];
+        let rest = comment.strip_prefix("//").unwrap_or(comment).trim_start();
+        if let Some(ids) = rest.strip_prefix(OLD) {
+            let start = range.end - rest.len();
+            let spaced = ids.starts_with(char::is_whitespace);
+            let annotation = if spaced { "@allow" } else { "@allow " };
+            edits.push((start..start + OLD.len(), annotation.into()));
+            return 1;
+        }
+    }
+    node.children().map(|child| collect_allows(&child, text, edits)).sum()
+}
+
 /// The first syntax error in the tree, if any.
 fn first_error(node: &LinkedNode) -> Option<MigrateError> {
     if !node.get().diagnosis().errors {
@@ -210,6 +242,21 @@ mod tests {
         let migration = migrate("// @edition fork\n#let type p(x: int) = {}");
         assert_eq!(migration.text, "// @edition fork\n#type p(x: int) {}");
         assert_eq!((migration.params, migration.declarations), (0, 1));
+    }
+
+    #[test]
+    fn test_migrate_allows() {
+        let migrate = |text| migrate(text, false).unwrap();
+        let migration = migrate("// lint-allow: if-set\n#if a { set text(red) }");
+        assert_eq!(migration.text, "// @allow if-set\n#if a { set text(red) }");
+        assert_eq!(migration.allows, 1);
+        let migration = migrate("#let x = 1 //lint-allow:unused-binding, if-set");
+        assert_eq!(migration.text, "#let x = 1 //@allow unused-binding, if-set");
+        let migration =
+            migrate("// @edition fork\n// lint-allow: if-set\n// lint-allowed");
+        assert_eq!(migration.text, "// @edition fork\n// @allow if-set\n// lint-allowed");
+        assert_eq!(migration.allows, 1);
+        assert_eq!(migrate("/* lint-allow: if-set */").allows, 0);
     }
 
     #[test]

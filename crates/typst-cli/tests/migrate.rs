@@ -13,6 +13,11 @@ fn test_migrate_in_place() {
     let annotated =
         write(dir.path(), "chapters/one.typ", &format!("// @edition typst\n{LEGACY}"));
     let fork = write(dir.path(), "fork.typ", "// @edition fork\n#let f(x: int) = x\n");
+    let allow = write(
+        dir.path(),
+        "allow.typ",
+        "// @edition fork\n// lint-allow: if-set\n#if true { set text(red) }\n",
+    );
 
     let output = typst().arg("migrate").arg(dir.path()).output().unwrap();
     assert!(output.status.success(), "{}", stderr(&output));
@@ -22,6 +27,11 @@ fn test_migrate_in_place() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("main.typ (1 parameter)"), "{stdout}");
     assert!(!stdout.contains("fork.typ"), "{stdout}");
+    assert_eq!(
+        read(&allow),
+        "// @edition fork\n// @allow if-set\n#if true { set text(red) }\n"
+    );
+    assert!(stdout.contains("allow.typ (1 lint comment)"), "{stdout}");
 
     let output = typst().arg("compile").arg(&file).output().unwrap();
     assert!(output.status.success(), "{}", stderr(&output));

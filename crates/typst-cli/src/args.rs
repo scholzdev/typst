@@ -394,8 +394,9 @@ pub struct FmtCommand {
 /// `[package]` section, get a `// @edition fork` annotation instead, because
 /// packages use the `typst` edition by default. In every file, the old
 /// declarations `let type p(..) = { .. }` and `let enum e(..) = { .. }` lose
-/// their `let` and `=`. Files annotated with `// @edition fork` only get this
-/// rewrite.
+/// their `let` and `=`, and the old lint comments `// lint-allow: <rules>`
+/// become `// @allow <rules>`. Files annotated with `// @edition fork` only
+/// get these rewrites.
 ///
 /// Run this only on files written for the `typst` edition: in a file that is
 /// already in the `fork` edition, the typed parameter `x: int` would become

@@ -502,7 +502,8 @@ warning[if-set]: `set` inside `if` has no effect outside the block
 3. Diagnostik-ID ohne Kern-Eingriff: der Linter erzeugt `SourceDiagnostic` mit Präfix in der
    Nachricht (`warning[if-set]`) und führt ID → Regel selbst. Kein neues Feld in `diag.rs`, damit
    kein Konflikt mit upstream.
-4. Unterdrückung per Kommentar, keine neue Syntax: `// lint-allow: if-set` für die nächste Zeile,
+4. Unterdrückung per Kommentar, keine neue Syntax: `// @allow if-set` (die Annotation aus upstream
+   PR #4459, zuerst `// lint-allow: if-set`) für die nächste Zeile,
    `[tool.lint]` in `typst.toml` für Projekt-Defaults.
 5. Startregeln (5-8): `set`/`show` in `if`-Block, `show heading: it => …` wo `show heading: set …`
    genügt, unbenutzte `let`-Bindings und Imports, `cdot` in Mathe (#6402), Label ohne Referenz

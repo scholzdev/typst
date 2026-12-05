@@ -334,19 +334,26 @@ fn test_missing_default_arm() {
 }
 
 #[test]
-fn test_lint_allow_comments() {
-    assert_eq!(lint("// lint-allow: if-set\n#if a { set text(red) }"), []);
-    assert_eq!(lint("#if a { set text(red) } // lint-allow: if-set"), []);
+fn test_allow_comments() {
+    assert_eq!(lint("// @allow if-set\n#if a { set text(red) }"), []);
+    assert_eq!(lint("#if a { set text(red) } // @allow if-set"), []);
+    assert_eq!(lint("//@allow if-set\n#if a { set text(red) }"), []);
+    assert_eq!(lint("// @allow unused-binding, if-set\n#if a { set text(red) }"), []);
     assert_eq!(
-        lint("// lint-allow: unused-binding, if-set\n#if a { set text(red) }"),
-        []
-    );
-    assert_eq!(
-        lint("// lint-allow: show-set\n#if a { set text(red) }"),
+        lint("// @allow show-set\n#if a { set text(red) }"),
         [lint_found("if-set", "set text(red)")]
     );
     assert_eq!(
-        lint("// lint-allow: if-set\n\n#if a { set text(red) }"),
+        lint("// @allow if-set\n\n#if a { set text(red) }"),
+        [lint_found("if-set", "set text(red)")]
+    );
+    assert_eq!(
+        lint("// @allowed if-set\n#if a { set text(red) }"),
+        [lint_found("if-set", "set text(red)")]
+    );
+    // The old marker no longer silences anything; `typst migrate` rewrites it.
+    assert_eq!(
+        lint("// lint-allow: if-set\n#if a { set text(red) }"),
         [lint_found("if-set", "set text(red)")]
     );
 }
@@ -396,7 +403,7 @@ fn test_unreferenced_label() {
 fn test_compiler_warnings() {
     let sources = [source(
         "main.typ",
-        "#text(font: \"Foo\")[A]\n#text(font: \"Bar\")[B] // lint-allow: unknown-font",
+        "#text(font: \"Foo\")[A]\n#text(font: \"Bar\")[B] // @allow unknown-font",
     )];
     let span = |text: &str| {
         let offset = sources[0].text().find(text).unwrap();
