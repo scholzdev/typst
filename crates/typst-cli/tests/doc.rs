@@ -60,6 +60,33 @@ fn test_doc_html() {
 }
 
 #[test]
+fn test_doc_html_signature() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("lib.typ"), LIB).unwrap();
+    let output = typst_doc(dir.path(), &["lib.typ"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+
+    let html = std::fs::read_to_string(dir.path().join("lib.html")).unwrap();
+    let start = html.find(r#"<pre><code data-lang="typc">"#).unwrap();
+    let end = start + html[start..].find("</pre>").unwrap();
+    let signature = &html[start..end];
+    let mut text = String::new();
+    let mut in_tag = false;
+    for c in signature.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' if in_tag => in_tag = false,
+            c if !in_tag => text.push(c),
+            _ => {}
+        }
+    }
+    // A named parameter shows its default, as it is declared in the fork
+    // edition, and the arrow is highlighted.
+    assert_eq!(text, "sinc(x: int | float, scale: int | float = 1) -> float");
+    assert!(signature.contains(r#"">-></span>"#), "{signature}");
+}
+
+#[test]
 fn test_doc_pdf() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("lib.typ"), LIB).unwrap();

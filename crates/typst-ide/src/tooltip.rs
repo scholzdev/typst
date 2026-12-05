@@ -425,7 +425,7 @@ mod tests {
     fn test_tooltip_unset_custom_type() {
         let text = "#type note(body, /// The kind.\nkind: str = \"info\")\n\
                     #unset note(kind)";
-        test(text, -3, Side::After).must_be_text("The kind.\n\n`kind: str`");
+        test(text, -3, Side::After).must_be_text("The kind.\n\n`kind: str = \"info\"`");
     }
 
     #[test]
@@ -619,9 +619,10 @@ mod tests {
             .with_source("lib.typ", lib);
         test(&world, -16, Side::After).must_be_text(
             "Computes the cardinal sine.\n\n\
-             `sinc(x: int | float, scale: int | float, ..rest: str) -> float`",
+             `sinc(x: int | float, scale: int | float = 1, ..rest: str) -> float`",
         );
-        test(&world, -7, Side::After).must_be_text("A factor.\n\n`scale: int | float`");
+        test(&world, -7, Side::After)
+            .must_be_text("A factor.\n\n`scale: int | float = 1`");
     }
 
     #[test]
@@ -629,7 +630,7 @@ mod tests {
         let lib = "#let scaled(x: length, factor = 2) = x * factor";
         let world = TestWorld::new("#import \"lib.typ\"\n#lib.scaled(1pt)")
             .with_source("lib.typ", lib);
-        test(&world, -10, Side::After).must_be_text("`scaled(x: length, factor)`");
+        test(&world, -10, Side::After).must_be_text("`scaled(x: length, factor = 2)`");
     }
 
     #[test]

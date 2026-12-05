@@ -60,15 +60,9 @@
   if param.variadic { ".." + name } else { name }
 }
 
-// The function's signature with types: `sinc(x: int | float) -> float`.
-#let signature(item) = {
-  let params = item.params.map(param => {
-    let types = if param.types.len() > 0 { ": " + param.types.join(" | ") }
-    param-name(param) + types
-  })
-  let returns = if item.returns.len() > 0 { " -> " + item.returns.join(" | ") }
-  raw(block: true, lang: "typc", item.name + "(" + params.join(", ") + ")" + returns)
-}
+// The function's signature as it is declared:
+// `sinc(x: int | float, scale: float = 1.0) -> float`.
+#let signature(item) = raw(block: true, lang: "typc", item.signature)
 
 // A line of facts, like a parameter's name, types and default.
 #let facts(parts, web) = if web {

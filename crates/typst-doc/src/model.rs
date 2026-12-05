@@ -7,7 +7,8 @@ use typst::foundations::{
     Array, ClosureParamInfo, Dict, Func, IntoValue, Module, ParamInfo, Pattern, Repr,
     SilentBindingGuard, Value, dict,
 };
-use typst::syntax::{LinkedNode, Span, SyntaxKind, ast};
+use typst::syntax::ast::{self, AstNode};
+use typst::syntax::{LinkedNode, Span, SyntaxKind};
 
 use crate::comment::{CommentStyle, DocComment, Example, split_types};
 
@@ -77,8 +78,9 @@ pub struct ParamDocs {
 pub enum ParamKind {
     /// A required positional parameter.
     Positional,
-    /// A named parameter with its default value.
-    Named(Value),
+    /// A named parameter with its default value and the default as written,
+    /// or as its representation if the definition is not available.
+    Named { default: Value, written: EcoString },
     /// An argument sink that collects the remaining arguments.
     Variadic,
 }
@@ -206,7 +208,12 @@ pub fn describe_param(
     let (name, hint, kind) = match info {
         ClosureParamInfo::Pos { name, hint } => (name, hint, ParamKind::Positional),
         ClosureParamInfo::Named { name, default, hint } => {
-            (Some(name), hint, ParamKind::Named(default))
+            let written = with_node(world, span, |node| match node.cast()? {
+                ast::Param::Named(named) => Some(named.expr().to_untyped().full_text()),
+                _ => None,
+            })
+            .unwrap_or_else(|| default.repr());
+            (Some(name), hint, ParamKind::Named { default, written })
         }
         ClosureParamInfo::Sink { name, hint } => (name, hint, ParamKind::Variadic),
     };
@@ -238,26 +245,33 @@ impl FuncDocs {
             return None;
         }
 
-        let params: Vec<_> = self.params.iter().map(ParamDocs::signature).collect();
         let mut signature = EcoString::new();
         if self.private {
             signature.push_str("private ");
         }
-        signature.push_str(name);
-        signature.push('(');
-        signature.push_str(&params.join(", "));
-        signature.push(')');
-        if !returns.is_empty() {
-            signature.push_str(" -> ");
-            signature.push_str(&returns.join(" | "));
-        }
+        signature.push_str(&func_signature(name, &self.params, returns));
         Some(signature)
     }
 }
 
+/// A function's signature as it is declared, without `let`:
+/// `hinweis(fill: color = yellow, body) -> content`.
+fn func_signature(name: &str, params: &[ParamDocs], returns: &[EcoString]) -> EcoString {
+    let params: Vec<_> = params.iter().map(ParamDocs::signature).collect();
+    let mut signature = EcoString::from(name);
+    signature.push('(');
+    signature.push_str(&params.join(", "));
+    signature.push(')');
+    if !returns.is_empty() {
+        signature.push_str(" -> ");
+        signature.push_str(&returns.join(" | "));
+    }
+    signature
+}
+
 impl ParamDocs {
-    /// The parameter as written in a signature: `x: int`, `size: length`,
-    /// `..args`.
+    /// The parameter as written in a signature: `x: int`,
+    /// `size: length = 1pt`, `..args`.
     pub fn signature(&self) -> EcoString {
         let mut out = EcoString::new();
         if matches!(self.kind, ParamKind::Variadic) {
@@ -267,6 +281,10 @@ impl ParamDocs {
         if !self.types.is_empty() {
             out.push_str(": ");
             out.push_str(&self.types.join(" | "));
+        }
+        if let ParamKind::Named { written, .. } = &self.kind {
+            out.push_str(" = ");
+            out.push_str(written);
         }
         out
     }
@@ -300,12 +318,16 @@ impl IntoValue for ItemDocs {
             None => (None, None),
         };
         let mut dict = dict! {
-            "name" => self.name,
+            "name" => self.name.clone(),
             "docs" => body,
         };
         match self.kind {
             ItemKind::Function { params, returns } => {
                 dict.insert("kind".into(), "function".into_value());
+                dict.insert(
+                    "signature".into(),
+                    func_signature(&self.name, &params, &returns).into_value(),
+                );
                 dict.insert(
                     "params".into(),
                     params
@@ -333,14 +355,14 @@ impl IntoValue for ParamDocs {
             "name" => self.name,
             "docs" => self.docs.map(|docs| docs.body),
             "types" => self.types,
-            "positional" => !matches!(self.kind, ParamKind::Named(_)),
-            "named" => matches!(self.kind, ParamKind::Named(_)),
+            "positional" => !matches!(self.kind, ParamKind::Named { .. }),
+            "named" => matches!(self.kind, ParamKind::Named { .. }),
             "variadic" => matches!(self.kind, ParamKind::Variadic),
             "required" => matches!(self.kind, ParamKind::Positional),
         };
         // The default can be any value, including `none`, so a missing default
         // is a missing key, as in the docs' reflection of native functions.
-        if let ParamKind::Named(default) = self.kind {
+        if let ParamKind::Named { default, .. } = self.kind {
             dict.insert("default".into(), default);
         }
         Value::Dict(dict)
