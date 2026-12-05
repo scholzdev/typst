@@ -201,9 +201,10 @@ fn complete_field_accesses(ctx: &mut CompletionContext) -> bool {
 
     // A field accessor in the arguments of a method on a collection:
     // "people.map(.|)", "people.sorted(key: .na|)", "people.map(.name.|)".
-    if let Some((accessor_start, path, call_target)) = accessor_context(ctx)
-        && accessor_field_completions(ctx, &path, &call_target)
-    {
+    // Once matched, we never fall through: generic completions are wrong here
+    // (globals, fields of functions) even if the target cannot be traced.
+    if let Some((accessor_start, path, call_target)) = accessor_context(ctx) {
+        accessor_field_completions(ctx, &path, &call_target);
         ctx.from = accessor_start;
         return true;
     }
@@ -261,13 +262,14 @@ fn complete_field_accesses(ctx: &mut CompletionContext) -> bool {
     false
 }
 
-/// The field names of an accessor that precede the cursor.
-type AccessorPath = Vec<EcoString>;
+/// The segments of an accessor that precede the cursor: the field name and
+/// whether it is called.
+type AccessorPath = Vec<(EcoString, bool)>;
 
 /// If the cursor is at a name of a field accessor (or at a lone dot that starts
 /// or continues one) inside the arguments of a method call, returns where the
 /// name starts, the segments of the accessor before it and the value the method
-/// is called on. Gives up if one of those segments is called.
+/// is called on.
 fn accessor_context<'a>(
     ctx: &CompletionContext<'a>,
 ) -> Option<(usize, AccessorPath, LinkedNode<'a>)> {
@@ -325,19 +327,14 @@ fn accessor_context<'a>(
 }
 
 /// The segments of an accessor up to (excluding) the one at `stop`, or all of
-/// them. `None` if one of them is called.
+/// them.
 fn accessor_path(accessor: ast::Accessor, stop: Option<Span>) -> Option<AccessorPath> {
     let mut path = AccessorPath::new();
     for (field, _, args) in accessor.segments() {
         if stop == Some(field.span()) {
             break;
         }
-        // shortcut: we do not evaluate calls in the middle of the path, so
-        // no completions after e.g. `.name.trim().`.
-        if args.is_some() {
-            return None;
-        }
-        path.push(field.get().clone());
+        path.push((field.get().clone(), args.is_some()));
     }
     Some(path)
 }
@@ -360,14 +357,34 @@ fn accessor_field_completions(
     };
 
     let start = ctx.completions.len();
-    'items: for mut item in items {
-        for name in path {
-            match item.field(name, ctx.binding_guard()) {
-                Ok(next) => item = next,
-                Err(_) => continue 'items,
+    'items: for item in items {
+        // Calls are not evaluated: after one, only the types of the value are
+        // known, from the method's signature.
+        let mut reached = Ok(item);
+        for (name, called) in path {
+            reached = match (reached, called) {
+                (Ok(value), false) => match value.field(name, ctx.binding_guard()) {
+                    Ok(next) => Ok(next),
+                    Err(_) => continue 'items,
+                },
+                (Ok(value), true) => Err(method_return_types(ctx, &value.ty(), name)),
+                (Err(types), true) => Err(types
+                    .iter()
+                    .flat_map(|ty| method_return_types(ctx, ty, name))
+                    .collect()),
+                // shortcut: a field after a call needs the value, which we do
+                // not evaluate; evaluate the calls if that is needed.
+                (Err(_), false) => continue 'items,
+            };
+        }
+        match reached {
+            Ok(value) => field_access_completions(ctx, &value, &styles),
+            Err(types) => {
+                for ty in types {
+                    method_completions(ctx, ty.scope());
+                }
             }
         }
-        field_access_completions(ctx, &item, &styles);
     }
 
     // Every element lists its names: keep the first of each.
@@ -376,6 +393,28 @@ fn accessor_field_completions(
     ctx.completions
         .extend(added.into_iter().filter(|c| seen.insert(c.label.clone())));
     ctx.completions.len() > start
+}
+
+/// The types the method `name` of type `ty` can return.
+fn method_return_types(ctx: &CompletionContext, ty: &Type, name: &str) -> Vec<Type> {
+    let mut types = Vec::new();
+    if let Some(binding) = ty.scope().get(name)
+        && let Ok(value) = binding.read(ctx.binding_guard())
+        && let Ok(func) = value.clone().cast::<Func>()
+        && let Some(info) = func.returns()
+    {
+        return_types(info, &mut types);
+    }
+    types
+}
+
+/// Collects the types a cast info accepts.
+fn return_types(info: &CastInfo, out: &mut Vec<Type>) {
+    match info {
+        CastInfo::Type(ty) => out.push(ty.clone()),
+        CastInfo::Union(infos) => infos.iter().for_each(|i| return_types(i, out)),
+        _ => {}
+    }
 }
 
 /// Whether `node` is the pattern of a `match` arm.
@@ -2454,9 +2493,36 @@ mod tests {
             .must_exclude(["age"]);
         test(format!("{people}#repr(people.map(.name?.))").as_str(), -3)
             .must_include(["upper"]);
-        // Calls in the path are not evaluated.
+        // A call in the path completes by the method's return type.
         test(format!("{people}#repr(people.map(.name.trim().))").as_str(), -3)
-            .must_exclude(["capitalize"]);
+            .must_include(["capitalize", "len"])
+            .must_exclude(["with", "where"]);
+        test(format!("{people}#repr(people.map(.name.trim().le))").as_str(), -3)
+            .must_include(["len"])
+            .must_exclude(["length"]);
+        // Calls chain by return type: str.split gives an array.
+        test(
+            format!("{people}#repr(people.map(.name.trim().split(\",\").))").as_str(),
+            -3,
+        )
+        .must_include(["first", "join"])
+        .must_exclude(["capitalize"]);
+        test(
+            format!("{people}#repr(people.map(.name.trim().split(\",\").rev().))")
+                .as_str(),
+            -3,
+        )
+        .must_include(["join"]);
+        test(
+            format!("{people}#repr(people.map(.name.trim().upper().rev().))").as_str(),
+            -3,
+        )
+        .must_include(["capitalize"]);
+        // An untraceable target does not fall back to generic completions.
+        let broken = "#let people = ((name: \"a\"),)\n\
+                      #repr(people.map(.name).capitalize())\n\
+                      #repr(people.map(.na))";
+        test(broken, -3).must_exclude(["length", "label"]);
     }
 
     #[test]
