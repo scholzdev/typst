@@ -224,7 +224,7 @@ A `{show}` rule without a selector in the body is the type's _default show rule.
 #badge[New] #badge(fill: yellow)[Beta]
 ```
 
-Like the parameters of an element function, the named fields of a type can be configured with a @reference:styling:set-rules[set rule]. The value of a set rule is checked against the field's type hint. An instance that doesn't set a field takes the value of the innermost set rule or the field's default. Within @reference:context:style-context[context], `{badge.fill}` returns that value.
+Like the parameters of an element function, the named fields of a type can be configured with a @reference:styling:set-rules[set rule]. The value of a set rule is checked against the field's type hint. An instance that doesn't set a field takes the value of the innermost set rule or the field's default. Within @reference:context:style-context[context], `{badge.fill}` returns that value. An @reference:styling:unset-rules[unset rule] like `{unset badge(fill)}` switches the set rules for a field off again.
 
 ```example
 #let type badge(body, fill is color: aqua) = {

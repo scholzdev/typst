@@ -3,8 +3,8 @@ use typst_library::diag::{
     At, HintedStrResult, SourceDiagnostic, SourceResult, bail, error, warning,
 };
 use typst_library::foundations::{
-    Element, Func, Recipe, Revoke, RevokeTarget, Selector, ShowableSelector, Style,
-    StyleChain, Styles, Transformation,
+    CustomType, Element, Func, Recipe, Revoke, RevokeTarget, Selector, ShowableSelector,
+    Style, StyleChain, Styles, Transformation,
 };
 use typst_library::layout::{BlockElem, PageElem};
 use typst_library::model::ParElem;
@@ -112,19 +112,28 @@ impl Eval for ast::UnsetRule<'_> {
             .cast::<Func>()
             .map_err(|err| hint_if_shadowed_std(vm, &target_expr, err))
             .at(target_expr.span())?;
-        let Some(elem) = target.to_element() else {
-            let mut diag = error!(
+        let fields = self.fields();
+        let target = if let Some(elem) = target.to_element() {
+            let fields = fields
+                .map(|args| {
+                    unset_fields(args, elem.name(), |name| unset_field(elem, name))
+                })
+                .transpose()?;
+            RevokeTarget::Unset { elem, fields }
+        } else if let Some(ty) = target.to_custom() {
+            let fields = fields
+                .map(|args| {
+                    unset_fields(args, ty.name(), |name| unset_custom_field(ty, name))
+                })
+                .transpose()?;
+            RevokeTarget::UnsetCustom { ty: ty.clone(), fields }
+        } else {
+            bail!(
                 target_expr.span(),
-                "only element functions can be used in unset rules",
+                "only element functions can be used in unset rules"
             );
-            if target.to_custom().is_some() {
-                diag.hint("unset rules do not support custom types");
-            }
-            return Err(eco_vec![diag]);
         };
 
-        let fields = self.fields().map(|args| unset_fields(elem, args)).transpose()?;
-        let target = RevokeTarget::Unset { elem, fields };
         Ok(Style::from(Revoke::new(target, self.span())).into())
     }
 }
@@ -146,15 +155,19 @@ fn unset_where_error(expr: &ast::Expr) -> Option<EcoVec<SourceDiagnostic>> {
     )])
 }
 
-/// Resolves the fields an unset rule names: `(fill, size)`.
-fn unset_fields(elem: Element, args: ast::Args) -> SourceResult<SmallBitSet> {
+/// Resolves the fields an unset rule on the element or custom type with the
+/// given name names: `(fill, size)`.
+fn unset_fields(
+    args: ast::Args,
+    name: &str,
+    field: impl Fn(&str) -> HintedStrResult<usize>,
+) -> SourceResult<SmallBitSet> {
     let mut fields = SmallBitSet::new();
     let mut any = false;
     for arg in args.items() {
         match arg {
             ast::Arg::Pos(ast::Expr::Ident(ident)) => {
-                let id = unset_field(elem, &ident).at(ident.span())?;
-                fields.insert(id.into());
+                fields.insert(field(&ident).at(ident.span())?);
                 any = true;
             }
             ast::Arg::Named(named) => bail!(
@@ -170,18 +183,18 @@ fn unset_fields(elem: Element, args: ast::Args) -> SourceResult<SmallBitSet> {
         bail!(
             args.span(),
             "expected at least one field";
-            hint: "use `unset {}` to unset all fields", elem.name();
+            hint: "use `unset {name}` to unset all fields";
         );
     }
 
     Ok(fields)
 }
 
-/// Determines the ID of a field that an unset rule names.
-fn unset_field(elem: Element, name: &str) -> HintedStrResult<u8> {
+/// Determines the ID of a field of an element that an unset rule names.
+fn unset_field(elem: Element, name: &str) -> HintedStrResult<usize> {
     let param = elem.params().iter().find(|param| param.name == name);
     match (elem.field_id(name), param) {
-        (Some(id), Some(param)) if param.settable => Ok(id),
+        (Some(id), Some(param)) if param.settable => Ok(id.into()),
         (None, Some(param)) if !param.required => bail!(
             "cannot unset `{name}` of `{}`", elem.name();
             hint: "`{name}` is a shorthand for other fields, unset those instead";
@@ -193,6 +206,18 @@ fn unset_field(elem: Element, name: &str) -> HintedStrResult<u8> {
             "cannot unset `{name}` of `{}`", elem.name();
             hint: "only fields that set rules can change can be unset";
         ),
+    }
+}
+
+/// Determines the index of a field of a custom type that an unset rule names.
+fn unset_custom_field(ty: &CustomType, name: &str) -> HintedStrResult<usize> {
+    match ty.field_index(name) {
+        Some(index) if ty.fields()[index].default.is_some() => Ok(index),
+        Some(_) => bail!(
+            "cannot unset `{name}` of `{}`", ty.name();
+            hint: "only fields that set rules can change can be unset";
+        ),
+        None => bail!("type `{}` does not have field `{name}`", ty.name()),
     }
 }
 

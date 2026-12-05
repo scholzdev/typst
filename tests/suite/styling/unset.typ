@@ -179,6 +179,143 @@ On aqua
 #set page(width: 80pt, height: 40pt)
 Default fill
 
+--- unset-custom-type paged empty ---
+#let type note(body, kind is str: "info", size is length: 1pt)
+#set note(kind: "error", size: 2pt)
+#context test(note.kind, "error")
+#{
+  unset note
+  context test(note.kind, "info")
+  context test(note.size, 1pt)
+  set note(size: 3pt)
+  context test(note.size, 3pt)
+}
+#context test(note.kind, "error")
+
+--- unset-custom-type-fields paged empty ---
+// Only the given fields fall back to their defaults, and set rules after the
+// unset rule apply again.
+#let type note(body, kind is str: "info", size is length: 1pt)
+#set note(kind: "error", size: 2pt)
+#unset note(kind)
+#context test(note.kind, "info")
+#context test(note.size, 2pt)
+#set note(kind: "warning")
+#context test(note.kind, "warning")
+#unset note(size)
+#context test(note.kind, "warning")
+#context test(note.size, 1pt)
+
+--- unset-custom-type-fields-and-all paged empty ---
+#let type note(body, kind is str: "info", size is length: 1pt)
+#set note(kind: "error", size: 2pt)
+#unset note(kind)
+#set note(kind: "warning")
+#unset note
+#context test(note.kind, "info")
+#context test(note.size, 1pt)
+
+--- unset-custom-type-other paged empty ---
+// Unsetting one custom type affects neither other custom types, even with a
+// field of the same name, nor elements, and the other way around.
+#let type note(kind is str: "info")
+#let type badge(kind is str: "plain")
+#set note(kind: "error")
+#set badge(kind: "loud")
+#set text(fill: red)
+#unset note
+#context test(note.kind, "info")
+#context test(badge.kind, "loud")
+#context test(text.fill, red)
+#set note(kind: "error")
+#unset badge(kind)
+#unset text
+#context test(note.kind, "error")
+#context test(badge.kind, "plain")
+
+--- unset-custom-type-nested paged empty ---
+#let type note(kind is str: "info", size is length: 1pt)
+#set note(kind: "error", size: 2pt)
+#[
+  #unset note(kind)
+  #context test(note.kind, "info")
+  #[
+    #context test(note.kind, "info")
+    #set note(kind: "warning")
+    #context test(note.kind, "warning")
+  ]
+  #context test(note.kind, "info")
+  #context test(note.size, 2pt)
+]
+#context test(note.kind, "error")
+
+--- unset-custom-type-condition paged empty ---
+#let type note(kind is str: "info", size is length: 1pt)
+#set note(kind: "error", size: 2pt)
+#{
+  unset note(kind) if false
+  context test(note.kind, "error")
+  unset note(kind) if true
+  context test(note.kind, "info")
+  unset note if false
+  context test(note.size, 2pt)
+  unset note if true
+  context test(note.size, 1pt)
+}
+
+--- unset-custom-type-path paged empty ---
+#import "../scripting/modules/types.typ"
+#set types.tagged(tag: "b")
+#unset types.tagged(tag)
+#context test(types.tagged.tag, "a")
+
+--- unset-custom-type-instance paged empty ---
+// Instances see the reset values in their default show rule and fields.
+#let type note(expected, kind is str: "info", size is length: 1pt) = {
+  show: it => test((it.kind, it.size), it.expected)
+}
+#set note(kind: "error", size: 2pt)
+#note(("error", 2pt))
+#unset note(kind)
+#note(("info", 2pt))
+#unset note
+#note(("info", 1pt))
+#show note: it => test(it.fields(), (expected: none, kind: "info", size: 1pt))
+#note(none)
+
+--- unset-custom-type-show-set paged empty ---
+// Show-set rules are unset, too, but only the custom type's properties.
+// Headings are placed so that the page stays empty.
+#let type note(kind is str: "info")
+#let type badge(kind is str: "plain")
+#show heading: set note(kind: "heading")
+#show heading: set badge(kind: "heading")
+#show heading: set text(fill: red)
+#place[= #context test(note.kind, "heading")]
+#unset note
+#place[= #context {
+  test(note.kind, "info")
+  test(badge.kind, "heading")
+  test(text.fill, red)
+}]
+#show heading: set note(kind: "again")
+#place[= #context test(note.kind, "again")]
+
+--- unset-custom-type-in-show-set-rule paged empty ---
+// An unset rule in a show-set rule unsets the fields of the matched instances
+// and of their content, while rules defined after it still apply.
+#let type note(expected, kind is str: "info", size is length: 1pt) = {
+  show: it => test((it.kind, it.size), it.expected)
+}
+#set note(kind: "error", size: 2pt)
+#show note.where(expected: ("info", 2pt)): unset note(kind)
+#note(("info", 2pt))
+#note(("error", 2pt))
+#show heading: unset note
+#place[= #note(("info", 1pt))]
+#show note: set note(kind: "warning")
+#note(("warning", 2pt))
+
 --- unset-identifier eval ---
 // `unset` stays usable as an identifier.
 #let unset = 1
@@ -216,11 +353,29 @@ text
 // Error: 8-11 expected function, found integer
 #unset one
 
---- unset-custom-type eval ---
-#let type point(x is int: 0) = {}
-// Error: 8-13 only element functions can be used in unset rules
-// Hint: 8-13 unset rules do not support custom types
-#unset point
+--- unset-custom-type-unknown-field eval ---
+#let type note(body, kind: "info")
+// Error: 13-17 type `note` does not have field `size`
+#unset note(size)
+
+--- unset-custom-type-required-field eval ---
+#let type note(body, kind: "info")
+// Error: 13-17 cannot unset `body` of `note`
+// Hint: 13-17 only fields that set rules can change can be unset
+#unset note(body)
+
+--- unset-custom-type-no-fields eval ---
+#let type note(body, kind: "info")
+// Error: 12-14 expected at least one field
+// Hint: 12-14 use `unset note` to unset all fields
+#unset note()
+
+--- unset-custom-type-where eval ---
+#let type note(body, kind: "info")
+// Error: 8-18 cannot unset fields for only some elements
+// Hint: 8-18 unset rules apply to all `note` elements
+// Hint: 8-18 use a show-set rule instead: `show note.where(..): unset note`
+#unset note.where(kind: "info")
 
 --- unset-shadowed-std eval ---
 #let raw = 1

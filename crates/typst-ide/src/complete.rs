@@ -455,7 +455,7 @@ fn complete_rules(ctx: &mut CompletionContext) -> bool {
         && unset.target().span() == ctx.leaf.span()
     {
         ctx.from = ctx.leaf.offset();
-        element_completions(ctx);
+        unset_rule_completions(ctx);
         return true;
     }
 
@@ -466,11 +466,18 @@ fn complete_rules(ctx: &mut CompletionContext) -> bool {
 
     let Some(prev) = ctx.leaf.prev_leaf() else { return false };
 
-    // Behind the revoke keyword or the identifier `unset`: "revoke |",
-    // "unset |". Without a target, `unset` is still an identifier.
-    if matches!(prev.kind(), SyntaxKind::Revoke) || is_unset_start(&prev) {
+    // Behind the revoke keyword: "revoke |".
+    if matches!(prev.kind(), SyntaxKind::Revoke) {
         ctx.from = ctx.cursor;
         element_completions(ctx);
+        return true;
+    }
+
+    // Behind the identifier `unset`: "unset |". Without a target, `unset` is
+    // still an identifier.
+    if is_unset_start(&prev) {
+        ctx.from = ctx.cursor;
+        unset_rule_completions(ctx);
         return true;
     }
 
@@ -522,6 +529,15 @@ fn element_completions(ctx: &mut CompletionContext) {
         false,
         |value| matches!(value, Value::Func(func) if func.to_element().is_some()),
     );
+}
+
+/// Add completions for the element functions and custom types in scope.
+fn unset_rule_completions(ctx: &mut CompletionContext) {
+    ctx.scope_completions(false, |value| match value {
+        Value::Func(func) => func.to_element().is_some() || func.to_custom().is_some(),
+        Value::Type(ty) => ty.to_custom().is_some(),
+        _ => false,
+    });
 }
 
 /// Add completions for all functions from the global scope.
@@ -671,7 +687,7 @@ fn complete_params(ctx: &mut CompletionContext) -> bool {
 }
 
 /// Add completions for the fields an unset rule can unset: the settable fields
-/// of the element that are not listed yet.
+/// of the element or custom type that are not listed yet.
 fn unset_field_completions<'a>(
     ctx: &mut CompletionContext<'a>,
     callee: &LinkedNode<'a>,
@@ -679,7 +695,11 @@ fn unset_field_completions<'a>(
 ) {
     let Some(value) = analyze_expr_with_fallback(ctx.world, callee) else { return };
     let Ok(func) = value.cast::<Func>() else { return };
-    let Some(elem) = func.to_element() else { return };
+    // Shorthands like `spacing` of `block` are settable, but have no field.
+    let has_field = |name: &str| match func.to_element() {
+        Some(elem) => elem.field_id(name).is_some(),
+        None => func.to_custom().is_some(),
+    };
 
     let existing: FxHashSet<_> = args
         .items()
@@ -691,7 +711,7 @@ fn unset_field_completions<'a>(
 
     for param in func.params() {
         let Some(name) = param.name() else { continue };
-        if !param.settable() || elem.field_id(name).is_none() || existing.contains(name) {
+        if !settable(&func, &param) || !has_field(name) || existing.contains(name) {
             continue;
         }
 
@@ -2005,6 +2025,24 @@ mod tests {
         test(text, -2).must_include(["kind"]).must_exclude(["body"]);
         test("#let type callout(body, kind: \"info\")\n#set ", -1)
             .must_include(["callout"]);
+    }
+
+    /// Unset rules on custom types complete the type and its settable fields.
+    #[test]
+    fn test_autocomplete_custom_type_unset_rule() {
+        let def = "#let type callout(body, kind: \"info\", size: 1pt)\n";
+        test(format!("{def}#unset callout()").as_str(), -2)
+            .must_include(["kind", "size"])
+            .must_exclude(["body"]);
+        test(format!("{def}#unset callout(kind, )").as_str(), -2)
+            .must_include(["size"])
+            .must_exclude(["kind"]);
+        test(format!("{def}#unset ").as_str(), -1).must_include(["callout"]);
+        test(format!("{def}#unset cal").as_str(), -1).must_include(["callout"]);
+
+        let world = TestWorld::new("#import \"lib.typ\": callout\n#unset ")
+            .with_source("lib.typ", def);
+        test(&world, -1).must_include(["callout"]);
     }
 
     /// Get rules on custom types complete their settable fields.

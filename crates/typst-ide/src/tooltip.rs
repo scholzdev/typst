@@ -419,6 +419,13 @@ mod tests {
     }
 
     #[test]
+    fn test_tooltip_unset_custom_type() {
+        let text = "#let type note(body, /// The kind.\nkind is str: \"info\")\n\
+                    #unset note(kind)";
+        test(text, -3, Side::After).must_be_text("The kind.\n\n`kind: str`");
+    }
+
+    #[test]
     fn test_tooltip_function_call() {
         let box_desc = "An inline-level container that sizes content.";
         // Function value

@@ -15,8 +15,9 @@ use typst_utils::{LazyHash, SmallBitSet};
 use crate::diag::{SourceResult, Trace, Tracepoint};
 use crate::engine::Engine;
 use crate::foundations::{
-    Content, Context, Element, Field, Func, NativeElement, OneOrMultiple, Packed,
-    RefableProperty, Repr, Selector, SettableProperty, Target, Value, cast, ty,
+    Content, Context, CustomElem, CustomType, Element, Field, Func, NativeElement,
+    OneOrMultiple, Packed, RefableProperty, Repr, Selector, SettableProperty, Target,
+    Value, cast, ty,
 };
 use crate::introspection::{Location, TagElem};
 
@@ -283,6 +284,7 @@ impl Style {
                 RevokeTarget::Show(Selector::Elem(elem, _)) => Some(elem),
                 RevokeTarget::Show(_) => None,
                 RevokeTarget::Unset { elem, .. } => Some(elem),
+                RevokeTarget::UnsetCustom { .. } => Some(CustomElem::ELEM),
             },
             Style::Revocation(_) | Style::Ancestor(..) => None,
         }
@@ -400,6 +402,15 @@ impl Property {
     /// Whether this property belongs to the given element.
     pub fn is_of(&self, elem: Element) -> bool {
         self.elem == elem
+    }
+
+    /// The property's value, if it is the given field.
+    pub fn get<E, const I: u8>(&self, _: Field<E, I>) -> Option<&E::Type>
+    where
+        E: SettableProperty<I>,
+        E::Type: 'static,
+    {
+        self.is(E::ELEM, I).then(|| self.value.downcast(E::ELEM, I))
     }
 
     /// Turn this property into prehashed style.
@@ -601,8 +612,12 @@ pub enum RevokeTarget {
     /// the selector.
     Show(Selector),
     /// Set rules and show-set styles for the element's properties: for the
-    /// given fields, or for all fields if there are none.
+    /// fields with the given IDs, or for all fields if there are none.
     Unset { elem: Element, fields: Option<SmallBitSet> },
+    /// Set rules and show-set styles for the settable fields of the custom
+    /// type: for the fields with the given indices, or for all fields if there
+    /// are none.
+    UnsetCustom { ty: CustomType, fields: Option<SmallBitSet> },
 }
 
 impl Revoke {
@@ -627,44 +642,93 @@ impl Revoke {
     pub fn show_selector(&self) -> Option<&Selector> {
         match &self.target {
             RevokeTarget::Show(selector) => Some(selector),
-            RevokeTarget::Unset { .. } => None,
+            RevokeTarget::Unset { .. } | RevokeTarget::UnsetCustom { .. } => None,
         }
     }
 
-    /// Whether this disables outer set rules for the given field.
+    /// Whether this disables outer set rules for the given field of a native
+    /// element.
+    ///
+    /// All custom types store their fields in the same property of
+    /// [`CustomElem`], so rules for custom types do not apply here. Use
+    /// [`unsets_custom`](Self::unsets_custom) for them.
     pub fn unsets(&self, elem: Element, id: u8) -> bool {
         match &self.target {
-            RevokeTarget::Show(_) => false,
             RevokeTarget::Unset { elem: unset, fields } => {
-                *unset == elem
-                    && fields.as_ref().is_none_or(|fields| fields.contains(id.into()))
+                *unset == elem && covers_field(fields, id.into())
             }
+            RevokeTarget::Show(_) | RevokeTarget::UnsetCustom { .. } => false,
         }
     }
+
+    /// Whether this disables outer set rules for the field of the custom type
+    /// with the given index.
+    pub fn unsets_custom(&self, ty: &CustomType, index: usize) -> bool {
+        match &self.target {
+            RevokeTarget::UnsetCustom { ty: unset, fields } => {
+                unset == ty && covers_field(fields, index)
+            }
+            RevokeTarget::Show(_) | RevokeTarget::Unset { .. } => false,
+        }
+    }
+
+    /// Whether this disables the given property from further out, for both
+    /// native elements and custom types.
+    pub fn unsets_property(&self, property: &Property) -> bool {
+        match property.get(CustomElem::property) {
+            Some(Some(custom)) => self.unsets_custom(&custom.ty, custom.field),
+            _ => self.unsets(property.elem, property.id),
+        }
+    }
+}
+
+/// Whether an unset rule for the given fields, or for all fields if there are
+/// none, covers the field.
+fn covers_field(fields: &Option<SmallBitSet>, field: usize) -> bool {
+    fields.as_ref().is_none_or(|fields| fields.contains(field))
 }
 
 impl Debug for Revoke {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         match &self.target {
             RevokeTarget::Show(selector) => write!(f, "Revoke({selector:?})"),
-            RevokeTarget::Unset { elem, fields: None } => {
-                write!(f, "Unset({})", elem.name())
+            RevokeTarget::Unset { elem, fields } => {
+                let names = fields.as_ref().map(|fields| {
+                    (0..=u8::MAX)
+                        .filter(|&id| fields.contains(id.into()))
+                        .filter_map(|id| elem.field_name(id))
+                });
+                write_unset(f, elem.name(), names)
             }
-            RevokeTarget::Unset { elem, fields: Some(fields) } => {
-                write!(f, "Unset({}(", elem.name())?;
-                let names = (0..=u8::MAX)
-                    .filter(|&id| fields.contains(id.into()))
-                    .filter_map(|id| elem.field_name(id));
-                for (i, name) in names.enumerate() {
-                    if i > 0 {
-                        f.write_str(", ")?;
-                    }
-                    f.write_str(name)?;
-                }
-                f.write_str("))")
+            RevokeTarget::UnsetCustom { ty, fields } => {
+                let names = fields.as_ref().map(|fields| {
+                    ty.fields()
+                        .iter()
+                        .enumerate()
+                        .filter(|&(index, _)| fields.contains(index))
+                        .map(|(_, field)| field.name.as_str())
+                });
+                write_unset(f, ty.name(), names)
             }
         }
     }
+}
+
+/// Writes an unset rule for debugging: `Unset(text)`, `Unset(text(fill))`.
+fn write_unset<'a>(
+    f: &mut Formatter,
+    name: &str,
+    fields: Option<impl Iterator<Item = &'a str>>,
+) -> fmt::Result {
+    let Some(fields) = fields else { return write!(f, "Unset({name})") };
+    write!(f, "Unset({name}(")?;
+    for (i, field) in fields.enumerate() {
+        if i > 0 {
+            f.write_str(", ")?;
+        }
+        f.write_str(field)?;
+    }
+    f.write_str("))")
 }
 
 /// A show rule transformation that can be applied to a match.

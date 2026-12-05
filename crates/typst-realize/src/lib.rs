@@ -609,9 +609,9 @@ fn show_set_styles(
 ) -> Styles {
     let skipped = |style: &Style| match style {
         Style::Revoke(_) => true,
-        Style::Property(property) => revokes.iter().any(|revoke| {
-            revoke.unsets(property.elem(), property.id()) && revoke.covers(index())
-        }),
+        Style::Property(property) => revokes
+            .iter()
+            .any(|revoke| revoke.unsets_property(property) && revoke.covers(index())),
         Style::Recipe(_) | Style::Revocation(_) | Style::Ancestor(..) => false,
     };
 

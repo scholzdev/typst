@@ -753,8 +753,11 @@ ist syntaxunabhängig, B ließe sich später zusätzlich anbieten.
   Laurenz' „auch ancestral rules“.
 - Selektor-Matching pro Element: `revoke heading.where(level: 1)` hebt Show-Regeln nur für Level-1-
   Überschriften auf, auch Regeln, die mit `show heading:` (ohne `where`) definiert wurden.
-- `unset` nimmt nur eine reine Element-Funktion. Property-Lookups haben keine Elementinstanz, also
-  kein `.where`. Fehler mit Hinweis sonst.
+- `unset` nimmt eine Element-Funktion oder einen eigenen Typ (`let type`). Property-Lookups haben
+  keine Elementinstanz, also kein `.where`. Fehler mit Hinweis sonst.
+- Eigene Typen teilen sich eine Property (`CustomElem::property`), unterschieden nur am Wert. Darum
+  ist `unset T(..)` ein eigenes Ziel (`RevokeTarget::UnsetCustom`), das `CustomType::resolve` und die
+  Show-Set-Filterung in typst-realize anhand von Typ und Feldindex des Werts prüfen.
 
 ### Implementierung
 

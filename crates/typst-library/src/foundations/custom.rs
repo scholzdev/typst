@@ -13,8 +13,8 @@ use crate::engine::Engine;
 use crate::foundations::{
     Args, CastInfo, ClosureParamInfo, Construct, Content, Context, Dict, Element,
     FieldAccessError, FromValue, Func, IntoValue, NativeElement, Packed, ParamInfo,
-    Pattern, Reflect, Repr, Scope, Selector, ShowFn, StyleChain, Styles, Synthesize,
-    Type, Value, elem, repr,
+    Pattern, Reflect, Repr, Scope, Selector, ShowFn, Style, StyleChain, Styles,
+    Synthesize, Type, Value, elem, repr,
 };
 use crate::text::TextElem;
 
@@ -248,10 +248,18 @@ impl CustomType {
 
     /// The value of a settable field for a style chain: the innermost value set
     /// with a set rule or the field's default.
+    ///
+    /// An unset rule for the field hides the set rules further out. All custom
+    /// types share one property, so the rule's type and field decide this.
     pub fn resolve(&self, index: usize, styles: StyleChain) -> Value {
         styles
-            .get_all_ref(CustomElem::property)
+            .entries()
+            .map_while(|style| match &**style {
+                Style::Revoke(revoke) if revoke.unsets_custom(self, index) => None,
+                style => Some(style.property()),
+            })
             .flatten()
+            .filter_map(|property| property.get(CustomElem::property)?.as_ref())
             .find(|property| property.ty == *self && property.field == index)
             .map(|property| property.value.clone())
             .or_else(|| self.fields()[index].default.clone())

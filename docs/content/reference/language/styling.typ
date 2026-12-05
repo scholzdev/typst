@@ -146,7 +146,7 @@ A revoke rule in a show-set rule like `{show link: revoke strong}` also switches
 Like set rules, revoke rules can be made conditional with `{if}`: `{revoke raw if plain}`. They never switch off the built-in styling of an element: A heading stays bold and raw text stays monospaced after `{revoke heading}` and `{revoke raw}`. To switch off set rules instead, use an @reference:styling:unset-rules[unset rule].
 
 = Unset rules <unset-rules>
-An _unset rule_ is the counterpart of a set rule: It switches off the earlier set rules for an element, so that its properties fall back to their default values for the rest of the current block or file. It consists of the `unset` keyword followed by an element function. Set rules after the unset rule apply as usual.
+An _unset rule_ is the counterpart of a set rule: It switches off the earlier set rules for an element, so that its properties fall back to their default values for the rest of the current block or file. It consists of the `unset` keyword followed by an element function or a @reference:scripting:custom-types[custom type]. Set rules after the unset rule apply as usual.
 
 ```example
 #set text(fill: blue, size: 14pt)
@@ -174,5 +174,20 @@ Red and large
 ```
 
 Show-set rules that set properties of the element are switched off, too. Unset rules also work as show-set rules, for example to give headings the default text color while the rest of the document is blue: `{show heading: unset text(fill)}`. Like a revoke rule in a show-set rule, such a rule applies to the matched element itself and to its descendants, but only switches off the rules defined before it. Unset rules never switch off the built-in styling of an element: A heading stays bold after `{unset text}`. Like set rules, unset rules can be made conditional with `{if}`: `{unset text(fill) if plain}`.
+
+Unset rules work the same way for custom types: `{unset badge}` resets all named fields of the type `badge` to their defaults and `{unset badge(fill)}` resets only its fill. Unsetting one type never affects another type or an element.
+
+```example
+#let type badge(body, fill is color: aqua, inset is length: 3pt) = {
+  show: it => box(fill: it.fill, inset: it.inset, it.body)
+}
+
+#set badge(fill: yellow, inset: 6pt)
+#badge[A]
+#unset badge(fill)
+#badge[B]
+#unset badge
+#badge[C]
+```
 
 Unlike `{set}` and `{show}`, `unset` is not a reserved keyword. It only starts an unset rule when an identifier follows it on the same line, so you can still use `unset` as the name of a variable or function.
