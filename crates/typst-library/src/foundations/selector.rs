@@ -9,9 +9,9 @@ use typst_syntax::Span;
 use crate::diag::{At, HintedStrResult, SourceResult, StrResult, bail};
 use crate::engine::Engine;
 use crate::foundations::{
-    CastInfo, Content, Context, Dict, Element, FromValue, Func, Label, NativeElement,
-    Reflect, Regex, Repr, Str, StyleChain, Symbol, Type, Value, cast,
-    custom_selector_repr, func, repr, scope, ty,
+    CastInfo, Content, Context, CustomTypeSelector, Dict, Element, FromValue, Func,
+    Label, NativeElement, Reflect, Regex, Repr, Str, StyleChain, Symbol, Type, Value,
+    cast, custom_selector_repr, func, repr, scope, ty,
 };
 use crate::introspection::{Location, QueryUniqueIntrospection};
 use crate::model::ParElem;
@@ -409,13 +409,11 @@ impl Repr for Selector {
 cast! {
     type Selector,
     text: EcoString => Self::text(&text)?,
-    func: Func => match func.to_custom() {
-        Some(ty) => ty.select(),
-        None => func
-            .to_element()
-            .ok_or("only element functions can be used as selectors")?
-            .select(),
-    },
+    custom: CustomTypeSelector => custom.0,
+    func: Func => func
+        .to_element()
+        .ok_or("only element functions can be used as selectors")?
+        .select(),
     label: Label => Self::Label(label),
     regex: Regex => Self::regex(regex)?,
     location: Location => Self::Location(location),

@@ -216,6 +216,26 @@ impl<'a> PrettyPrinter<'a> {
             })
     }
 
+    /// Converts a constructor pattern, `form.circle(r, ..)`. Unlike in an array
+    /// destructuring, a single field needs no trailing comma.
+    pub(super) fn convert_constructor_pattern(
+        &'a self,
+        ctx: Context,
+        pattern: ConstructorPattern<'a>,
+    ) -> ArenaDoc<'a> {
+        let path = self.convert_expr(ctx.suppress_breaks(), pattern.path());
+        let fields = pattern.fields();
+        let ctx = ctx.with_mode(Mode::CodeCont);
+        let fields = ListStylist::new(self)
+            .with_fold_style(self.get_fold_style(ctx, fields))
+            .keep_linebreak(self.config.blank_lines_upper_bound)
+            .process_list(ctx, fields.to_untyped(), |ctx, node| {
+                self.convert_destructuring_item(ctx, node)
+            })
+            .print_doc(ListStyle::default());
+        path + fields
+    }
+
     /// Converts a parameter list.
     ///
     /// For unnamed closures, the delimiters are omitted when there is exactly one simple

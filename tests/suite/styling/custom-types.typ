@@ -24,7 +24,8 @@
 
 --- custom-type-set-required eval ---
 #let type callout(body, kind: "info")
-// Error: 14-23 unexpected argument: body
+// Error: 14-23 cannot set required field `body` of callout
+// Hint: 14-23 only fields with a default value can be set
 #set callout(body: [A])
 
 --- custom-type-set-unknown eval ---

@@ -2406,6 +2406,9 @@ pub enum Pattern<'a> {
     Or(OrPattern<'a>),
     /// A pattern with a type hint: `x is int`.
     Typed(TypedPattern<'a>),
+    /// A pattern that destructures an instance of a type with fields:
+    /// `form.circle(r)`.
+    Constructor(ConstructorPattern<'a>),
 }
 
 impl<'a> AstNode<'a> for Pattern<'a> {
@@ -2416,6 +2419,9 @@ impl<'a> AstNode<'a> for Pattern<'a> {
             SyntaxKind::Destructuring => Some(Self::Destructuring(Destructuring(node))),
             SyntaxKind::OrPattern => Some(Self::Or(OrPattern(node))),
             SyntaxKind::TypedPattern => Some(Self::Typed(TypedPattern(node))),
+            SyntaxKind::ConstructorPattern => {
+                Some(Self::Constructor(ConstructorPattern(node)))
+            }
             _ => node.cast().map(Self::Normal),
         }
     }
@@ -2428,6 +2434,7 @@ impl<'a> AstNode<'a> for Pattern<'a> {
             Self::Destructuring(v) => v.to_untyped(),
             Self::Or(v) => v.to_untyped(),
             Self::Typed(v) => v.to_untyped(),
+            Self::Constructor(v) => v.to_untyped(),
         }
     }
 
@@ -2446,6 +2453,7 @@ impl<'a> Pattern<'a> {
             // All alternatives bind the same names, so the first one suffices.
             Self::Or(v) => v.alternatives().next().map_or(vec![], Pattern::bindings),
             Self::Typed(v) => v.pattern().bindings(),
+            Self::Constructor(v) => v.fields().bindings(),
             _ => vec![],
         }
     }
@@ -2477,6 +2485,24 @@ impl<'a> TypedPattern<'a> {
     /// The expression after `is`: `int`.
     pub fn hint(self) -> Expr<'a> {
         self.0.cast_last::<TypeHint>().expr()
+    }
+}
+
+node! {
+    /// A pattern that destructures an instance of a type with fields:
+    /// `form.circle(r)`.
+    struct ConstructorPattern
+}
+
+impl<'a> ConstructorPattern<'a> {
+    /// The path to the type: `form.circle`.
+    pub fn path(self) -> Expr<'a> {
+        self.0.cast_first()
+    }
+
+    /// The patterns for the fields: `(r)`.
+    pub fn fields(self) -> Destructuring<'a> {
+        self.0.cast_last()
     }
 }
 

@@ -1,7 +1,8 @@
 use ecow::{EcoVec, eco_format, eco_vec};
 use typst_library::diag::{At, SourceDiagnostic, SourceResult, bail, error};
 use typst_library::foundations::{
-    Array, Dict, EnumVariant, IntoValue, Repr, Str, Value, dict, ops, repr,
+    Array, CustomElem, CustomType, Dict, EnumType, IntoValue, Pattern, Repr, Str, Value,
+    dict, ops, repr,
 };
 use typst_syntax::ast::{self, AstNode};
 use typst_syntax::{Span, SyntaxKind, SyntaxNode};
@@ -174,41 +175,49 @@ impl Eval for ast::MatchExpr<'_> {
             *conditional = true;
         }
 
+        if let Some(output) = output {
+            return Ok(output);
+        }
+
         // An enum variant that no arm handles is a mistake, unlike other
         // values, for which the match yields `none`.
-        match (output, value) {
-            (Some(output), _) => Ok(output),
-            (None, Value::Variant(variant)) => {
-                Err(unmatched_variant(vm, self, &variant)?)
+        match &value {
+            Value::Variant(variant) => {
+                Err(unmatched_variant(vm, self, variant.enum_type(), &value)?)
             }
-            (None, _) => Ok(Value::None),
+            Value::Content(content)
+                if let Some(elem) = content.to_packed::<CustomElem>()
+                    && let Some((enum_, _)) = elem.ty.owner() =>
+            {
+                Err(unmatched_variant(vm, self, &enum_.clone(), &value)?)
+            }
+            _ => Ok(Value::None),
         }
     }
 }
 
-/// The error for an enum variant that no arm of a match handles. It lists the
-/// variants that no unguarded arm compares with.
+/// The error for a value of an enum that no arm of a match handles. It lists
+/// the variants that no unguarded arm handles completely.
 #[cold]
 #[inline(never)]
 fn unmatched_variant(
     vm: &mut Vm,
     expr: ast::MatchExpr,
-    variant: &EnumVariant,
+    enum_: &EnumType,
+    value: &Value,
 ) -> SourceResult<EcoVec<SourceDiagnostic>> {
-    let enum_ = variant.enum_type();
     let mut handled = vec![false; enum_.variants().len()];
     for arm in expr.arms().filter(|arm| arm.guard().is_none()) {
-        mark_handled(vm, arm.pattern(), variant, &mut handled)?;
+        mark_handled(vm, arm.pattern(), enum_, &mut handled)?;
     }
 
-    let missing: Vec<_> = enum_
-        .variant_values()
-        .filter(|v| !handled[v.index()])
-        .map(|v| eco_format!("`{}`", v.repr()))
+    let missing: Vec<_> = (0..handled.len())
+        .filter(|&index| !handled[index])
+        .map(|index| eco_format!("`{}`", enum_.variant_pattern(index)))
         .collect();
     let arms = if missing.len() == 1 { "an arm" } else { "arms" };
     Ok(eco_vec![
-        error!(expr.scrutinee().span(), "no arm matches {}", variant.repr()).with_hint(
+        error!(expr.scrutinee().span(), "no arm matches {}", value.repr()).with_hint(
             eco_format!(
                 "add {arms} for {}, or a `_ => ..` arm",
                 repr::separated_list(&missing, "and"),
@@ -217,33 +226,85 @@ fn unmatched_variant(
     ])
 }
 
-/// Marks the variants of the enum of `variant` that a pattern compares with.
+/// Marks the variants of an enum that a pattern handles completely: unit
+/// variants it compares with and variants with fields it destructures with
+/// patterns that match anything or tests the type of.
 fn mark_handled(
     vm: &mut Vm,
     pattern: ast::Pattern,
-    variant: &EnumVariant,
+    enum_: &EnumType,
     handled: &mut [bool],
 ) -> SourceResult<()> {
     match pattern {
         ast::Pattern::Normal(ast::Expr::Ident(_)) => {}
         ast::Pattern::Normal(expr) => {
             if let Value::Variant(other) = expr.eval(vm)?
-                && other.enum_type() == variant.enum_type()
+                && other.enum_type() == enum_
             {
                 handled[other.index()] = true;
             }
         }
         ast::Pattern::Parenthesized(parenthesized) => {
-            mark_handled(vm, parenthesized.pattern(), variant, handled)?;
+            mark_handled(vm, parenthesized.pattern(), enum_, handled)?;
         }
         ast::Pattern::Or(or) => {
             for alternative in or.alternatives() {
-                mark_handled(vm, alternative, variant, handled)?;
+                mark_handled(vm, alternative, enum_, handled)?;
             }
+        }
+        ast::Pattern::Constructor(constructor) => {
+            let irrefutable = constructor.fields().items().all(|item| match item {
+                ast::DestructuringItem::Pattern(pattern) => irrefutable(pattern),
+                ast::DestructuringItem::Named(named) => irrefutable(named.pattern()),
+                ast::DestructuringItem::Spread(_) => true,
+            });
+            if irrefutable && let Value::Type(ty) = constructor.path().eval(vm)? {
+                mark_type(&Pattern::Type(ty), enum_, handled);
+            }
+        }
+        ast::Pattern::Typed(typed) if irrefutable(typed.pattern()) => {
+            let hint = typed.hint();
+            let hint = Pattern::new(hint.eval(vm)?).at(hint.span())?;
+            mark_type(&hint, enum_, handled);
         }
         _ => {}
     }
     Ok(())
+}
+
+/// Marks the variants of an enum whose values all match a type hint.
+fn mark_type(pattern: &Pattern, enum_: &EnumType, handled: &mut [bool]) {
+    match pattern {
+        Pattern::Type(ty) if ty.to_enum() == Some(enum_) => handled.fill(true),
+        Pattern::Type(ty) => {
+            if let Some((owner, index)) = ty.to_custom().and_then(CustomType::owner)
+                && owner == enum_
+            {
+                handled[index] = true;
+            }
+        }
+        Pattern::Value(Value::Variant(variant)) if variant.enum_type() == enum_ => {
+            handled[variant.index()] = true;
+        }
+        Pattern::Union(alternatives) => {
+            for alternative in alternatives {
+                mark_type(alternative, enum_, handled);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Whether a pattern matches any value.
+fn irrefutable(pattern: ast::Pattern) -> bool {
+    match pattern {
+        ast::Pattern::Normal(ast::Expr::Ident(_)) | ast::Pattern::Placeholder(_) => true,
+        ast::Pattern::Parenthesized(parenthesized) => {
+            irrefutable(parenthesized.pattern())
+        }
+        ast::Pattern::Or(or) => or.alternatives().any(irrefutable),
+        _ => false,
+    }
 }
 
 /// Defines an arm's bindings and evaluates its body, unless its guard fails.

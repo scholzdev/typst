@@ -136,6 +136,10 @@ impl Resolver {
                 match binding.kind() {
                     ast::LetBindingKind::Type(def) => self.visit_type_def(def),
                     ast::LetBindingKind::Enum(def) => {
+                        for params in def.variants().children().filter_map(|v| v.params())
+                        {
+                            self.visit_params(params);
+                        }
                         self.visit_body(def.name(), def.body());
                     }
                     _ => {}
@@ -320,6 +324,12 @@ impl Resolver {
                     self.visit_pattern_exprs(alternative);
                 }
             }
+            ast::Pattern::Constructor(constructor) => {
+                self.visit(constructor.path().to_untyped());
+                self.visit_pattern_exprs(ast::Pattern::Destructuring(
+                    constructor.fields(),
+                ));
+            }
             ast::Pattern::Normal(ast::Expr::FieldAccess(access)) => {
                 self.visit(access.to_untyped());
             }
@@ -330,7 +340,13 @@ impl Resolver {
     /// Visits a type definition. Its field hints and defaults are evaluated
     /// before its body.
     fn visit_type_def(&mut self, def: ast::TypeDef) {
-        for param in def.params().children() {
+        self.visit_params(def.params());
+        self.visit_body(def.name(), def.body());
+    }
+
+    /// Visits the field hints and defaults of a type or an enum variant.
+    fn visit_params(&mut self, params: ast::Params) {
+        for param in params.children() {
             if let Some(hint) = param.hint() {
                 self.visit(hint.to_untyped());
             }
@@ -338,8 +354,6 @@ impl Resolver {
                 self.visit(named.expr().to_untyped());
             }
         }
-
-        self.visit_body(def.name(), def.body());
     }
 
     /// Visits the body of a type or enum definition. It sees the type under

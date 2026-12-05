@@ -302,6 +302,10 @@ ca8179625e96abf569dc89999b4bd843 enum-numbering-closure-nested
 429b57fddc684cd678f3fe1f51c2e8c2 enum-numbering-reversed-overridden
 49f87fb3f986c15f1381b9d3ad0be051 enum-numbering-too-high
 9cb07706f457462e7e22496c1128beb8 enum-par
+7d43d09c117ed4d7ee97ae396e1a2094 enum-payload-markup
+8b9da4e4809517e1184e3922b06c131e enum-payload-query
+38490a00e87c3dca61bde61760bfda32 enum-payload-revoke
+98ee2ef9f6072cb575c31bcfbe90f2d3 enum-payload-set-unset
 0b9e4cb28e4339d97d64ca4999b0adf9 enum-ref
 1d545928bee1f2907321751f34eb69e0 enum-ref-in-bullet-item
 01df9b6c5c1a4d84f7e53df13e84b9a2 enum-ref-label-on-item

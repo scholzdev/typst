@@ -1,10 +1,11 @@
-use ecow::{EcoVec, eco_vec};
+use ecow::{EcoVec, eco_format, eco_vec};
 use typst_library::diag::{
-    At, HintedStrResult, SourceDiagnostic, SourceResult, bail, error, warning,
+    At, HintedStrResult, HintedString, SourceDiagnostic, SourceResult, bail, error,
+    warning,
 };
 use typst_library::foundations::{
-    CustomType, Element, Func, Recipe, Revoke, RevokeTarget, Selector, ShowableSelector,
-    Style, StyleChain, Styles, Transformation,
+    CustomType, Element, EnumType, Func, Recipe, Revoke, RevokeTarget, Selector,
+    ShowableSelector, Style, StyleChain, Styles, Transformation, Value,
 };
 use typst_library::layout::{BlockElem, PageElem};
 use typst_library::model::ParElem;
@@ -24,8 +25,9 @@ impl Eval for ast::SetRule<'_> {
         }
 
         let target_expr = self.target();
-        let target = target_expr
-            .eval(vm)?
+        let target = target_expr.eval(vm)?;
+        reject_enum(&target, "set").at(target_expr.span())?;
+        let target = target
             .cast::<Func>()
             .map_err(|err| hint_if_shadowed_std(vm, &target_expr, err))
             .at(target_expr.span())?;
@@ -40,6 +42,33 @@ impl Eval for ast::SetRule<'_> {
         };
         Ok(styles.spanned(self.span()).liftable())
     }
+}
+
+/// Fails for an enum as the target of a set or unset rule. Its variants have
+/// different fields, so only a variant can be the target.
+fn reject_enum(target: &Value, rule: &str) -> HintedStrResult<()> {
+    if let Value::Type(ty) = target
+        && let Some(enum_) = ty.to_enum()
+    {
+        return Err(enum_rule_error(enum_, rule));
+    }
+    Ok(())
+}
+
+#[cold]
+fn enum_rule_error(enum_: &EnumType, rule: &str) -> HintedString {
+    let mut error =
+        HintedString::from(eco_format!("enums cannot be used in {rule} rules"));
+    match enum_.variant_types().next() {
+        Some(custom) => error.hint(eco_format!(
+            "{rule} the fields of a variant instead, like `{rule} {}(..)`",
+            custom.name()
+        )),
+        None => {
+            error.hint(eco_format!("enum {} has no variants with fields", enum_.name()));
+        }
+    }
+    error
 }
 
 impl Eval for ast::ShowRule<'_> {
@@ -108,7 +137,9 @@ impl Eval for ast::UnsetRule<'_> {
         let target_expr = self.target();
         let target = target_expr
             .eval(vm)
-            .map_err(|err| unset_where_error(&target_expr).unwrap_or(err))?
+            .map_err(|err| unset_where_error(&target_expr).unwrap_or(err))?;
+        reject_enum(&target, "unset").at(target_expr.span())?;
+        let target = target
             .cast::<Func>()
             .map_err(|err| hint_if_shadowed_std(vm, &target_expr, err))
             .at(target_expr.span())?;

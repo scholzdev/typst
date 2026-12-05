@@ -12,9 +12,9 @@ use crate::diag::{At, HintedStrResult, SourceResult, StrResult, Tracepoint, bail
 use crate::engine::Engine;
 use crate::foundations::{
     Args, CastInfo, ClosureParamInfo, Construct, Content, Context, Dict, Element,
-    FieldAccessError, FromValue, Func, IntoValue, NativeElement, Packed, ParamInfo,
-    Pattern, Reflect, Repr, Scope, Selector, ShowFn, Style, StyleChain, Styles,
-    Synthesize, Type, Value, elem, repr,
+    EnumType, FieldAccessError, FromValue, Func, IntoValue, NativeElement, Packed,
+    ParamInfo, Pattern, Reflect, Repr, Scope, Selector, ShowFn, Style, StyleChain,
+    Styles, Synthesize, Type, Value, elem, repr,
 };
 use crate::text::TextElem;
 
@@ -48,6 +48,9 @@ pub struct CustomTypeDef {
     pub node: SyntaxNode,
     /// Values captured from outer scopes.
     pub captured: Scope,
+    /// The enum the type is a variant of and the variant's index, if the type
+    /// is a variant with fields.
+    pub owner: Option<(EnumType, usize)>,
 }
 
 /// A field of a custom type.
@@ -113,6 +116,21 @@ impl CustomType {
     pub fn scope(&self) -> &Scope {
         static EMPTY: LazyLock<Scope> = LazyLock::new(Scope::new);
         self.0.body.get().map_or(&EMPTY, |body| &body.scope)
+    }
+
+    /// The enum the type is a variant of and the variant's index, if the type
+    /// is a variant with fields.
+    pub fn owner(&self) -> Option<(&EnumType, usize)> {
+        self.0.def.owner.as_ref().map(|(enum_, index)| (enum_, *index))
+    }
+
+    /// The type of the type's instances: the enum for a variant with fields,
+    /// else the type itself.
+    pub fn instance_type(&self) -> Type {
+        match self.owner() {
+            Some((enum_, _)) => Type::from(enum_.clone()),
+            None => Type::from(self.clone()),
+        }
     }
 
     /// The default show rule of the type, if its body defines one.
@@ -208,6 +226,15 @@ impl CustomType {
         let mut set = Styles::new();
         for (index, field) in self.fields().iter().enumerate() {
             if field.default.is_none() {
+                if let Some(arg) =
+                    args.items.iter().find(|arg| arg.name.as_deref() == Some(&field.name))
+                {
+                    bail!(
+                        arg.span,
+                        "cannot set required field `{}` of {}", field.name, self.name();
+                        hint: "only fields with a default value can be set"
+                    );
+                }
                 continue;
             }
             if let Some(arg) = args.named::<Spanned<Value>>(&field.name)? {
@@ -477,7 +504,8 @@ impl IntoValue for ContentFunc {
 }
 
 /// A selector for the instances of a custom type, cast from the type or its
-/// constructor.
+/// constructor, or for the instances of an enum's variants with fields, cast
+/// from the enum.
 ///
 /// Parameters that accept an element function and a selector, like the key of
 /// a counter, try this first, so that a custom type is not rejected as a
@@ -495,7 +523,7 @@ impl Reflect for CustomTypeSelector {
 
     fn castable(value: &Value) -> bool {
         match value {
-            Value::Type(ty) => ty.to_custom().is_some(),
+            Value::Type(ty) => ty.to_custom().is_some() || ty.to_enum().is_some(),
             Value::Func(func) => func.to_custom().is_some(),
             _ => false,
         }
@@ -504,6 +532,11 @@ impl Reflect for CustomTypeSelector {
 
 impl FromValue for CustomTypeSelector {
     fn from_value(value: Value) -> HintedStrResult<Self> {
+        if let Value::Type(ty) = &value
+            && let Some(enum_) = ty.to_enum()
+        {
+            return Ok(Self(enum_.select()?));
+        }
         if !Self::castable(&value) {
             return Err(Self::error(&value));
         }

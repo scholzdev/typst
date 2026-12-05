@@ -3,7 +3,7 @@
 //! `|` operators, revoke and unset rules, `let type` and `let enum`
 //! definitions, constant path patterns, `if let` and `while let` with their
 //! shorthand `if let a.b`, `try` expressions, the none operators `??`, `?.`,
-//! and `T?`, and return types.
+//! and `T?`, return types, and constructor patterns.
 
 use typstyle_core::{Config, Typstyle};
 
@@ -270,6 +270,65 @@ fn enum_definitions() {
         "#let enum form(circle(r is length), dot)\n",
     );
     check(80, "#let enum = 1", "#let enum = 1\n");
+}
+
+#[test]
+fn enum_payload_variants() {
+    check(
+        50,
+        "#let enum form(kreis(r is length),rechteck(b is length,h is length:1cm),leer)",
+        "\
+#let enum form(
+  kreis(r is length),
+  rechteck(b is length, h is length: 1cm),
+  leer,
+)
+",
+    );
+    check(
+        30,
+        "#let enum form(rechteck(breite is length, hoehe is length: 1cm))",
+        "\
+#let enum form(
+  rechteck(
+    breite is length,
+    hoehe is length: 1cm,
+  ),
+)
+",
+    );
+}
+
+#[test]
+fn constructor_patterns() {
+    check(
+        80,
+        "#let f(x)=match x{form.kreis( r )=>r,form.rechteck(b,..)=>b,m.form.rechteck(h:hh,b:_)=>hh,punkt(x,..rest)=>x}",
+        "\
+#let f(x) = match x {
+  form.kreis(r) => r,
+  form.rechteck(b, ..) => b,
+  m.form.rechteck(h: hh, b: _) => hh,
+  punkt(x, ..rest) => x,
+}
+",
+    );
+    check(
+        80,
+        "#let f(x)=match x{form.kreis(r is length)=>r,form.paar((a,b),_)=>a}",
+        "#let f(x) = match x { form.kreis(r is length) => r, form.paar((a, b), _) => a }\n",
+    );
+    check(80, "#if let form.kreis(r)=x{r}", "#if let form.kreis(r) = x { r }\n");
+    check(
+        30,
+        "#if let form.rechteck(breite, hoehe: h) = x { h }",
+        "\
+#if let form.rechteck(
+  breite,
+  hoehe: h,
+) = x { h }
+",
+    );
 }
 
 #[test]

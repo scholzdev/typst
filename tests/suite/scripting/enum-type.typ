@@ -226,11 +226,6 @@
 #let f(enum) = enum
 #test(f(3), 3)
 
---- enum-type-payload-variant eval ---
-// Error: 24-35 enum variants with fields are not supported yet
-// Hint: 24-35 write the variant without parentheses: `rect`
-#let enum form(circle, rect(width))
-
 --- enum-type-empty eval ---
 // Error: 16-20 an enum must have at least one variant
 #let enum none_(  )
@@ -253,7 +248,8 @@
 #let enum art(info) = 1
 
 --- enum-type-body-show eval ---
-// Error: 25-39 an enum cannot have a default show rule yet
+// Error: 25-39 an enum without variants with fields cannot have a default show rule
+// Hint: 25-39 only the instances of variants with fields are content
 #let enum art(info) = { show: it => it }
 
 --- enum-type-body-variant-name eval ---

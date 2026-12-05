@@ -1419,6 +1419,7 @@ fn expr_with_paren(p: &mut Parser, atomic: bool) {
             p,
             PatternMode::Reassignment,
             &mut FxHashSet::default(),
+            false,
         );
         if !p.expect(SyntaxKind::Eq) {
             return;
@@ -1869,7 +1870,7 @@ fn single_pattern<'s>(
     let m = p.marker();
     match p.current() {
         SyntaxKind::Underscore => p.eat(),
-        SyntaxKind::LeftParen => destructuring_or_parenthesized(p, mode, seen),
+        SyntaxKind::LeftParen => destructuring_or_parenthesized(p, mode, seen, false),
         _ => pattern_leaf(p, mode, seen, dupe),
     }
 
@@ -1879,11 +1880,14 @@ fn single_pattern<'s>(
     }
 }
 
-/// Parses a destructuring pattern or just a parenthesized pattern.
+/// Parses a destructuring pattern or just a parenthesized pattern. With
+/// `fields`, it is always a destructuring pattern, for the fields of a
+/// constructor pattern.
 fn destructuring_or_parenthesized<'s>(
     p: &mut Parser<'s>,
     mode: PatternMode,
     seen: &mut FxHashSet<&'s str>,
+    fields: bool,
 ) {
     let mut sink = false;
     let mut count = 0;
@@ -1910,7 +1914,7 @@ fn destructuring_or_parenthesized<'s>(
         p.expect_closing_delimiter(m, SyntaxKind::RightParen);
     });
 
-    if maybe_just_parens && count == 1 && !sink {
+    if maybe_just_parens && count == 1 && !sink && !fields {
         p.wrap(m, SyntaxKind::Parenthesized);
     } else {
         p.wrap(m, SyntaxKind::Destructuring);
@@ -1984,6 +1988,13 @@ fn pattern_leaf<'s>(
         return;
     }
 
+    if mode == PatternMode::Match
+        && p.at(SyntaxKind::Ident)
+        && constructor_pattern(p, seen)
+    {
+        return;
+    }
+
     let m = p.marker();
     let text = p.current_text();
 
@@ -2018,6 +2029,30 @@ fn pattern_leaf<'s>(
                 && (is_literal_pattern(expr) || is_constant_path(expr)) => {}
         _ => node.expected("pattern"),
     }
+}
+
+/// Parses a pattern that destructures an instance of a type with fields, like
+/// `form.circle(r)`, if the parser is at one: a path directly followed by
+/// parentheses. Returns whether it parsed one.
+fn constructor_pattern<'s>(p: &mut Parser<'s>, seen: &mut FxHashSet<&'s str>) -> bool {
+    let checkpoint = p.checkpoint();
+    let m = p.marker();
+    p.assert(SyntaxKind::Ident);
+    while p.directly_at(SyntaxKind::Dot) && p.lexer.clone().next().0 == SyntaxKind::Ident
+    {
+        p.eat();
+        p.eat();
+        p.wrap(m, SyntaxKind::FieldAccess);
+    }
+
+    if !p.directly_at(SyntaxKind::LeftParen) {
+        p.restore(checkpoint);
+        return false;
+    }
+
+    destructuring_or_parenthesized(p, PatternMode::Match, seen, true);
+    p.wrap(m, SyntaxKind::ConstructorPattern);
+    true
 }
 
 /// Whether the expression is a path of identifiers like `art.info`, which a

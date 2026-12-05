@@ -252,7 +252,7 @@
 #if let 1 + 2 = 3 {}
 
 // Error: 9-14 expected pattern, found function call
-#if let a.b() = 3 {}
+#if let a.b[] = 3 {}
 
 // Error: 9-12 expected pattern, found keyword `let`
 // Hint: 9-12 keyword `let` is not allowed as an identifier; try `let_` instead

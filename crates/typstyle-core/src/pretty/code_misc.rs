@@ -87,6 +87,7 @@ impl<'a> PrettyPrinter<'a> {
             Pattern::Parenthesized(p) => self.convert_parenthesized(ctx, p),
             Pattern::Or(o) => self.convert_or_pattern(ctx, o),
             Pattern::Typed(t) => self.convert_typed_pattern(ctx, t),
+            Pattern::Constructor(c) => self.convert_constructor_pattern(ctx, c),
         }
     }
 

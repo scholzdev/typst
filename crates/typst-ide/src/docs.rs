@@ -22,7 +22,7 @@ pub fn find_value_docs(world: &dyn IdeWorld, value: &Value) -> Option<Docs> {
         Value::Variant(variant) => {
             let enum_ = variant.enum_type();
             let signature = eco_format!("{}: {}", variant.repr(), enum_.name());
-            let span = enum_.variants()[variant.index()].span;
+            let span = enum_.variants()[variant.index()].span();
             let docs = comment_before(world, span, false);
             return Docs::comment(docs, Some(signature));
         }

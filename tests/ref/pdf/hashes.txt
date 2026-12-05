@@ -304,6 +304,10 @@ ee1de403b0e1ddeafafecd30a1b653aa enum-numbering-pattern
 1f6f595ee420099088535fb939a6436d enum-numbering-reversed-overridden
 a2ef4a899f7a02ccae7a3fee4928b47f enum-numbering-too-high
 9fb7cf2c6a8f6e48d44ec081e21bd6af enum-par
+b431d8f435bb4a3d1b8bc5429005014c enum-payload-markup
+63992a4f71bee477e9bc1c71387d7c8f enum-payload-query
+4585cb7aab16ba3c6594107162014792 enum-payload-revoke
+14e158755e99fd5d64ec7ac824aff405 enum-payload-set-unset
 435a3b7a5cee4d017169de3b3892e39d enum-ref
 ffefd3b158e8f9be3d4274f781746686 enum-ref-in-bullet-item
 6f06520c8ab20482633d05998312408c enum-ref-label-on-item

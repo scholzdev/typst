@@ -191,6 +191,7 @@ impl Type {
                 .read(guard)
                 .or_cannot(format_args!("access field `{field}` on type {self}")),
             None => match &self.0 {
+                TypeInner::Enum(enum_) if field == "where" => Err(enum_.where_error()),
                 TypeInner::Enum(enum_) => bail!(
                     "enum {self} does not have a variant `{field}`";
                     hint: "the variants of {self} are {}",
@@ -224,7 +225,8 @@ impl Type {
     }
 
     /// The variants of an enum defined with @reference:scripting:enums[`let
-    /// enum`], in definition order.
+    /// enum`], in definition order. A variant with fields is listed as the
+    /// type of its instances.
     ///
     /// ```example
     /// #let enum level(low, high)
@@ -235,7 +237,7 @@ impl Type {
         let Some(enum_) = self.to_enum() else {
             bail!("type {self} is not an enum");
         };
-        Ok(enum_.variant_values().map(Value::Variant).collect())
+        Ok(enum_.variant_values().collect())
     }
 }
 

@@ -324,6 +324,7 @@ pub fn highlight(node: &LinkedNode) -> Option<Tag> {
         SyntaxKind::Destructuring => None,
         SyntaxKind::OrPattern => None,
         SyntaxKind::TypedPattern => None,
+        SyntaxKind::ConstructorPattern => None,
         SyntaxKind::TypeDef => None,
         SyntaxKind::EnumDef => None,
         SyntaxKind::EnumVariants => None,
@@ -367,6 +368,11 @@ fn highlight_ident(node: &LinkedNode) -> Option<Tag> {
                             | SyntaxKind::EnumVariants
                     )
                 )
+        ) || (
+            // ...or at the fields of a constructor pattern...
+            next.kind() == SyntaxKind::LeftParen
+                && next.parent().and_then(LinkedNode::parent_kind)
+                    == Some(SyntaxKind::ConstructorPattern)
         ) || (
             // ...or at a bracket, followed by content
             next.kind() == SyntaxKind::LeftBracket

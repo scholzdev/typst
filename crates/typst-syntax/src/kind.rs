@@ -360,6 +360,9 @@ pub enum SyntaxKind {
     OrPattern,
     /// A pattern with a type hint: `x is int`.
     TypedPattern,
+    /// A pattern that destructures an instance of a type with fields:
+    /// `form.circle(r)`.
+    ConstructorPattern,
     /// A type hint: `is int`.
     TypeHint,
     /// An optional type, short for a union with `none`: `int?`.
@@ -646,6 +649,7 @@ impl SyntaxKind {
             Self::Destructuring => "destructuring pattern",
             Self::OrPattern => "or-pattern",
             Self::TypedPattern => "typed pattern",
+            Self::ConstructorPattern => "constructor pattern",
             Self::TypeHint => "type hint",
             Self::OptionalType => "optional type",
             Self::ReturnType => "return type",
@@ -876,6 +880,7 @@ impl SyntaxKind {
             Self::Destructuring => Known(Code),
             Self::OrPattern => Known(Code),
             Self::TypedPattern => Known(Code),
+            Self::ConstructorPattern => Known(Code),
             Self::TypeHint => Known(Code),
             Self::OptionalType => Known(Code),
             Self::ReturnType => Known(Code),

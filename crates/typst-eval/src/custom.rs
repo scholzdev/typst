@@ -22,6 +22,7 @@ pub(crate) fn eval_type_def(
         fields,
         node: def.to_untyped().clone(),
         captured: captures(vm, binding),
+        owner: None,
     });
 
     let (scope, show) =
@@ -53,23 +54,29 @@ pub(crate) fn eval_enum_def(
     let name = def.name();
     let mut variants = EcoVec::new();
     for variant in def.variants().children() {
-        if variant.params().is_some() {
-            bail!(
-                variant.span(),
-                "enum variants with fields are not supported yet";
+        let fields = match variant.params() {
+            Some(params) if params.children().next().is_none() => bail!(
+                params.span(),
+                "a variant with fields must have at least one field";
                 hint: "write the variant without parentheses: `{}`",
                 variant.name().get()
-            );
-        }
+            ),
+            Some(params) => Some(eval_fields(vm, params)?),
+            None => None,
+        };
         variants.push(EnumVariantDef {
             name: variant.name().get().clone(),
-            span: variant.span(),
+            fields,
+            node: variant.to_untyped().clone(),
         });
     }
     if variants.is_empty() {
         bail!(def.variants().span(), "an enum must have at least one variant");
     }
 
+    let owner = Owner::Enum {
+        content: variants.iter().any(|variant| variant.fields.is_some()),
+    };
     let ty = EnumType::new(EnumTypeDef {
         name: name.get().clone(),
         variants,
@@ -77,21 +84,29 @@ pub(crate) fn eval_enum_def(
         captured: captures(vm, binding),
     });
 
-    let (scope, _) =
-        eval_body(vm, name, Type::from(ty.clone()), def.body(), Owner::Enum)?;
+    let (scope, show) = eval_body(vm, name, Type::from(ty.clone()), def.body(), owner)?;
 
     // `art.info` reads a variant or a binding, so their names must differ.
+    // And like in the body of a type, a binding cannot have the name of a
+    // field, here of any variant.
     for (name, binding) in scope.iter() {
-        if ty.variant(name).is_some() {
+        if ty.variant_index(name).is_some() {
             bail!(
                 binding.span(),
                 "a binding in the body of an enum cannot have the name of a variant";
                 hint: "{name} is a variant of {}", ty.name()
             );
         }
+        if let Some(custom) = ty.variant_types().find(|c| c.field_index(name).is_some()) {
+            bail!(
+                binding.span(),
+                "a binding in the body of an enum cannot have the name of a field";
+                hint: "{name} is a field of {}", custom.name()
+            );
+        }
     }
 
-    ty.set_body(scope);
+    ty.set_body(scope, show);
     vm.define(name, Type::from(ty));
     Ok(())
 }
@@ -161,7 +176,11 @@ fn eval_fields(vm: &mut Vm, params: ast::Params) -> SourceResult<EcoVec<CustomFi
 #[derive(Copy, Clone, Eq, PartialEq)]
 enum Owner {
     Type,
-    Enum,
+    /// An enum, which has instances that are content if it has variants with
+    /// fields.
+    Enum {
+        content: bool,
+    },
 }
 
 impl Owner {
@@ -169,7 +188,7 @@ impl Owner {
     fn name(self) -> &'static str {
         match self {
             Self::Type => "a type",
-            Self::Enum => "an enum",
+            Self::Enum { .. } => "an enum",
         }
     }
 }
@@ -208,17 +227,21 @@ fn eval_body_exprs(
         if let ast::Expr::ShowRule(rule) = expr
             && rule.selector().is_none()
         {
-            if owner == Owner::Enum {
-                bail!(rule.span(), "an enum cannot have a default show rule yet");
+            if owner == (Owner::Enum { content: false }) {
+                bail!(
+                    rule.span(),
+                    "an enum without variants with fields cannot have a default show rule";
+                    hint: "only the instances of variants with fields are content"
+                );
             }
             if show.is_some() {
-                bail!(rule.span(), "a type can only have one default show rule");
+                bail!(rule.span(), "{what} can only have one default show rule");
             }
             let transform = rule.transform();
             let Value::Func(func) = transform.eval(vm)? else {
                 bail!(
                     transform.span(),
-                    "the default show rule of a type must be a function";
+                    "the default show rule of {what} must be a function";
                     hint: "try `show: it => ..`"
                 );
             };
@@ -234,10 +257,10 @@ fn eval_body_exprs(
             bail!(
                 expr.span(),
                 "the body of {what} can only define {}",
-                if owner == Owner::Type {
-                    "bindings and a default show rule"
-                } else {
+                if owner == (Owner::Enum { content: false }) {
                     "bindings"
+                } else {
+                    "bindings and a default show rule"
                 };
                 hint: "this expression produces a value of type {}", value.ty()
             );

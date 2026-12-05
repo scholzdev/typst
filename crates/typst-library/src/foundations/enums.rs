@@ -6,8 +6,11 @@ use ecow::{EcoString, EcoVec, eco_format};
 use rustc_hash::FxHashMap;
 use typst_syntax::{Span, SyntaxNode};
 
-use crate::diag::{StrResult, bail};
-use crate::foundations::{Binding, Repr, Scope, Str, Value, repr};
+use crate::diag::{HintedStrResult, HintedString, StrResult, bail};
+use crate::foundations::{
+    Binding, CustomBody, CustomField, CustomType, CustomTypeDef, Func, Repr, Scope,
+    Selector, Str, Type, Value, repr,
+};
 
 /// An enum defined in Typst code with `let enum`.
 ///
@@ -23,12 +26,21 @@ struct Inner {
     hash: u128,
     /// The definition.
     def: EnumTypeDef,
-    /// The variants, by name. Set when the enum is created, so that its body
-    /// can already refer to them.
-    variants: OnceLock<Scope>,
+    /// The variants. Set when the enum is created, so that its body can
+    /// already refer to them.
+    variants: OnceLock<Variants>,
     /// The variants and the bindings of the body. Set once the body is
     /// evaluated.
     scope: OnceLock<Scope>,
+}
+
+/// The variants of an enum as values.
+struct Variants {
+    /// The variants by name: unit variants as [`EnumVariant`]s, variants with
+    /// fields as the types of their instances.
+    scope: Scope,
+    /// The types of the variants with fields, by variant index.
+    types: Vec<Option<CustomType>>,
 }
 
 /// The definition of an enum, which identifies it.
@@ -49,8 +61,18 @@ pub struct EnumTypeDef {
 pub struct EnumVariantDef {
     /// The variant's name.
     pub name: EcoString,
+    /// The variant's fields, if it has a parameter list. A variant with fields
+    /// behaves like a type defined with `let type`.
+    pub fields: Option<EcoVec<CustomField>>,
+    /// The syntax node of the variant in the definition.
+    pub node: SyntaxNode,
+}
+
+impl EnumVariantDef {
     /// The span of the variant in the definition.
-    pub span: Span,
+    pub fn span(&self) -> Span {
+        self.node.span()
+    }
 }
 
 impl EnumType {
@@ -79,11 +101,25 @@ impl EnumType {
 
         ty.0.variants.get_or_init(|| {
             let mut scope = Scope::new();
+            let mut types = Vec::with_capacity(ty.variants().len());
             for (index, variant) in ty.variants().iter().enumerate() {
-                let value = Value::Variant(EnumVariant { ty: ty.clone(), index });
-                scope.bind(variant.name.clone(), Binding::new(value, variant.span));
+                let custom = variant.fields.as_ref().map(|fields| {
+                    CustomType::new(CustomTypeDef {
+                        name: eco_format!("{}.{}", ty.name(), variant.name),
+                        fields: fields.clone(),
+                        node: variant.node.clone(),
+                        captured: Scope::new(),
+                        owner: Some((ty.clone(), index)),
+                    })
+                });
+                let value = match &custom {
+                    Some(custom) => Value::Type(Type::from(custom.clone())),
+                    None => Value::Variant(EnumVariant { ty: ty.clone(), index }),
+                };
+                scope.bind(variant.name.clone(), Binding::new(value, variant.span()));
+                types.push(custom);
             }
-            scope
+            Variants { scope, types }
         });
 
         ty
@@ -106,18 +142,84 @@ impl EnumType {
 
     /// The enum's scope: its variants and the bindings of its body.
     pub fn scope(&self) -> &Scope {
-        self.0.scope.get().or(self.0.variants.get()).unwrap()
+        self.0.scope.get().unwrap_or_else(|| &self.variants_inner().scope)
     }
 
-    /// The variant with the given name.
-    pub fn variant(&self, name: &str) -> Option<EnumVariant> {
-        let index = self.variants().iter().position(|variant| variant.name == name)?;
-        Some(EnumVariant { ty: self.clone(), index })
+    /// The variants as values.
+    fn variants_inner(&self) -> &Variants {
+        self.0.variants.get().unwrap()
+    }
+
+    /// The index of the variant with the given name.
+    pub fn variant_index(&self, name: &str) -> Option<usize> {
+        self.variants().iter().position(|variant| variant.name == name)
+    }
+
+    /// The type of the instances of the variant with the given index, if the
+    /// variant has fields.
+    pub fn variant_type(&self, index: usize) -> Option<&CustomType> {
+        self.variants_inner().types.get(index)?.as_ref()
+    }
+
+    /// The types of the variants with fields, in definition order.
+    pub fn variant_types(&self) -> impl Iterator<Item = &CustomType> {
+        self.variants_inner().types.iter().flatten()
+    }
+
+    /// The value of the variant with the given index: an [`EnumVariant`] for a
+    /// unit variant and the type of its instances for a variant with fields.
+    pub fn variant_value(&self, index: usize) -> Value {
+        match self.variant_type(index) {
+            Some(custom) => Value::Type(Type::from(custom.clone())),
+            None => Value::Variant(EnumVariant { ty: self.clone(), index }),
+        }
     }
 
     /// The values of all variants, in definition order.
-    pub fn variant_values(&self) -> impl ExactSizeIterator<Item = EnumVariant> + '_ {
-        (0..self.variants().len()).map(|index| EnumVariant { ty: self.clone(), index })
+    pub fn variant_values(&self) -> impl ExactSizeIterator<Item = Value> + '_ {
+        (0..self.variants().len()).map(|index| self.variant_value(index))
+    }
+
+    /// How a match arm handling the variant with the given index starts, like
+    /// `art.info` or `form.circle(..)`.
+    pub fn variant_pattern(&self, index: usize) -> EcoString {
+        let name = &self.variants()[index].name;
+        match self.variant_type(index) {
+            Some(_) => eco_format!("{}.{name}(..)", self.name()),
+            None => eco_format!("{}.{name}", self.name()),
+        }
+    }
+
+    /// A selector for the instances of all variants with fields. Unit
+    /// variants are not content, so they cannot be selected.
+    pub fn select(&self) -> HintedStrResult<Selector> {
+        let selectors: EcoVec<_> = self.variant_types().map(CustomType::select).collect();
+        match selectors.len() {
+            0 => bail!(
+                "enum {} has no variants with fields", self.name();
+                hint: "only the instances of variants with fields are content"
+            ),
+            1 => Ok(selectors.into_iter().next().unwrap()),
+            _ => Ok(Selector::Or(selectors)),
+        }
+    }
+
+    /// The error for `where` on the enum, which is not a variant.
+    #[cold]
+    pub fn where_error(&self) -> HintedString {
+        let mut error = HintedString::from(eco_format!(
+            "enum {} does not have a variant `where`",
+            self.name()
+        ));
+        match self.variant_types().next() {
+            Some(custom) => error.hint(eco_format!(
+                "to select the instances of a variant with certain fields, call \
+                 `where` on the variant, like `{}.where(..)`",
+                custom.name()
+            )),
+            None => error.hint("only the instances of variants with fields are content"),
+        }
+        error
     }
 
     /// The variants' names for diagnostics, like "`info`, `warning`, and
@@ -128,19 +230,23 @@ impl EnumType {
         repr::separated_list(&names, "and")
     }
 
-    /// Stores the bindings of the definition's body. They join the variants
-    /// in the enum's scope.
+    /// Stores what the definition's body defines. Its bindings join the
+    /// variants in the enum's scope, and its default show rule becomes that of
+    /// every variant with fields.
     ///
     /// The body follows from the definition, so if the enum already has a body
     /// from an earlier evaluation of the same definition, it is kept.
-    pub fn set_body(&self, body: Scope) {
+    pub fn set_body(&self, body: Scope, show: Option<Func>) {
         self.0.scope.get_or_init(|| {
-            let mut scope = self.0.variants.get().unwrap().clone();
+            let mut scope = self.variants_inner().scope.clone();
             for (name, binding) in body.iter() {
                 scope.bind(name.clone(), binding.clone());
             }
             scope
         });
+        for custom in self.variant_types() {
+            custom.set_body(CustomBody { scope: Scope::new(), show: show.clone() });
+        }
     }
 }
 
@@ -164,10 +270,13 @@ impl Hash for EnumType {
     }
 }
 
-/// A variant of an enum defined with `let enum`, like `art.info`.
+/// A variant without fields of an enum defined with `let enum`, like
+/// `art.info`.
 ///
-/// Variants are plain values, not content. Two variants are equal if they are
-/// the same variant of the same enum.
+/// Such variants are plain values, not content. Two variants are equal if they
+/// are the same variant of the same enum. Variants with fields are types
+/// instead, whose instances are content like those of types defined with
+/// `let type`.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct EnumVariant {
     /// The enum the variant belongs to.

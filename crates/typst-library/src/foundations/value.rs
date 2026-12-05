@@ -139,7 +139,7 @@ impl Value {
             Self::Decimal(_) => Type::of::<Decimal>(),
             Self::Duration(_) => Type::of::<Duration>(),
             Self::Content(content) => match content.to_packed::<CustomElem>() {
-                Some(custom) => custom.ty_value(),
+                Some(custom) => custom.ty.instance_type(),
                 None => Type::of::<Content>(),
             },
             Self::Styles(_) => Type::of::<Styles>(),

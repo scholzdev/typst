@@ -1,7 +1,12 @@
-use ecow::{eco_format, eco_vec};
+use ecow::{EcoVec, eco_format, eco_vec};
 use rustc_hash::FxHashSet;
-use typst_library::diag::{At, SourceDiagnostic, SourceResult, bail, error};
-use typst_library::foundations::{Array, Dict, Pattern, Value, ops};
+use typst_library::diag::{
+    At, HintedString, SourceDiagnostic, SourceResult, bail, error,
+};
+use typst_library::foundations::{
+    Array, Content, CustomElem, CustomType, Dict, FieldAccessError, Pattern, Repr, Value,
+    custom_field_id, ops, repr,
+};
 use typst_syntax::ast::{self, AstNode};
 
 use crate::{Access, Eval, Vm};
@@ -193,8 +198,211 @@ fn collect<'a>(
             }
             return Ok(fit);
         }
+        ast::Pattern::Constructor(constructor) => {
+            return collect_constructor(vm, constructor, value, leaves, out);
+        }
     }
     Ok(Ok(()))
+}
+
+/// Collects the bindings of a constructor pattern like `form.circle(r)`. A
+/// value fits if it is an instance of the pattern's type whose fields fit the
+/// patterns for them.
+///
+/// Settable fields that the instance does not have yet are resolved from the
+/// context's styles, like in a `where` selector.
+#[inline(never)]
+fn collect_constructor<'a>(
+    vm: &mut Vm,
+    pattern: ast::ConstructorPattern<'a>,
+    value: Value,
+    leaves: Leaves,
+    out: &mut Bindings<'a>,
+) -> SourceResult<Fit> {
+    let path = pattern.path();
+    let ty = match &path.eval(vm)? {
+        Value::Type(ty) if let Some(custom) = ty.to_custom() => custom.clone(),
+        other => return Err(not_a_constructor(path, other)),
+    };
+    let (items, sink) = constructor_items(&ty, pattern.fields())?;
+
+    let (content, elem) = match &value {
+        Value::Content(content)
+            if let Some(elem) = content.to_packed::<CustomElem>()
+                && elem.ty == ty =>
+        {
+            (content, elem)
+        }
+        _ => return Ok(Err(error!(pattern.span(), "value does not match"))),
+    };
+
+    let styles = vm.context.styles().ok();
+    let field = |index: usize, span| {
+        let name = &ty.fields()[index].name;
+        elem.get(custom_field_id(index).unwrap(), styles)
+            .map_err(|err| unknown_field(err, content, name))
+            .at(span)
+    };
+
+    for &(index, item) in &items {
+        if matches!(item, ast::Pattern::Placeholder(_)) {
+            continue;
+        }
+        let v = field(index, item.span())?;
+        if let Err(diag) = collect(vm, item, v, leaves, out)? {
+            return Ok(Err(diag));
+        }
+    }
+
+    if let Some(expr) = sink.and_then(ast::Spread::sink_expr) {
+        let mut rest = Dict::new();
+        for (index, f) in ty.fields().iter().enumerate() {
+            if !items.iter().any(|&(i, _)| i == index) {
+                rest.insert(f.name.clone().into(), field(index, expr.span())?);
+            }
+        }
+        out.push((expr, Value::Dict(rest)));
+    }
+
+    Ok(Ok(()))
+}
+
+/// Patterns for the fields of a type, each with the index of its field.
+type FieldPatterns<'a> = Vec<(usize, ast::Pattern<'a>)>;
+
+/// The patterns a constructor pattern has for the fields of its type, with the
+/// index of the field each one is for, and its sink, if any. Positional
+/// patterns are for the fields in definition order, named ones for the field
+/// with their name. Without a sink, the patterns must cover all fields.
+fn constructor_items<'a>(
+    ty: &CustomType,
+    destruct: ast::Destructuring<'a>,
+) -> SourceResult<(FieldPatterns<'a>, Option<ast::Spread<'a>>)> {
+    let mut items = FieldPatterns::new();
+    let mut sink = None;
+    let mut positional = 0;
+    for item in destruct.items() {
+        let (index, pattern) = match item {
+            ast::DestructuringItem::Pattern(pattern) => {
+                positional += 1;
+                (positional - 1, pattern)
+            }
+            ast::DestructuringItem::Named(named) => {
+                let Some(index) = ty.field_index(&named.name()) else {
+                    return Err(bad_constructor_item(ty, destruct, item));
+                };
+                (index, named.pattern())
+            }
+            ast::DestructuringItem::Spread(spread) => {
+                sink = Some(spread);
+                continue;
+            }
+        };
+        if index >= ty.fields().len() || items.iter().any(|&(i, _)| i == index) {
+            return Err(bad_constructor_item(ty, destruct, item));
+        }
+        items.push((index, pattern));
+    }
+
+    if sink.is_none() && items.len() < ty.fields().len() {
+        return Err(missing_constructor_fields(ty, destruct, &items));
+    }
+
+    Ok((items, sink))
+}
+
+/// The error for a field of an instance that a constructor pattern cannot
+/// read.
+#[cold]
+fn unknown_field(err: FieldAccessError, content: &Content, name: &str) -> HintedString {
+    let mut error = HintedString::from(err.message(content, name));
+    if err == FieldAccessError::Unset {
+        error.hint("match within `context` to read the field from set rules");
+    }
+    error
+}
+
+/// The error for a constructor pattern whose path is not a type with fields.
+#[cold]
+fn not_a_constructor(path: ast::Expr, value: &Value) -> EcoVec<SourceDiagnostic> {
+    let error = match value {
+        Value::Variant(variant) => error!(
+            path.span(), "{} has no fields", variant.repr();
+            hint: "match it without parentheses: `{}`", variant.repr()
+        ),
+        Value::Type(ty) if ty.to_enum().is_some() => error!(
+            path.span(), "enum {ty} has no fields";
+            hint: "destructure one of its variants with fields instead"
+        ),
+        _ => error!(
+            path.span(), "expected a type with fields, found {}", value.ty();
+            hint: "only instances of types defined with `let type` and of \
+                   enum variants with fields can be destructured like this"
+        ),
+    };
+    eco_vec![error]
+}
+
+/// The error for a pattern in a constructor pattern that has no field to
+/// destructure: one too many, an unknown name, or a field destructured twice.
+#[cold]
+fn bad_constructor_item(
+    ty: &CustomType,
+    destruct: ast::Destructuring,
+    item: ast::DestructuringItem,
+) -> EcoVec<SourceDiagnostic> {
+    let fields = ty.fields();
+    let positional = destruct
+        .items()
+        .filter(|item| matches!(item, ast::DestructuringItem::Pattern(_)))
+        .count();
+    let error = match item {
+        ast::DestructuringItem::Named(named)
+            if ty.field_index(&named.name()).is_none() =>
+        {
+            let names: Vec<_> =
+                fields.iter().map(|f| eco_format!("`{}`", f.name)).collect();
+            error!(
+                named.name().span(),
+                "{} does not have field `{}`", ty.name(), named.name().get();
+                hint: "the fields of {} are {}",
+                ty.name(), repr::separated_list(&names, "and")
+            )
+        }
+        ast::DestructuringItem::Pattern(_) if positional > fields.len() => error!(
+            destruct.span(), "too many fields to destructure";
+            hint: "{} has {} {}, but the pattern destructures {positional}",
+            ty.name(),
+            fields.len(),
+            if fields.len() == 1 { "field" } else { "fields" }
+        ),
+        _ => error!(item.span(), "this field is already destructured"),
+    };
+    eco_vec![error]
+}
+
+/// The error for a constructor pattern without a sink that leaves fields out.
+#[cold]
+fn missing_constructor_fields(
+    ty: &CustomType,
+    destruct: ast::Destructuring,
+    items: &[(usize, ast::Pattern)],
+) -> EcoVec<SourceDiagnostic> {
+    let missing: Vec<_> = ty
+        .fields()
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| !items.iter().any(|(i, _)| i == index))
+        .map(|(_, f)| eco_format!("`{}`", f.name))
+        .collect();
+    eco_vec![error!(
+        destruct.span(),
+        "not enough fields to destructure";
+        hint: "the pattern leaves out {} of {}",
+        repr::separated_list(&missing, "and"),
+        ty.name();
+        hint: "add `..` to ignore the remaining fields"
+    )]
 }
 
 fn collect_array<'a>(

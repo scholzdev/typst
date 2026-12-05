@@ -1096,14 +1096,7 @@ impl<'a> CapturesVisitor<'a> {
                 // The fields of a type are not variables. The type's body sees
                 // the type under its name.
                 if let ast::LetBindingKind::Type(def) = expr.kind() {
-                    for param in def.params().children() {
-                        if let Some(hint) = param.hint() {
-                            self.visit(hint.to_untyped());
-                        }
-                        if let ast::Param::Named(named) = param {
-                            self.visit(named.expr().to_untyped());
-                        }
-                    }
+                    self.visit_fields(def.params());
                     self.bind(def.name());
                     if let Some(body) = def.body() {
                         self.visit(body.to_untyped());
@@ -1111,8 +1104,12 @@ impl<'a> CapturesVisitor<'a> {
                     return;
                 }
 
-                // The body of an enum sees the enum under its name.
+                // The same holds for the fields of an enum's variants and its
+                // body.
                 if let ast::LetBindingKind::Enum(def) = expr.kind() {
+                    for params in def.variants().children().filter_map(|v| v.params()) {
+                        self.visit_fields(params);
+                    }
                     self.bind(def.name());
                     if let Some(body) = def.body() {
                         self.visit(body.to_untyped());
@@ -1237,6 +1234,18 @@ impl<'a> CapturesVisitor<'a> {
         }
     }
 
+    /// Visit the hints and defaults of the fields of a type or enum variant.
+    fn visit_fields(&mut self, params: ast::Params) {
+        for param in params.children() {
+            if let Some(hint) = param.hint() {
+                self.visit(hint.to_untyped());
+            }
+            if let ast::Param::Named(named) = param {
+                self.visit(named.expr().to_untyped());
+            }
+        }
+    }
+
     /// Visit the type hints and constant paths in a pattern, which are
     /// evaluated before its bindings are defined.
     fn visit_pattern_exprs(&mut self, pattern: ast::Pattern) {
@@ -1265,6 +1274,12 @@ impl<'a> CapturesVisitor<'a> {
                 for alternative in or.alternatives() {
                     self.visit_pattern_exprs(alternative);
                 }
+            }
+            ast::Pattern::Constructor(constructor) => {
+                self.visit(constructor.path().to_untyped());
+                self.visit_pattern_exprs(ast::Pattern::Destructuring(
+                    constructor.fields(),
+                ));
             }
             ast::Pattern::Normal(ast::Expr::FieldAccess(access)) => {
                 self.visit(access.to_untyped());

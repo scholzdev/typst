@@ -152,6 +152,7 @@ Each arm has the form `{pattern => body}`, and arms are separated by commas. A p
 - an identifier, which fits any value and binds it to that name,
 - the placeholder `{_}`, which fits any value without binding it,
 - an array or dictionary pattern with the same syntax as in @reference:scripting:bindings[destructuring], whose parts are again patterns,
+- a path followed by parenthesized patterns, such as `{shape.circle(r)}` or `{point(x, y)}`, which fits an instance of that @reference:scripting:enums[variant] or @reference:scripting:custom-types[custom type] and destructures its fields,
 - an identifier or `{_}` followed by `{is}` and a @reference:scripting:type-hints[type pattern], such as `{n is int}`, which fits if the value matches the type pattern,
 - several patterns joined with `|`, which fits if any of them fits. All alternatives must bind the same names.
 
@@ -326,7 +327,7 @@ A binding in the body of a type cannot have the name of a field, so that `{badge
 Two types are equal if they come from the same definition with the same captured values. Evaluating a definition again, for example in a function that is called twice, yields the same type. Besides bindings and the default show rule, the body cannot produce a value.
 
 = Enums <enums>
-With `{let enum}`, you can define a type with a fixed set of values, its _variants._ Each variant is written as a path through the enum, like `{art.info}`. A variant is a plain value, not content: in markup, it shows its representation. Its `name` field holds the variant's name as a string.
+With `{let enum}`, you can define a type with a fixed set of values, its _variants._ Each variant is written as a path through the enum, like `{art.info}`. A variant without fields is a plain value, not content: in markup, it shows its representation. Its `name` field holds the variant's name as a string.
 
 ```example
 #let enum art(info, warning, error)
@@ -334,7 +335,7 @@ With `{let enum}`, you can define a type with a fixed set of values, its _varian
 #art.info #art.error.name #type(art.info) #art.variants()
 ```
 
-A variant is only equal to itself: variants of two different enums are never equal, even if they have the same names. Enums can be used in @reference:scripting:type-hints[type hints] like any other type, for example as `{art}`, `{art?}`, or `{art | str}`, and `{x is art}` checks whether a value is one of the enum's variants. An enum has no constructor, and accessing a variant it does not have is an error.
+A variant is only equal to itself: variants of two different enums are never equal, even if they have the same names. Enums can be used in @reference:scripting:type-hints[type hints] like any other type, for example as `{art}`, `{art?}`, or `{art | str}`, and `{x is art}` checks whether a value is one of the enum's variants. The enum itself has no constructor, and accessing a variant it does not have is an error.
 
 Like a @reference:scripting:custom-types[custom type], an enum can have a body after `{=}` that defines its scope. Every function in it can be called as a method on a variant, which is then passed as the first argument. Within the body, the enum and its variants are already available.
 
@@ -367,7 +368,35 @@ Enums can type the fields of a @reference:scripting:custom-types[custom type], s
 #callout[Don't divide by zero.]
 ```
 
-The word `enum` only starts an enum definition directly after `{let}` and before the enum's name, so the @enum[enum element] and bindings named `enum` keep working. Two enums are equal if they come from the same definition with the same captured values. A binding in the body cannot have the name of a variant, and the body cannot produce a value or contain a show rule. Variants with fields are not supported yet.
+A variant can have fields, written as a parameter list after its name like the fields of a @reference:scripting:custom-types[custom type]. Calling such a variant creates an instance of it, which works like an instance of a custom type: it is content, has fields, and can be configured with set rules and styled with show rules. The type of an instance is the enum, so `{s is shape}` holds for every variant, while `{s is shape.circle}` checks for one. Variants with and without fields can be mixed.
+
+```example
+#let enum shape(
+  circle(radius is length),
+  square(side is length, fill is color: aqua),
+  dot,
+) = {
+  let width(s) = match s {
+    shape.circle(r) => 2 * r,
+    shape.square(side, ..) => side,
+    shape.dot => 0pt,
+  }
+  show: it => match it {
+    shape.circle(r) => box(circle(radius: r)),
+    shape.square(side, fill) => box(square(size: side, fill: fill)),
+  }
+}
+
+#shape.circle(4pt) #shape.square(8pt) \
+#shape.square(8pt).width() \
+#(shape.circle(4pt) is shape.circle)
+```
+
+A path followed by parenthesized patterns, like `{shape.square(side, fill: f)}`, fits an instance of that variant and destructures its fields. Positional patterns take the fields in definition order, named ones like `{fill: f}` take a field by name, `{..}` ignores the remaining fields, and `{..rest}` binds them as a dictionary. Without `{..}`, the pattern must cover every field, so that adding a field to a variant points you to the patterns to update. A value that is not an instance of the variant doesn't fit, but a pattern whose shape doesn't match the variant, for example with too many fields, is an error. These patterns work in `{match}`, `{if let}`, and `{while let}`, and also for instances of custom types, like `{point(x, y)}`. A field that wasn't set when the instance was created gets its value from set rules, so destructuring it requires @reference:context[context]. A `{_}` doesn't read its field. For the check that a match handles all variants, a variant counts as handled by a pattern like `{shape.circle(r)}` whose parts fit any value, or by a type pattern like `{s is shape.circle}`.
+
+Each variant with fields can be used in set, unset, and show rules, like `{set shape.square(fill: red)}`, `{unset shape.square}`, `{show shape.circle: ..}`, or `{show shape.square.where(fill: red): ..}`. As with custom types, only fields with a default can be set. A show rule on the enum itself, like `{show shape: ..}`, applies to the instances of all its variants, and the enum can also be revoked and queried. Set and unset rules on the whole enum and `{shape.where(..)}` are errors, because its variants don't share fields. A `{show}` rule without a selector in the body of an enum is the default show rule of all its variants with fields. An enum without such variants cannot have one.
+
+The word `enum` only starts an enum definition directly after `{let}` and before the enum's name, so the @enum[enum element] and bindings named `enum` keep working. Two enums are equal if they come from the same definition with the same captured values. A binding in the body cannot have the name of a variant or of a variant's field, and besides bindings and the default show rule, the body cannot produce a value.
 
 = Loops <loops>
 With loops, you can repeat content or compute something iteratively. Typst supports two types of loops: `{for}` and `{while}` loops. The former iterate over a specified collection whereas the latter iterate as long as a condition stays fulfilled. Just like blocks, loops _join_ the results from each iteration into one value.

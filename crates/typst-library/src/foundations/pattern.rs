@@ -2,8 +2,8 @@ use ecow::{EcoString, EcoVec};
 
 use crate::diag::{HintedStrResult, bail};
 use crate::foundations::{
-    CastInfo, Content, FromValue, Func, IntoValue, NativeType, Regex, Repr, Selector,
-    Str, StyleChain, Type, Value, ops, ty,
+    CastInfo, Content, CustomElem, FromValue, Func, IntoValue, NativeType, Regex, Repr,
+    Selector, Str, StyleChain, Type, Value, ops, ty,
 };
 use crate::layout::{Length, Rel};
 
@@ -106,8 +106,11 @@ impl Pattern {
         match self {
             Self::Type(ty) => {
                 value.ty() == *ty
-                    || (matches!(value, Value::Content(_))
-                        && *ty == Type::of::<Content>())
+                    || matches!(value, Value::Content(content)
+                        if *ty == Type::of::<Content>()
+                            || content
+                                .to_packed::<CustomElem>()
+                                .is_some_and(|elem| elem.ty_value() == *ty))
             }
             Self::Selector(selector) => {
                 matches!(value, Value::Content(content) if selector.matches(content, styles))

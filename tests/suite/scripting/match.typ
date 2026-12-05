@@ -303,7 +303,7 @@
 #match 1 { -x => 2 }
 
 // Error: 12-17 expected pattern, found function call
-#match 1 { x.y() => 2 }
+#match 1 { x.y[] => 2 }
 
 // Error: 15-16 expected pattern, found integer
 #match 1 { (..1) => 2 }
