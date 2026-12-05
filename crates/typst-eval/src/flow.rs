@@ -4,6 +4,7 @@ use typst_syntax::ast::{self, AstNode};
 use typst_syntax::{Span, SyntaxKind, SyntaxNode};
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::code::access_field;
 use crate::{Bindings, Eval, Leaves, Matched, Vm, define, destructure, match_pattern};
 
 /// The maximum number of loop iterations.
@@ -71,9 +72,29 @@ fn test_condition<'a>(
             Ok(holds.then(Bindings::new))
         }
         ast::Condition::Let(cond) => {
-            let value = cond.scrutinee().eval(vm)?;
+            let value = match cond.shorthand() {
+                Some(path) => match eval_path(vm, path)? {
+                    Some(value) => value,
+                    None => return Ok(None),
+                },
+                None => cond.scrutinee().eval(vm)?,
+            };
             match_let(vm, cond.pattern(), value)
         }
+    }
+}
+
+/// Evaluates the path of a shorthand `if let a.b`. Yields `None` if the path
+/// runs into `none` or into a dictionary without the next key.
+fn eval_path(vm: &mut Vm, path: ast::Expr) -> SourceResult<Option<Value>> {
+    let ast::Expr::FieldAccess(access) = path else {
+        return path.eval(vm).map(Some);
+    };
+    let field = access.field();
+    match eval_path(vm, access.target())? {
+        None | Some(Value::None) => Ok(None),
+        Some(Value::Dict(dict)) => Ok(dict.get(field.as_str()).ok().cloned()),
+        Some(target) => access_field(vm, target, field.as_str(), field.span()).map(Some),
     }
 }
 

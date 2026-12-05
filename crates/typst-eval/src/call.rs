@@ -1257,6 +1257,11 @@ mod tests {
         test(s, "#if x { y } else { z }", &["x", "y", "z"]);
         test(s, "#while let (y, ..z) = x { x = z; f(y) }", &["f", "x"]);
         test(s, "#while let y = x {} #y", &["x", "y"]);
+        test(s, "#if let x { x + y }", &["x", "y"]);
+        test(s, "#if let x.y { x + y }", &["x"]);
+        test(s, "#if let x.y.z { y + z }", &["x", "y"]);
+        test(s, "#if let x.y {} else { y } #y", &["x", "y"]);
+        test(s, "#while let x.y { x = y }", &["x"]);
 
         // Import.
         test(s, "#import z: x, y", &["z"]);

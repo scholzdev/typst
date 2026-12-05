@@ -312,7 +312,8 @@ pub enum SyntaxKind {
     Contextual,
     /// An if-else conditional: `if x { y } else { z }`.
     Conditional,
-    /// The pattern condition of an `if let` or `while let`: `let (a, b) = pair`.
+    /// The pattern condition of an `if let` or `while let`: `let (a, b) = pair`
+    /// or the shorthand `let a.b`.
     LetCondition,
     /// A match expression: `match x { 0 => "zero", n => "other" }`.
     MatchExpr,

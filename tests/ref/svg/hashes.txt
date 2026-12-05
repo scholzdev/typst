@@ -774,6 +774,7 @@ b95a3df82d549476c136d68ff61d6b7e hyphenate-pt-no-repeat-hyphen
 86a5aebc680448aed8d00c85b01afb2e hyphenate-shy
 a36a11bdc11c09ada442a95f9cc2f3df if-condition-complex
 d83eb34ad9827cf6586b31f33be2180a if-let-markup
+c192fcee754d75ba386c7488ddaedf21 if-let-shorthand-markup
 f4bba6b6f3088099e0fd5c13b595128b if-markup
 bc4c4e7fda9ccd0e38fbbfb103fc0e6a image-baseline-with-box
 f84a90a3c38898ed90253f356fd88fc7 image-decode-detect-format

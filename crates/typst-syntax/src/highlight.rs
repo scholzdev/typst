@@ -558,5 +558,19 @@ mod tests {
                 (32..33, Punctuation),
             ],
         );
+
+        test(
+            "#if let a.b [#b]",
+            &[
+                (0..1, Keyword),
+                (1..3, Keyword),
+                (4..7, Keyword),
+                (9..10, Punctuation),
+                (12..13, Punctuation),
+                (13..14, Interpolated),
+                (14..15, Interpolated),
+                (15..16, Punctuation),
+            ],
+        );
     }
 }

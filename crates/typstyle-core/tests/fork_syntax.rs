@@ -1,7 +1,7 @@
 //! Tests for the syntax this fork adds to Typst: `match` expressions,
 //! or-patterns, typed patterns, `is` type hints, the `is`, `is not`, and
 //! `|` operators, revoke and unset rules, `let type` definitions, and
-//! `if let` and `while let`.
+//! `if let` and `while let` with their shorthand `if let a.b`.
 
 use typstyle_core::{Config, Typstyle};
 
@@ -233,5 +233,19 @@ fn if_let_and_while_let() {
         80,
         "#let f(x)=if let t is (int|none)=x{t}",
         "#let f(x) = if let t is (int | none) = x { t }\n",
+    );
+}
+
+#[test]
+fn if_let_shorthand() {
+    check(
+        80,
+        "#if let x  [#x] else if let a.b.c{c} else [none]",
+        "#if let x [#x] else if let a.b.c { c } else [none]\n",
+    );
+    check(
+        80,
+        "#{while let node.next{out.push(node);node=next}}",
+        "#{\n  while let node.next {\n    out.push(node)\n    node = next\n  }\n}\n",
     );
 }

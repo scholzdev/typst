@@ -681,6 +681,19 @@ mod tests {
             " is int",
             Incr("{ while let x is int = p { 1 } }"),
         );
+        test("a #if let p.x [b] c", Edit::After("b"), "d", Incr("[bd]"));
+        test(
+            "#{ if let p { 1 } }",
+            Edit::After("let p"),
+            ".x",
+            Incr("{ if let p.x { 1 } }"),
+        );
+        test(
+            "#{ if let p { 1 } }",
+            Edit::After("let p"),
+            " = q",
+            Incr("{ if let p = q { 1 } }"),
+        );
     }
 
     /// Test unclosed strings/blocks in embedded code.

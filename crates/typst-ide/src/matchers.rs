@@ -429,6 +429,10 @@ mod tests {
         let s = "#while let (h, ..t) = l { h }";
         test(s, 22).must_exclude(["h", "t"]);
         test(s, 26).must_include(["h", "t"]);
+
+        let s = "#if let a.b.c { c } else { d }";
+        test(s, 17).must_include(["c"]).must_exclude(["a", "b"]);
+        test(s, 28).must_exclude(["c"]);
     }
 
     #[test]

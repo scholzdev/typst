@@ -207,11 +207,17 @@
 #while let x is int = i { i += 1 }
 
 --- if-let-missing-eq eval ---
-// Error: 10 expected equals sign
-#if let x {}
+// Error: 15 expected equals sign
+// Hint: 15 only a variable or a field access like `let a.b` can omit `= value`
+#if let (a, b) {}
 
 // Error: 13 expected equals sign
-#while let x [a]
+// Hint: 13 only a variable or a field access like `let a.b` can omit `= value`
+#while let _ [a]
+
+// Error: 10 expected equals sign
+// Hint: 10 only a variable or a field access like `let a.b` can omit `= value`
+#if let 1 {}
 
 --- if-let-missing-pattern eval ---
 // Error: 8 expected pattern
@@ -240,3 +246,104 @@
 --- if-let-duplicate-binding eval ---
 // Error: 13-14 duplicate binding: a
 #if let (a, a) = (1, 2) {}
+
+--- if-let-shorthand eval ---
+#let x = 1
+#test(if let x { x + 1 }, 2)
+#let config = (title: "Report", author: none, page: (size: "a4"))
+#test(if let config.title { title }, "Report")
+#test(if let config.page.size { size }, "a4")
+
+--- if-let-shorthand-none eval ---
+#let config = (author: none, page: none)
+#let x = none
+#test(if let x { "some" } else { "none" }, "none")
+#test(if let config.author { "some" } else { "none" }, "none")
+
+// A missing key or a none on the way also falls to the else branch.
+#test(if let config.missing { "some" } else { "none" }, "none")
+#test(if let config.page.size { "some" } else { "none" }, "none")
+#test(if let config.missing.size { "some" } else { "none" }, "none")
+#test(if let x.size { "some" } else { "none" }, "none")
+
+--- if-let-shorthand-content-field eval ---
+#let body = [Hello]
+// Error: 14-18 text does not have field "nope"
+#if let body.nope {}
+
+--- if-let-shorthand-unknown-variable eval ---
+// Error: 9-16 unknown variable `nowhere`
+#if let nowhere.x {}
+
+--- if-let-shorthand-shadowing eval ---
+#let a = (a: 2)
+#if let a.a { test(a, 2) } else { test(a, (a: 2)) }
+#test(a, (a: 2))
+
+#let x = 1
+#if let x { x += 1; test(x, 2) }
+#test(x, 1)
+
+--- if-let-shorthand-not-visible-after eval ---
+#let config = (subtitle: "Report")
+#if let config.subtitle {}
+// Error: 2-10 unknown variable `subtitle`
+#subtitle
+
+--- if-let-shorthand-else-if eval ---
+#let describe(item) = {
+  if let item.name {
+    "named " + name
+  } else if let item.id {
+    "id " + str(id)
+  } else {
+    "anonymous"
+  }
+}
+#test(describe((name: "x", id: 1)), "named x")
+#test(describe((id: 1)), "id 1")
+#test(describe((:)), "anonymous")
+
+--- if-let-shorthand-closure eval ---
+#let config = (title: "Report")
+#let f() = if let config.title { () => title } else { () => none }
+#test(f()(), "Report")
+#let make(config) = if let config.title { () => title } else { () => "none" }
+#test(make((:))(), "none")
+
+--- if-let-shorthand-markup paged ---
+#let config = (title: "Report", author: none)
+#if let config.title [*#title*] \
+#if let config.author [by #author] else [anonymous]
+
+--- while-let-shorthand eval ---
+#let node = (value: 1, next: (value: 2, next: (value: 3)))
+#let out = ()
+#while let node.next {
+  out.push(node.value)
+  node = next
+}
+#test(out, (1, 2))
+#test(node, (value: 3))
+
+--- if-let-shorthand-invalid eval ---
+// Error: 9-13 expected variable or field access, found function call
+// Hint: 9-13 to match the value of another expression, write `let pattern = value`
+#if let f(x) {}
+
+// Error: 12-22 expected variable or field access, found function call
+// Hint: 12-22 to match the value of another expression, write `let pattern = value`
+#while let list.at(0) [a]
+
+// Error: 9-19 expected variable or field access, found binary expression
+// Hint: 9-19 to match the value of another expression, write `let pattern = value`
+#if let x.y is int {}
+
+--- if-let-shorthand-multiline eval ---
+#let config = (page: (size: "a4"))
+#test(
+  if let config
+    .page
+    .size { size },
+  "a4",
+)

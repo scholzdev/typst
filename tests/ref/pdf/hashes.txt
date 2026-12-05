@@ -778,6 +778,7 @@ cf4936db617332b5e6320ef045c5de17 hyphenate-repeat-style
 fe0820c1e0655336ed5f3322ed65da59 hyphenate-shy
 9f2cf653bd388a6a1b93e6e472093763 if-condition-complex
 4fa24c2dd72d4aef97bbbd65eb17a2f4 if-let-markup
+19af90b5a201ed3f765f546fe32a2333 if-let-shorthand-markup
 84e5e850e8a0c14195b139df6fca93da if-markup
 838825b1960b91a0ece368dcb6d9c4ef image-baseline-with-box
 7dc0de77f42a7aec819f1af662ceec21 image-decode-detect-format

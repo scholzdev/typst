@@ -2803,23 +2803,50 @@ impl<'a> AstNode<'a> for Condition<'a> {
 
 node! {
     /// The pattern condition of an `if let` or `while let`:
-    /// `let (a, b) = pair`.
+    /// `let (a, b) = pair`, or the shorthand `let a.b` for `let b = a.b`.
     struct LetCondition
 }
 
 impl<'a> LetCondition<'a> {
-    /// The pattern the value must match.
+    /// The pattern the value must match. In the shorthand form, this is the
+    /// last identifier of the path: `x` in `let x` and `c` in `let a.b.c`.
     pub fn pattern(self) -> Pattern<'a> {
-        self.0.cast_first()
+        match self.shorthand() {
+            Some(Expr::FieldAccess(access)) => {
+                Pattern::Normal(Expr::Ident(access.field()))
+            }
+            _ => self.0.cast_first(),
+        }
     }
 
-    /// The value to match against the pattern.
+    /// The value to match against the pattern. In the shorthand form, this is
+    /// the path itself.
     pub fn scrutinee(self) -> Expr<'a> {
+        if let Some(path) = self.shorthand() {
+            return path;
+        }
         self.0
             .children()
             .skip_while(|&c| c.kind() != SyntaxKind::Eq)
             .find_map(SyntaxNode::cast)
             .unwrap_or_else(Expr::placeholder)
+    }
+
+    /// The path of the shorthand form `let x` or `let a.b`: an identifier or a
+    /// chain of field accesses on one.
+    pub fn shorthand(self) -> Option<Expr<'a>> {
+        let has_eq = self.0.children().any(|c| c.kind() == SyntaxKind::Eq);
+        self.0.try_cast_first().filter(|&expr| !has_eq && is_path(expr))
+    }
+}
+
+/// Whether an expression is an identifier or a chain of field accesses on one,
+/// as in the shorthand `if let a.b`.
+pub(crate) fn is_path(expr: Expr) -> bool {
+    match expr {
+        Expr::Ident(_) => true,
+        Expr::FieldAccess(access) => is_path(access.target()),
+        _ => false,
     }
 }
 

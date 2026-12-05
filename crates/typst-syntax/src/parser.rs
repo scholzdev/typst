@@ -984,7 +984,8 @@ fn conditional(p: &mut Parser) {
 }
 
 /// Parses the condition of an `if` or `while`: either an expression or a
-/// pattern the value must match, as in `let (a, b) = pair`.
+/// pattern the value must match, as in `let (a, b) = pair`, or the shorthand
+/// `let a.b` for `let b = a.b`.
 fn condition(p: &mut Parser) {
     if !p.at(SyntaxKind::Let) {
         code_expr(p);
@@ -993,16 +994,52 @@ fn condition(p: &mut Parser) {
 
     let m = p.marker();
     p.assert(SyntaxKind::Let);
-    pattern(p, PatternMode::Match, &mut FxHashSet::default(), None);
+    if !shorthand_path(p) {
+        pattern(p, PatternMode::Match, &mut FxHashSet::default(), None);
 
-    // Without an equals sign, a block that follows is the body, not the value.
-    if p.expect(SyntaxKind::Eq)
-        || !matches!(p.current(), SyntaxKind::LeftBrace | SyntaxKind::LeftBracket)
-    {
-        code_expr(p);
+        // Without an equals sign, a block that follows is the body, not the
+        // value.
+        let after_error = p.after_error();
+        if p.expect(SyntaxKind::Eq) || !at_block(p) {
+            code_expr(p);
+        } else if !after_error {
+            p.hint("only a variable or a field access like `let a.b` can omit `= value`");
+        }
     }
 
     p.wrap(m, SyntaxKind::LetCondition);
+}
+
+/// Parses the path of a shorthand `let` condition, `let x` or `let a.b`, if an
+/// expression directly followed by the body comes next. Returns whether it did.
+fn shorthand_path(p: &mut Parser) -> bool {
+    if !p.at(SyntaxKind::Ident) {
+        return false;
+    }
+
+    // Parse like a full expression, so that a field access can continue on the
+    // next line, but stop before an assignment's `=`.
+    let checkpoint = p.checkpoint();
+    let m = p.marker();
+    code_expr_prec(p, false, ast::BinOp::Assign.precedence() + 1);
+    if !at_block(p) {
+        p.restore(checkpoint);
+        return false;
+    }
+
+    let node = &mut p[m];
+    if !node.diagnosis().errors && !node.cast().is_some_and(ast::is_path) {
+        node.expected("variable or field access");
+        node.hint(
+            "to match the value of another expression, write `let pattern = value`",
+        );
+    }
+    true
+}
+
+/// Whether the parser is at a code or content block.
+fn at_block(p: &Parser) -> bool {
+    matches!(p.current(), SyntaxKind::LeftBrace | SyntaxKind::LeftBracket)
 }
 
 /// Parses a match expression: `match x { 0 => "zero", n => "other" }`.

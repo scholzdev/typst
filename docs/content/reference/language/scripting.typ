@@ -199,6 +199,15 @@ A pattern that is just an identifier or `{_}` fits any value except `{none}`. Th
 
 Other patterns follow their usual rules. A typed pattern fits `{none}` only if its type pattern accepts it, so `{if let t is int = none}` does not fit, while `{if let t is (int | none) = none}` does. An array or dictionary pattern never fits `{none}`. To bind `{none}` to an identifier, use `{match}` instead.
 
+When the value is in a variable or a field, you can leave out the `{=}` and the value. `{if let x}` is short for `{if let x = x}` and shadows `x` with the same value inside the body. `{if let config.author}` is short for `{if let author = config.author}`, and a longer path binds its last field. In this form, a dictionary that lacks a key along the path and a `{none}` along the path both fall to the `{else}` branch instead of failing. Only a variable or a chain of field accesses can be shortened like this, and the shorthand also works with `{else if let}` and `{while let}`.
+
+```example
+#let config = (title: "Report", meta: (author: none))
+#if let config.title [*#title*] \
+#if let config.meta.author [by #author] else [anonymous] \
+#if let config.date [from #date] else [undated]
+```
+
 A `{while let}` loop tests the pattern again before each iteration and stops as soon as the value no longer fits. Each iteration gets fresh bindings, so closures created in the body keep the values of their own iteration. Like any loop, it supports `{break}` and `{continue}`.
 
 ```example
