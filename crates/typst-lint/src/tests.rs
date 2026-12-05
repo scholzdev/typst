@@ -329,6 +329,22 @@ fn test_missing_default_arm() {
     assert_eq!(lint("#enum e(a, b)\n#match e.a { e.a => 1, e.b | (e.a) => 2 }"), []);
     assert_eq!(
         lint("#enum e(a, b)\n#match e.a { e.a => 1, 2 => 2 }"),
+        [lint_found("non-exhaustive-match", "match")]
+    );
+    assert_eq!(
+        lint("#enum e(a, b)\n#match e.a { e.a | e.b => 1, 2 => 2 }"),
+        [lint_found("missing-default-arm", "match")]
+    );
+    assert_eq!(lint("#enum e(a(x: int), b)\n#match e.b { e.a(x) => x, e.b => 0 }"), []);
+    assert_eq!(
+        lint("#enum e(a, b)\n#match e.a { e.a => 1 }\n#match 1 { 1 => 2 }"),
+        [
+            lint_found("non-exhaustive-match", "match"),
+            lint_found("missing-default-arm", "match"),
+        ]
+    );
+    assert_eq!(
+        lint("#type p(x)\n#match 1 { p(y) => y }"),
         [lint_found("missing-default-arm", "match")]
     );
 }
@@ -541,6 +557,221 @@ fn test_maybe_none_config() {
     let config = Config::from_manifest("[tool.lint]\nmaybe-none = \"allow\"\n").unwrap();
     assert_eq!(lint_with(text, &config), []);
     let config = Config::from_manifest("[tool.lint]\nmaybe-none = \"error\"\n").unwrap();
+    let main = source("main.typ", text);
+    let lints = lint_file(&main, true, &config);
+    assert_eq!(lints[0].diagnostic.severity, Severity::Error);
+}
+
+/// The texts and messages that the `non-exhaustive-match` rule reports.
+fn non_exhaustive(text: &str) -> Vec<String> {
+    let main = source("main.typ", text);
+    lint_file(&main, true, &Config::default())
+        .into_iter()
+        .filter(|lint| lint.rule.id == "non-exhaustive-match")
+        .map(|lint| lint.diagnostic.message.into())
+        .collect()
+}
+
+#[test]
+fn test_non_exhaustive_match() {
+    let decl = "#enum test(first, second, third(x: int))\n";
+    let check =
+        |arms: &str| non_exhaustive(&format!("{decl}#match test.first {{ {arms} }}"));
+
+    // Missing unit and field variants, in declaration order.
+    assert_eq!(
+        check("test.first => 1, test.third(x) => x"),
+        ["`match` has no arm for `test.second`"]
+    );
+    assert_eq!(
+        check("test.second => 1"),
+        ["`match` has no arms for `test.first` and `test.third(..)`"]
+    );
+    assert_eq!(
+        check("test.first => 1"),
+        ["`match` has no arms for `test.second` and `test.third(..)`"]
+    );
+
+    // All variants handled, with alternatives and any binding of the fields.
+    assert_eq!(check("test.first | test.second => 1, test.third(..) => 2"), [""; 0]);
+    assert_eq!(
+        check("(test.first) => 1, test.second => 2, test.third(x: y) => y"),
+        [""; 0]
+    );
+    assert_eq!(check("test.first => 1, test.second => 2, test.third(_) => 3"), [""; 0]);
+
+    // Catch-all arms and type patterns.
+    assert_eq!(check("test.first => 1, _ => 2"), [""; 0]);
+    assert_eq!(check("test.first => 1, other => other"), [""; 0]);
+    assert_eq!(check("t is test => 1"), [""; 0]);
+    assert_eq!(check("t is test? => 1"), [""; 0]);
+    assert_eq!(check("test.first => 1, t is (test.second | test.third) => 2"), [""; 0]);
+    assert_eq!(
+        check("test.first => 1, t is test.third => 2"),
+        ["`match` has no arm for `test.second`"]
+    );
+
+    // Guarded arms and arms that only match some instances handle nothing.
+    assert_eq!(
+        check("test.first => 1, test.second if true => 2, test.third(..) => 3"),
+        ["`match` has no arm for `test.second`"]
+    );
+    assert_eq!(
+        check("test.first => 1, test.second => 2, test.third(1) => 3"),
+        ["`match` has no arm for `test.third(..)`"]
+    );
+    assert_eq!(
+        check("test.first | test.second => 1, test.third(x is str) => 3"),
+        ["`match` has no arm for `test.third(..)`"]
+    );
+    assert_eq!(
+        check("_ if false => 0, test.first | test.second => 1"),
+        ["`match` has no arm for `test.third(..)`"]
+    );
+    // A field variant is not handled by comparing with it.
+    assert_eq!(
+        check("test.first | test.second => 1, test.third => 3"),
+        ["`match` has no arm for `test.third(..)`"]
+    );
+}
+
+#[test]
+fn test_non_exhaustive_match_scopes() {
+    // The enum is hoisted, so a function before it can match on it.
+    assert_eq!(
+        non_exhaustive(
+            "#let f(l) = match l { test.first => 1 }\n#enum test(first, second)"
+        ),
+        ["`match` has no arm for `test.second`"]
+    );
+    // A method in the enum's own body.
+    assert_eq!(
+        non_exhaustive(
+            "#enum test(first, second, third(x: int)) {\n  \
+             let color(l) = match l { test.first => red, test.second => blue }\n}"
+        ),
+        ["`match` has no arm for `test.third(..)`"]
+    );
+    // An enum in a nested block, and one that is shadowed.
+    assert_eq!(
+        non_exhaustive("#{\n  enum e(a, b)\n  match e.a { e.a => 1 }\n}"),
+        ["`match` has no arm for `e.b`"]
+    );
+    assert_eq!(
+        non_exhaustive("#enum e(a, b)\n#let f(e) = match 1 { e.a => 1 }"),
+        [""; 0]
+    );
+    assert_eq!(non_exhaustive("#{ enum e(a, b) }\n#match x { e.a => 1 }"), [""; 0]);
+}
+
+#[test]
+fn test_non_exhaustive_match_show_rule() {
+    // A show rule only receives instances of variants with fields.
+    let decl = "#enum s(circle(r: length), square(a: length), dot) {\n  ";
+    assert_eq!(
+        non_exhaustive(&format!(
+            "{decl}show: it => match it {{ s.circle(r) => r, s.square(a) => a }}\n}}"
+        )),
+        [""; 0]
+    );
+    assert_eq!(
+        non_exhaustive(&format!("{decl}show: it => match it {{ s.circle(r) => r }}\n}}")),
+        ["`match` has no arm for `s.square(..)`"]
+    );
+    assert_eq!(
+        non_exhaustive(&format!(
+            "{decl}}}\n#show s: it => match it {{ s.circle(r) => r }}"
+        )),
+        ["`match` has no arm for `s.square(..)`"]
+    );
+    // Other show rules receive some of the instances, or other content.
+    assert_eq!(
+        non_exhaustive(&format!(
+            "{decl}}}\n#show s.circle: it => match it {{ s.circle(r) => r }}"
+        )),
+        [""; 0]
+    );
+    assert_eq!(
+        non_exhaustive(&format!(
+            "{decl}}}\n#show: it => match it {{ s.circle(r) => r }}"
+        )),
+        [""; 0]
+    );
+    // Elsewhere, a variant without fields may arrive.
+    assert_eq!(
+        non_exhaustive(&format!(
+            "{decl}let f(it) = match it {{ s.circle(r) => r, s.square(a) => a }}\n}}"
+        )),
+        ["`match` has no arm for `s.dot`"]
+    );
+}
+
+#[test]
+fn test_non_exhaustive_match_unclear() {
+    // Matches over other values.
+    assert_eq!(non_exhaustive("#match 1 { 1 => 1, 2 => 2 }"), [""; 0]);
+    assert_eq!(non_exhaustive("#enum e(a, b)\n#match 1 { e.a => 1 }"), [""; 0]);
+    assert_eq!(non_exhaustive("#match x { align.left => 1 }"), [""; 0]);
+    assert_eq!(
+        non_exhaustive("#type p(x)\n#enum e(a, b)\n#match x { p(y) => y, (a, b) => 1 }"),
+        [""; 0]
+    );
+    // Enums imported from elsewhere are skipped.
+    assert_eq!(non_exhaustive("#import \"a.typ\": e\n#match x { e.a => 1 }"), [""; 0]);
+    // Arms that refer to two enums, or to something that may hold a variant.
+    let decls = "#enum e(a, b)\n#enum f(a, b)\n#let d = (a: e.b)\n";
+    assert_eq!(
+        non_exhaustive(&format!("{decls}#match x {{ e.a => 1, f.a => 2 }}")),
+        [""; 0]
+    );
+    assert_eq!(
+        non_exhaustive(&format!("{decls}#match x {{ e.a => 1, d.a => 2 }}")),
+        [""; 0]
+    );
+    assert_eq!(
+        non_exhaustive(&format!("{decls}#match x {{ e.a => 1, c is content => 2 }}")),
+        [""; 0]
+    );
+    assert_eq!(
+        non_exhaustive(&format!("{decls}#match x {{ e.a => 1, e.label => 2 }}")),
+        [""; 0]
+    );
+    // Literals never match a variant.
+    assert_eq!(
+        non_exhaustive(&format!("{decls}#match x {{ e.a => 1, \"b\" | 2 | none => 2 }}")),
+        ["`match` has no arm for `e.b`"]
+    );
+    // A guarded arm with an unclear pattern does not matter.
+    assert_eq!(
+        non_exhaustive(&format!("{decls}#match x {{ e.a => 1, d.a if true => 2 }}")),
+        ["`match` has no arm for `e.b`"]
+    );
+}
+
+#[test]
+fn test_non_exhaustive_match_config() {
+    let text = "#enum e(a, b)\n#match e.a { e.a => 1 }";
+    assert_eq!(lint(text), [lint_found("non-exhaustive-match", "match")]);
+    assert_eq!(
+        hints(text),
+        [
+            "the `match` fails when this variant arrives",
+            "add an arm for it, or a `_ => ..` arm"
+        ]
+    );
+    assert_eq!(
+        lint("#enum e(a, b)\n// @allow non-exhaustive-match\n#match e.a { e.a => 1 }"),
+        []
+    );
+    assert_eq!(
+        lint("#enum e(a, b)\n#match e.a { e.a => 1 } // @allow non-exhaustive-match"),
+        []
+    );
+    let config =
+        Config::from_manifest("[tool.lint]\nnon-exhaustive-match = \"allow\"\n").unwrap();
+    assert_eq!(lint_with(text, &config), []);
+    let config =
+        Config::from_manifest("[tool.lint]\nnon-exhaustive-match = \"error\"\n").unwrap();
     let main = source("main.typ", text);
     let lints = lint_file(&main, true, &config);
     assert_eq!(lints[0].diagnostic.severity, Severity::Error);

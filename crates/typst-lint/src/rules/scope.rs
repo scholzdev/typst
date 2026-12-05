@@ -1,5 +1,7 @@
 //! Resolves the names in one file to the definitions in that file.
 
+use std::collections::HashMap;
+
 use ecow::EcoString;
 use typst_syntax::ast::AstNode;
 use typst_syntax::{Span, SyntaxKind, SyntaxNode, ast};
@@ -37,6 +39,9 @@ pub struct Resolution {
     pub unused: Vec<Definition>,
     /// Identifiers in math that no definition in the file provides.
     pub free_math: Vec<(EcoString, Span)>,
+    /// The definition that each identifier in code refers to, from the span
+    /// of the identifier to the span of the defined name.
+    pub targets: HashMap<Span, Span>,
 }
 
 /// Resolves the names in a file.
@@ -77,10 +82,12 @@ impl Resolver {
 
         match node.cast() {
             Some(ast::Expr::Ident(ident)) => {
-                self.refer(ident.get());
+                if let Some(target) = self.refer(ident.get()) {
+                    self.resolution.targets.insert(ident.span(), target);
+                }
             }
             Some(ast::Expr::MathIdent(ident)) => {
-                if !self.refer(ident.get()) {
+                if self.refer(ident.get()).is_none() {
                     self.resolution.free_math.push((ident.get().clone(), ident.span()));
                 }
             }
@@ -465,9 +472,9 @@ impl Resolver {
         }
     }
 
-    /// Marks the innermost definition of a name as used. Returns whether
-    /// there is one.
-    fn refer(&mut self, name: &str) -> bool {
+    /// Marks the innermost definition of a name as used. Returns the span of
+    /// its name, if there is one.
+    fn refer(&mut self, name: &str) -> Option<Span> {
         let found = self
             .scopes
             .iter_mut()
@@ -476,13 +483,13 @@ impl Resolver {
         match found {
             Some(def) => {
                 def.used = true;
-                true
+                Some(def.span)
             }
             None => {
                 if self.groups > 0 {
                     self.misses.push(name.into());
                 }
-                false
+                None
             }
         }
     }

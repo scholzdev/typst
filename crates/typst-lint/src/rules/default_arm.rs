@@ -1,16 +1,21 @@
 use typst_library::diag::SourceDiagnostic;
 use typst_syntax::ast::AstNode;
-use typst_syntax::{LinkedNode, SyntaxKind, ast};
+use typst_syntax::{LinkedNode, Span, SyntaxKind, ast};
 
+use super::non_exhaustive::findings;
 use crate::{File, walk};
 
 pub const DOCS: &str = "\
 A `match` without an arm that matches every value.
 
 When no arm matches, a `match` silently returns `none`. An explicit \
-`_ => ..` arm documents what should happen with other values.";
+`_ => ..` arm documents what should happen with other values. A match over \
+enum variants is left to `non-exhaustive-match`.";
 
 pub fn check(file: &File, sink: &mut Vec<SourceDiagnostic>) {
+    // The matches that `non-exhaustive-match` reports. Its hint already
+    // suggests a `_ => ..` arm, so they get no second warning.
+    let mut non_exhaustive: Option<Vec<Span>> = None;
     walk(&LinkedNode::new(file.source.root()), &mut |node| {
         let Some(expr) = node.cast::<ast::MatchExpr>() else { return };
         let arms: Vec<ast::MatchArm> =
@@ -18,6 +23,11 @@ pub fn check(file: &File, sink: &mut Vec<SourceDiagnostic>) {
         if arms.iter().any(|arm| catches_all(arm.pattern()))
             || covers_bools(&arms)
             || compares_paths(&arms)
+            || non_exhaustive
+                .get_or_insert_with(|| {
+                    findings(file).into_iter().map(|(node, _)| node.span()).collect()
+                })
+                .contains(&node.span())
         {
             return;
         }
@@ -45,9 +55,10 @@ fn catches_all(pattern: ast::Pattern) -> bool {
     }
 }
 
-/// Whether all unguarded arms compare with paths like `art.info`. Such a match
-/// usually handles the variants of an enum, and a variant that no arm handles
-/// is an error instead of `none`.
+/// Whether all unguarded arms compare with paths like `art.info` or
+/// destructure them like `shape.circle(r)`. Such a match usually handles the
+/// variants of an enum, and a variant that no arm handles is an error instead
+/// of `none`.
 fn compares_paths(arms: &[ast::MatchArm]) -> bool {
     !arms.is_empty() && arms.iter().all(|arm| is_path(arm.pattern()))
 }
@@ -55,6 +66,9 @@ fn compares_paths(arms: &[ast::MatchArm]) -> bool {
 fn is_path(pattern: ast::Pattern) -> bool {
     match pattern {
         ast::Pattern::Normal(ast::Expr::FieldAccess(_)) => true,
+        ast::Pattern::Constructor(constructor) => {
+            matches!(constructor.path(), ast::Expr::FieldAccess(_))
+        }
         ast::Pattern::Parenthesized(parenthesized) => is_path(parenthesized.pattern()),
         ast::Pattern::Or(or) => or.alternatives().all(is_path),
         _ => false,

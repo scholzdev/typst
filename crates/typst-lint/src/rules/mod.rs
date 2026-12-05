@@ -3,6 +3,7 @@ mod if_set;
 mod labels;
 mod latex;
 mod maybe_none;
+mod non_exhaustive;
 mod scope;
 mod show_set;
 mod unused;
@@ -51,6 +52,12 @@ pub static RULES: &[Rule] = &[
         level: Level::Warn,
         docs: default_arm::DOCS,
         check: Check::File(default_arm::check),
+    },
+    Rule {
+        id: "non-exhaustive-match",
+        level: Level::Warn,
+        docs: non_exhaustive::DOCS,
+        check: Check::File(non_exhaustive::check),
     },
     Rule {
         id: "maybe-none",

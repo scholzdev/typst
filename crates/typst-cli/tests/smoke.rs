@@ -791,7 +791,8 @@ fn test_check_list_lints() {
         .must_succeed()
         .stdout
         .must_contain("if-set")
-        .must_contain("unreferenced-label   allow");
+        .must_contain("non-exhaustive-match  warn")
+        .must_contain("unreferenced-label    allow");
 }
 
 #[test]
