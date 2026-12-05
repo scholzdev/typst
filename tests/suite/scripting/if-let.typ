@@ -228,6 +228,21 @@
 // Error: 14 expected block
 #{ if let x = }
 
+--- if-let-path-pattern eval ---
+// A path before `=` is a constant, unlike the shorthand `let a.b`.
+#let modes = (draft: "draft", final: "final")
+#let label(mode) = if let modes.draft = mode [D] else [F]
+#test(label("draft"), [D])
+#test(label("final"), [F])
+
+#let mode = "draft"
+#let n = 0
+#while let modes.draft = mode {
+  n += 1
+  mode = "final"
+}
+#test(n, 1)
+
 --- if-let-missing-body eval ---
 // Error: 15 expected block
 #if let x = {}
@@ -236,8 +251,8 @@
 // Error: 10 expected equals sign
 #if let 1 + 2 = 3 {}
 
-// Error: 9-12 expected pattern, found field access
-#if let a.b = 3 {}
+// Error: 9-14 expected pattern, found function call
+#if let a.b() = 3 {}
 
 // Error: 9-12 expected pattern, found keyword `let`
 // Hint: 9-12 keyword `let` is not allowed as an identifier; try `let_` instead

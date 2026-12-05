@@ -227,6 +227,55 @@
 // Hint: 6-11 keyword `match` is not allowed as an identifier; try `match_` instead
 #let match = 1
 
+--- match-path-pattern eval ---
+// A field-access path is a constant that the value must equal.
+#let limits = (low: 1, high: 10, nested: (top: 100))
+#let classify(x) = match x {
+  limits.low => "low",
+  limits.high | limits.nested.top => "high",
+  _ => "other",
+}
+
+#test(classify(1), "low")
+#test(classify(10), "high")
+#test(classify(100), "high")
+#test(classify(5), "other")
+
+--- match-path-pattern-module eval ---
+#import "modules/types.typ"
+#test(match types.origin { types.point.zero => "zero", _ => "other" }, "zero")
+#test(match types.point(1, 2) { types.point.zero => "zero", _ => "other" }, "other")
+
+--- match-path-pattern-does-not-bind eval ---
+// A path never binds, while a lone identifier always does.
+#let config = (mode: "draft")
+#let mode = "final"
+#test(match "final" { config.mode => "draft", mode => mode }, "final")
+#test(mode, "final")
+
+--- match-path-pattern-guard-and-type eval ---
+#let sizes = (small: 1, large: 3)
+#let f(x) = match x {
+  sizes.small if false => "never",
+  sizes.small => "small",
+  (n is int) if n > sizes.large => "huge",
+  _ => "other",
+}
+#test(f(1), "small")
+#test(f(4), "huge")
+#test(f(2), "other")
+
+--- match-path-pattern-captured eval ---
+// A closure captures the root of a path pattern.
+#let consts = (answer: 42)
+#let check = x => match x { consts.answer => true, _ => false }
+#test(check(42), true)
+#test(check(1), false)
+
+--- match-path-pattern-unknown eval ---
+// Error: 12-15 unknown variable `abc`
+#match 1 { abc.def => 2 }
+
 --- match-or-pattern-binding-mismatch eval ---
 // Error: 21-22 variable `b` is not bound in all alternatives
 #match 1 { (a, b) | a => a }
@@ -253,8 +302,8 @@
 // Error: 12-14 expected pattern, found unary expression
 #match 1 { -x => 2 }
 
-// Error: 12-15 expected pattern, found field access
-#match 1 { x.y => 2 }
+// Error: 12-17 expected pattern, found function call
+#match 1 { x.y() => 2 }
 
 // Error: 15-16 expected pattern, found integer
 #match 1 { (..1) => 2 }

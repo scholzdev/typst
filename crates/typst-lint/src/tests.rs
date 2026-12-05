@@ -184,6 +184,7 @@ fn test_used_binding() {
     assert_eq!(lint("#let x = 1\n#for i in range(x) [#i]"), []);
     assert_eq!(lint("#let k = 1\n#match 2 { n if n > k => n, _ => none }"), []);
     assert_eq!(lint("#let t = int\n#match 2 { n is t => n, _ => none }"), []);
+    assert_eq!(lint("#let c = (a: 1)\n#match 2 { c.a => 1, _ => none }"), []);
     assert_eq!(lint("#let p = (1, 2)\n#if let (a, b) = p [#a #b]"), []);
     assert_eq!(lint("#let t = int\n#if let n is t = 2 [#n]"), []);
     assert_eq!(lint("#let l = (1,)\n#while let (h, ..t) = l { l = t; h }"), []);

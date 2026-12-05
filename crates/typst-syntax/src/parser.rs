@@ -1948,9 +1948,17 @@ fn pattern_leaf<'s>(
                 ));
             }
         }
-        Some(expr) if mode == PatternMode::Match && is_literal_pattern(expr) => {}
+        Some(expr)
+            if mode == PatternMode::Match
+                && (is_literal_pattern(expr) || is_constant_path(expr)) => {}
         _ => node.expected("pattern"),
     }
+}
+
+/// Whether the expression is a path of identifiers like `art.info`, which a
+/// match pattern compares with like a literal. A lone identifier binds.
+fn is_constant_path(expr: ast::Expr) -> bool {
+    matches!(expr, ast::Expr::FieldAccess(_)) && ast::is_path(expr)
 }
 
 /// Whether the expression is a literal that a match pattern compares with.

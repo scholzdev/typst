@@ -76,6 +76,16 @@ fn match_patterns_and_guards() {
 }
 
 #[test]
+fn match_path_patterns() {
+    check(
+        80,
+        "#let f(x)=match x{art.info=>1,m.art.warnung|art.fehler=>2,_=>3}",
+        "#let f(x) = match x { art.info => 1, m.art.warnung | art.fehler => 2, _ => 3 }\n",
+    );
+    check(80, "#if let art.info=x{1}", "#if let art.info = x { 1 }\n");
+}
+
+#[test]
 fn match_keeps_comments() {
     let input = "\
 #let f(x) = match x { // first

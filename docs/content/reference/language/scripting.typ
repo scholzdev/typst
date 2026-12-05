@@ -148,13 +148,14 @@ A `{match}` expression compares a value against a list of patterns and yields th
 Each arm has the form `{pattern => body}`, and arms are separated by commas. A pattern can be
 
 - a literal such as `{1}`, `{-2.5}`, `{"text"}`, `{1em}`, `{true}`, `{none}`, or `{auto}`, which fits a value equal to it under `{==}`,
+- a path of field accesses such as `{limits.low}` or `{art.info}`, which is evaluated and fits a value equal to it under `{==}`,
 - an identifier, which fits any value and binds it to that name,
 - the placeholder `{_}`, which fits any value without binding it,
 - an array or dictionary pattern with the same syntax as in @reference:scripting:bindings[destructuring], whose parts are again patterns,
 - an identifier or `{_}` followed by `{is}` and a @reference:scripting:type-hints[type pattern], such as `{n is int}`, which fits if the value matches the type pattern,
 - several patterns joined with `|`, which fits if any of them fits. All alternatives must bind the same names.
 
-An identifier in a pattern always introduces a new binding, even if a variable of that name already exists. To compare against a variable, use a guard: an arm can have an `{if}` condition after its pattern, which must also hold for the arm to be chosen. The guard can use the bindings of its pattern.
+An identifier in a pattern always introduces a new binding, even if a variable of that name already exists. To compare against a variable, write a path to it, such as `{config.mode}`, or use a guard: an arm can have an `{if}` condition after its pattern, which must also hold for the arm to be chosen. The guard can use the bindings of its pattern.
 
 Bindings from an arm are only visible in that arm's guard and body.
 

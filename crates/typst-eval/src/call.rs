@@ -1116,7 +1116,7 @@ impl<'a> CapturesVisitor<'a> {
                 }
 
                 if let ast::LetBindingKind::Normal(pattern) = expr.kind() {
-                    self.visit_hints(pattern);
+                    self.visit_pattern_exprs(pattern);
                 }
 
                 for ident in expr.kind().bindings() {
@@ -1157,7 +1157,7 @@ impl<'a> CapturesVisitor<'a> {
             Some(ast::Expr::Match(expr)) => {
                 self.visit(expr.scrutinee().to_untyped());
                 for arm in expr.arms() {
-                    self.visit_hints(arm.pattern());
+                    self.visit_pattern_exprs(arm.pattern());
                     self.internal.enter();
                     for ident in arm.pattern().bindings() {
                         self.bind(ident);
@@ -1217,7 +1217,7 @@ impl<'a> CapturesVisitor<'a> {
             }
             ast::Condition::Let(cond) => {
                 self.visit(cond.scrutinee().to_untyped());
-                self.visit_hints(cond.pattern());
+                self.visit_pattern_exprs(cond.pattern());
                 self.internal.enter();
                 for ident in cond.pattern().bindings() {
                     self.bind(ident);
@@ -1228,25 +1228,25 @@ impl<'a> CapturesVisitor<'a> {
         }
     }
 
-    /// Visit the type hints in a pattern, which are evaluated before its
-    /// bindings are defined.
-    fn visit_hints(&mut self, pattern: ast::Pattern) {
+    /// Visit the type hints and constant paths in a pattern, which are
+    /// evaluated before its bindings are defined.
+    fn visit_pattern_exprs(&mut self, pattern: ast::Pattern) {
         match pattern {
             ast::Pattern::Typed(typed) => {
                 self.visit(typed.hint().to_untyped());
-                self.visit_hints(typed.pattern());
+                self.visit_pattern_exprs(typed.pattern());
             }
             ast::Pattern::Parenthesized(parenthesized) => {
-                self.visit_hints(parenthesized.pattern());
+                self.visit_pattern_exprs(parenthesized.pattern());
             }
             ast::Pattern::Destructuring(destructuring) => {
                 for item in destructuring.items() {
                     match item {
                         ast::DestructuringItem::Pattern(pattern) => {
-                            self.visit_hints(pattern);
+                            self.visit_pattern_exprs(pattern);
                         }
                         ast::DestructuringItem::Named(named) => {
-                            self.visit_hints(named.pattern());
+                            self.visit_pattern_exprs(named.pattern());
                         }
                         ast::DestructuringItem::Spread(_) => {}
                     }
@@ -1254,8 +1254,11 @@ impl<'a> CapturesVisitor<'a> {
             }
             ast::Pattern::Or(or) => {
                 for alternative in or.alternatives() {
-                    self.visit_hints(alternative);
+                    self.visit_pattern_exprs(alternative);
                 }
+            }
+            ast::Pattern::Normal(ast::Expr::FieldAccess(access)) => {
+                self.visit(access.to_untyped());
             }
             ast::Pattern::Normal(_) | ast::Pattern::Placeholder(_) => {}
         }
