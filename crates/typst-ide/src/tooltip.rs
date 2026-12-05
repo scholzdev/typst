@@ -613,4 +613,21 @@ mod tests {
             .with_source("lib.typ", lib);
         test(&world, -10, Side::After).must_be_text("`scaled(x: length, factor)`");
     }
+
+    #[test]
+    fn test_tooltip_user_function_return_type() {
+        let lib = "
+            /// Picks a level.
+            /// -> str
+            #let level(x is int) -> \"low\" | \"high\" | none = none
+            #let twice(x is float) -> float = 2 * x
+        ";
+        let world = TestWorld::new("#import \"lib.typ\"\n#lib.level(1)\n#lib.twice(1)")
+            .with_source("lib.typ", lib);
+        // A declared return type wins over the one in the doc comment.
+        test(&world, -19, Side::After).must_be_text(
+            "Picks a level.\n\n`level(x: int) -> \"low\" | \"high\" | none`",
+        );
+        test(&world, -5, Side::After).must_be_text("`twice(x: float) -> float`");
+    }
 }

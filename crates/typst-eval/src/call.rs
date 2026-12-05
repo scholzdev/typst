@@ -14,7 +14,7 @@ use typst_library::introspection::Introspector;
 use typst_library::math::LrElem;
 use typst_library::{Library, World};
 use typst_syntax::ast::{self, AstNode};
-use typst_syntax::{DiagSpan, Span, Spanned, SyntaxNode};
+use typst_syntax::{DiagSpan, LinkedNode, Span, Spanned, SyntaxNode};
 use typst_utils::{LazyHash, Protected};
 
 use crate::code::eval_chain_link;
@@ -760,6 +760,14 @@ impl Eval for ast::Closure<'_> {
             }
         }
 
+        let returns = match self.return_type() {
+            Some(ty) => {
+                let expr = ty.expr();
+                Some(Pattern::new(expr.eval(vm)?).at(expr.span())?)
+            }
+            None => None,
+        };
+
         // Collect captured variables.
         let captured = {
             let mut visitor = CapturesVisitor::new(Some(&vm.scopes), Capturer::Function);
@@ -772,6 +780,7 @@ impl Eval for ast::Closure<'_> {
             node: ClosureNode::Closure(self.to_untyped().clone()),
             defaults,
             hints,
+            returns,
             captured,
             num_pos_params: self
                 .params()
@@ -913,14 +922,64 @@ pub fn eval_closure(
 
     // Handle control flow.
     let output = body.eval(&mut vm)?;
-    match vm.flow {
-        Some(FlowEvent::Return(_, Some(explicit), _)) => return Ok(explicit),
-        Some(FlowEvent::Return(_, None, _)) => {}
+    let (output, returned) = match vm.flow {
+        Some(FlowEvent::Return(span, explicit, _)) => {
+            (explicit.unwrap_or(output), Some(span))
+        }
         Some(flow) => bail!(flow.forbidden()),
-        None => {}
+        None => (output, None),
+    };
+
+    match &closure.returns {
+        Some(returns) => cast_return(closure, returns, output, styles, returned),
+        None => Ok(output),
+    }
+}
+
+/// Casts a function's result through its declared return type. `returned` is
+/// the span of the `return` that ended the call, if any.
+#[inline(never)]
+fn cast_return(
+    closure: &Closure,
+    returns: &Pattern,
+    value: Value,
+    styles: Option<StyleChain>,
+    returned: Option<Span>,
+) -> SourceResult<Value> {
+    returns
+        .cast(value, styles)
+        .map_err(|error| return_error(closure, error, returned))
+}
+
+/// The error for a returned value that doesn't fit the declared return type.
+/// It points at the returned expression, or at the body for the value it
+/// evaluates to.
+#[cold]
+fn return_error(
+    closure: &Closure,
+    mut error: HintedString,
+    returned: Option<Span>,
+) -> EcoVec<SourceDiagnostic> {
+    let ClosureNode::Closure(node) = &closure.node else { unreachable!() };
+    let closure = node.cast::<ast::Closure>().expect("node to be an `ast::Closure`");
+    let body = closure.body();
+    let span = match returned {
+        Some(span) => LinkedNode::new(body.to_untyped())
+            .find(span)
+            .and_then(|node| Some(node.cast::<ast::FuncReturn>()?.body()?.span()))
+            .unwrap_or(span),
+        None => body.span(),
+    };
+
+    if let Some(ty) = closure.return_type() {
+        let ty = ty.expr().to_untyped().full_text();
+        error.hint(match closure.name() {
+            Some(name) => eco_format!("`{}` is declared to return `{ty}`", name.as_str()),
+            None => eco_format!("the function is declared to return `{ty}`"),
+        });
     }
 
-    Ok(output)
+    Err::<(), _>(error).at(span).unwrap_err()
 }
 
 /// Takes the next positional argument, cast through the parameter's type hint.
@@ -1001,6 +1060,9 @@ impl<'a> CapturesVisitor<'a> {
                     if let ast::Param::Named(named) = param {
                         self.visit(named.expr().to_untyped());
                     }
+                }
+                if let Some(ty) = expr.return_type() {
+                    self.visit(ty.expr().to_untyped());
                 }
 
                 self.internal.enter();
@@ -1286,6 +1348,11 @@ mod tests {
         test(s, "#((x is y, z is z: f, ..w is x) => w)", &["f", "x", "y", "z"]);
         test(s, "#let x is y = z", &["y", "z"]);
         test(s, "#let x is x = 1", &["x"]);
+
+        // So is a return type, before the function's own name is bound.
+        test(s, "#let g(x) -> y = x", &["y"]);
+        test(s, "#let g(x) -> x = x", &["x"]);
+        test(s, "#let f(x) -> f | z? = f(x)", &["f", "z"]);
 
         // Show rule.
         test(s, "#show y: x => x", &["y"]);

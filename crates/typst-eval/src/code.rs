@@ -486,6 +486,7 @@ impl Eval for ast::Contextual<'_> {
             node: ClosureNode::Context(self.body().to_untyped().clone()),
             defaults: vec![],
             hints: vec![],
+            returns: None,
             captured,
             num_pos_params: 0,
             params_span: Span::detached(),

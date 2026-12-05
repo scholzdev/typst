@@ -36,8 +36,9 @@ pub struct ItemDocs {
 /// What kind of value a definition binds.
 #[derive(Debug, Clone)]
 pub enum ItemKind {
-    /// A function defined in Typst, with its parameters.
-    Function(Vec<ParamDocs>),
+    /// A function defined in Typst, with its parameters and the types it
+    /// returns.
+    Function { params: Vec<ParamDocs>, returns: Vec<EcoString> },
     /// Any other value.
     Value(Value),
 }
@@ -49,6 +50,9 @@ pub struct FuncDocs {
     pub docs: Option<DocComment>,
     /// The function's parameters.
     pub params: Vec<ParamDocs>,
+    /// The types the function returns, from its declared return type or else
+    /// from a `-> type` in its doc comment. Empty if unknown.
+    pub returns: Vec<EcoString>,
 }
 
 /// The documentation of a parameter of a function defined in Typst.
@@ -82,7 +86,7 @@ impl ModuleDocs {
     pub fn examples(&self) -> impl Iterator<Item = &Example> {
         let items = self.items.iter().flat_map(|item| {
             let params = match &item.kind {
-                ItemKind::Function(params) => params.as_slice(),
+                ItemKind::Function { params, .. } => params.as_slice(),
                 ItemKind::Value(_) => &[],
             };
             item.docs
@@ -128,10 +132,14 @@ fn describe_item(
     span: Span,
 ) -> ItemDocs {
     if let Value::Func(func) = value
-        && let Some(FuncDocs { docs, params }) =
+        && let Some(FuncDocs { docs, params, returns }) =
             describe_func(world, func, CommentStyle::Doc)
     {
-        return ItemDocs { name, docs, kind: ItemKind::Function(params) };
+        return ItemDocs {
+            name,
+            docs,
+            kind: ItemKind::Function { params, returns },
+        };
     }
 
     let docs = with_node(world, span, |node| {
@@ -171,7 +179,12 @@ pub fn describe_func(
         })
         .collect();
 
-    Some(FuncDocs { docs, params })
+    let returns = match func.as_closure().and_then(|closure| closure.returns.as_ref()) {
+        Some(pattern) => pattern_types(pattern),
+        None => docs.as_ref().map(DocComment::types).unwrap_or_default(),
+    };
+
+    Some(FuncDocs { docs, params, returns })
 }
 
 /// Extracts the documentation of a closure parameter.
@@ -190,26 +203,26 @@ pub fn describe_param(
         ClosureParamInfo::Sink { name, hint } => (name, hint, ParamKind::Variadic),
     };
     let types = match hint {
-        Some(Pattern::Union(alternatives)) => {
-            alternatives.iter().map(Repr::repr).collect()
-        }
-        Some(pattern) => vec![pattern.repr()],
+        Some(pattern) => pattern_types(&pattern),
         None => docs.as_ref().map(DocComment::types).unwrap_or_default(),
     };
     ParamDocs { name, docs, types, kind }
 }
 
-impl FuncDocs {
-    /// The types the function returns, from the `-> type` in its doc comment.
-    pub fn returns(&self) -> Vec<EcoString> {
-        self.docs.as_ref().map(DocComment::types).unwrap_or_default()
+/// The alternatives of a type hint, as written in a signature.
+fn pattern_types(pattern: &Pattern) -> Vec<EcoString> {
+    match pattern {
+        Pattern::Union(alternatives) => alternatives.iter().map(Repr::repr).collect(),
+        pattern => vec![pattern.repr()],
     }
+}
 
+impl FuncDocs {
     /// A signature with types for display, like
     /// `sinc(x: int | float) -> float`, or `None` if the function and its
     /// parameters have no known types.
     pub fn signature(&self, name: &str) -> Option<EcoString> {
-        let returns = self.returns();
+        let returns = &self.returns;
         if returns.is_empty() && self.params.iter().all(|param| param.types.is_empty()) {
             return None;
         }
@@ -272,13 +285,12 @@ impl IntoValue for ItemDocs {
             Some(docs) => (Some(docs.body), docs.ty),
             None => (None, None),
         };
-        let types = ty.as_deref().map(split_types).unwrap_or_default();
         let mut dict = dict! {
             "name" => self.name,
             "docs" => body,
         };
         match self.kind {
-            ItemKind::Function(params) => {
+            ItemKind::Function { params, returns } => {
                 dict.insert("kind".into(), "function".into_value());
                 dict.insert(
                     "params".into(),
@@ -288,11 +300,12 @@ impl IntoValue for ItemDocs {
                         .collect::<Array>()
                         .into_value(),
                 );
-                dict.insert("returns".into(), types.into_value());
+                dict.insert("returns".into(), returns.into_value());
             }
             ItemKind::Value(value) => {
                 dict.insert("kind".into(), "value".into_value());
                 dict.insert("value".into(), value);
+                let types = ty.as_deref().map(split_types).unwrap_or_default();
                 dict.insert("types".into(), types.into_value());
             }
         }

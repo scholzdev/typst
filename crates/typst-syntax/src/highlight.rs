@@ -243,6 +243,7 @@ pub fn highlight(node: &LinkedNode) -> Option<Tag> {
         SyntaxKind::SlashEq => Some(Tag::Operator),
         SyntaxKind::Dots => Some(Tag::Operator),
         SyntaxKind::Arrow => Some(Tag::Operator),
+        SyntaxKind::ThinArrow => Some(Tag::Operator),
         SyntaxKind::Pipe => Some(Tag::Operator),
         SyntaxKind::Question => Some(Tag::Operator),
         SyntaxKind::QuestionQuestion => Some(Tag::Operator),
@@ -326,6 +327,7 @@ pub fn highlight(node: &LinkedNode) -> Option<Tag> {
         SyntaxKind::TypeDef => None,
         SyntaxKind::TypeHint => None,
         SyntaxKind::OptionalType => None,
+        SyntaxKind::ReturnType => None,
         SyntaxKind::DestructAssignment => None,
 
         SyntaxKind::Shebang => Some(Tag::Comment),
@@ -528,6 +530,20 @@ mod tests {
                 (24..27, Keyword),
                 (28..32, Keyword),
                 (33..34, Operator),
+            ],
+        );
+
+        test(
+            "#let f(x) -> int? = x",
+            &[
+                (0..1, Keyword),
+                (1..4, Keyword),
+                (5..6, Function),
+                (6..7, Punctuation),
+                (8..9, Punctuation),
+                (10..12, Operator),
+                (16..17, Operator),
+                (18..19, Operator),
             ],
         );
 

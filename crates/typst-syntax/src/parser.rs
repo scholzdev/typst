@@ -672,6 +672,14 @@ fn code_expr_prec(p: &mut Parser, atomic: bool, min_prec: u8) {
             continue;
         }
 
+        if p.at(SyntaxKind::ThinArrow) {
+            misplaced_return_type(
+                p,
+                "a return type can only follow the parameters of a function",
+            );
+            continue;
+        }
+
         if p.at(SyntaxKind::Question) {
             p.unexpected();
             if p.in_type {
@@ -873,6 +881,17 @@ fn let_binding(p: &mut Parser) {
             p.wrap(m2, SyntaxKind::TypedPattern);
         }
         other = true;
+    }
+
+    if p.at(SyntaxKind::ThinArrow) {
+        if closure {
+            return_type(p);
+        } else {
+            misplaced_return_type(
+                p,
+                "a return type can only follow the parameters of a function",
+            );
+        }
     }
 
     let f = if closure || other { Parser::expect } else { Parser::eat_if };
@@ -1316,10 +1335,13 @@ fn expr_with_paren(p: &mut Parser, atomic: bool) {
     // again, we can then just restore this result. In this way, no
     // parenthesized expression is parsed more than twice, leading to a worst
     // case running time of O(2n).
-    if p.at(SyntaxKind::Arrow) && !p.arrow_ends_expr {
+    if (p.at(SyntaxKind::Arrow) || p.at(SyntaxKind::ThinArrow)) && !p.arrow_ends_expr {
         p.restore(checkpoint);
         let m = p.marker();
         params(p);
+        if p.at(SyntaxKind::ThinArrow) {
+            misplaced_return_type(p, "an unnamed function cannot have a return type");
+        }
         if !p.expect(SyntaxKind::Arrow) {
             return;
         }
@@ -1638,6 +1660,29 @@ fn type_hint(p: &mut Parser, atomic: bool) {
     let min_prec = if atomic { 0 } else { ast::BinOp::Union.precedence() };
     type_expr(p, atomic, min_prec);
     p.wrap(m, SyntaxKind::TypeHint);
+}
+
+/// Parses the return type of a function after its parameters: `-> length`.
+fn return_type(p: &mut Parser) {
+    let m = p.marker();
+    p.assert(SyntaxKind::ThinArrow);
+    // The arrow of a misplaced return type on an unnamed function, as in
+    // `(x) -> int => x`, belongs to the function.
+    let arrow_ends_expr = mem::replace(&mut p.arrow_ends_expr, true);
+    type_expr(p, false, ast::BinOp::Union.precedence());
+    p.arrow_ends_expr = arrow_ends_expr;
+    p.wrap(m, SyntaxKind::ReturnType);
+}
+
+/// Parses a return type where none is allowed and turns it into an error.
+fn misplaced_return_type(p: &mut Parser, message: &str) {
+    let m = p.marker();
+    return_type(p);
+    p[m].convert_to_error(message);
+    p.hint(
+        "only a function defined with `let` can declare a return type, \
+         as in `let f(x) -> int = ..`",
+    );
 }
 
 /// Parses the expression of a type hint or the right-hand side of `is`, in

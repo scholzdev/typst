@@ -107,6 +107,9 @@ impl Resolver {
                         self.visit(named.expr().to_untyped());
                     }
                 }
+                if let Some(ty) = closure.return_type() {
+                    self.visit(ty.expr().to_untyped());
+                }
 
                 self.enter();
                 if let Some(name) = closure.name() {

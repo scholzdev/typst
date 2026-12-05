@@ -2,7 +2,7 @@
 //! or-patterns, typed patterns, `is` type hints, the `is`, `is not`, and
 //! `|` operators, revoke and unset rules, `let type` definitions, and
 //! `if let` and `while let` with their shorthand `if let a.b`, `try`
-//! expressions, and the none operators `??`, `?.`, and `T?`.
+//! expressions, the none operators `??`, `?.`, and `T?`, and return types.
 
 use typstyle_core::{Config, Typstyle};
 
@@ -291,4 +291,28 @@ fn none_operators() {
         "#{let v=document.settings?.page?.margin?.left??default.margin}",
         "#{\n  let v = (\n    document\n      .settings\n      ?.page\n      ?.margin\n      ?.left\n      ?? default.margin\n  )\n}\n",
     );
+}
+
+#[test]
+fn return_types() {
+    check(
+        80,
+        "#let area(b is length,h is length)->length=b*h\n#let f(x)  ->  int?=x\n#let g()->\"a\"|\"b\"={\"a\"}",
+        "\
+#let area(b is length, h is length) -> length = b * h
+#let f(x) -> int? = x
+#let g() -> \"a\" | \"b\" = { \"a\" }
+",
+    );
+    check(
+        40,
+        "#let rectangle-area(width is length, height is length) -> length = width * height",
+        "\
+#let rectangle-area(
+  width is length,
+  height is length,
+) -> length = width * height
+",
+    );
+    check(80, "#let f(x) -> /* type */ int = x", "#let f(x) -> /* type */ int = x\n");
 }

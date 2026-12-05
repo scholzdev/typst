@@ -2310,8 +2310,26 @@ impl<'a> Closure<'a> {
         self.0.cast_first()
     }
 
+    /// The declared return type: `-> length` in `let f(x) -> length = ..`.
+    pub fn return_type(self) -> Option<ReturnType<'a>> {
+        self.0.try_cast_first()
+    }
+
     /// The body of the closure.
     pub fn body(self) -> Expr<'a> {
+        self.0.cast_last()
+    }
+}
+
+node! {
+    /// The return type of a function: `-> length`.
+    struct ReturnType
+}
+
+impl<'a> ReturnType<'a> {
+    /// The expression after the arrow, whose value describes the allowed
+    /// return values: `length`.
+    pub fn expr(self) -> Expr<'a> {
         self.0.cast_last()
     }
 }

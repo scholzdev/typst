@@ -711,6 +711,19 @@ mod tests {
             "?",
             Incr("{ let y is int? = 1 }"),
         );
+        test(
+            "#{ let f(x) = x }",
+            Edit::After("(x)"),
+            " -> int",
+            Incr("{ let f(x) -> int = x }"),
+        );
+        test(
+            "#{ let f(x) -> int = x }",
+            Edit::After("int"),
+            "?",
+            Incr("{ let f(x) -> int? = x }"),
+        );
+        test("a\n\n#x b\n\nc", Edit::After("#x"), "->", Incr("a\n\n#x-> b\n\n"));
 
         test(
             "#{ if let p { 1 } }",

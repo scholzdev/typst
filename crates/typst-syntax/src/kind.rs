@@ -197,6 +197,8 @@ pub enum SyntaxKind {
     /// An arrow between a closure's parameters and body or between a match
     /// arm's pattern and body: `=>`.
     Arrow,
+    /// Precedes the return type of a function: `->`.
+    ThinArrow,
     /// Separates alternatives, in an or-pattern or a union: `|`.
     Pipe,
     /// Marks an optional type in a type hint or after `is`: `?`.
@@ -362,6 +364,8 @@ pub enum SyntaxKind {
     TypeHint,
     /// An optional type, short for a union with `none`: `int?`.
     OptionalType,
+    /// The return type of a function: `-> length`.
+    ReturnType,
     /// A destructuring assignment expression: `(x, y) = (1, 2)`.
     DestructAssignment,
     /// A type definition in a let binding: `type point(x, y) = { .. }`.
@@ -557,6 +561,7 @@ impl SyntaxKind {
             Self::SlashEq => "divide-assign operator",
             Self::Dots => "dots",
             Self::Arrow => "arrow",
+            Self::ThinArrow => "arrow `->`",
             Self::Pipe => "pipe",
             Self::Question => "question mark",
             Self::QuestionQuestion => "none-coalescing operator",
@@ -637,6 +642,7 @@ impl SyntaxKind {
             Self::TypedPattern => "typed pattern",
             Self::TypeHint => "type hint",
             Self::OptionalType => "optional type",
+            Self::ReturnType => "return type",
             Self::DestructAssignment => "destructuring assignment expression",
             Self::TypeDef => "type definition",
         }
@@ -780,6 +786,7 @@ impl SyntaxKind {
             Self::SlashEq => Known(Code),
             Self::Dots => Parent, // code/math: Spread
             Self::Arrow => Known(Code),
+            Self::ThinArrow => Known(Code),
             Self::Pipe => Known(Code),
             Self::Question => Known(Code),
             Self::QuestionQuestion => Known(Code),
@@ -862,6 +869,7 @@ impl SyntaxKind {
             Self::TypedPattern => Known(Code),
             Self::TypeHint => Known(Code),
             Self::OptionalType => Known(Code),
+            Self::ReturnType => Known(Code),
             Self::DestructAssignment => Known(Code),
             Self::TypeDef => Known(Code),
         }

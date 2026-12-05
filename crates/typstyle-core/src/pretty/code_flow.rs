@@ -168,6 +168,9 @@ impl<'a> PrettyPrinter<'a> {
                     }
                 }
                 LookAhead::Body => {
+                    if let Some(ty) = child.cast() {
+                        return FlowItem::spaced(self.convert_return_type(ctx, ty));
+                    }
                     if let Some(expr) = child.cast() {
                         let use_braces = if let Expr::Binary(binary) = expr {
                             !is_chainable_binary(binary)
@@ -181,6 +184,19 @@ impl<'a> PrettyPrinter<'a> {
                 }
             }
             FlowItem::none()
+        })
+    }
+
+    /// Converts a function's return type: `-> length`.
+    fn convert_return_type(&'a self, ctx: Context, ty: ReturnType<'a>) -> ArenaDoc<'a> {
+        self.convert_flow_like(ctx, ty.to_untyped(), |ctx, child| {
+            if child.kind() == SyntaxKind::ThinArrow {
+                FlowItem::spaced(self.arena.text("->"))
+            } else if let Some(expr) = child.cast() {
+                FlowItem::spaced(self.convert_expr(ctx, expr))
+            } else {
+                FlowItem::none()
+            }
         })
     }
 

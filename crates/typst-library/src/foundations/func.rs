@@ -112,6 +112,32 @@ use crate::foundations::{
 /// ]
 /// ```
 ///
+/// = Return types <return-types>
+/// A function defined with `{let}` can declare which values it returns by
+/// writing `->` and a @reference:scripting:type-hints[type pattern] after its
+/// parameters. Like the type hints of parameters, the type pattern is evaluated
+/// once, when the function is defined.
+///
+/// Each time the function returns, its result is converted the way an argument
+/// of a parameter with the same type hint would be. A result that doesn't match
+/// is an error at the returned expression, or at the function body if the
+/// body's value is the result. This includes an explicit `{return}` and the
+/// `{none}` that a body without a value results in.
+///
+/// ```example
+/// #let scaled(size is length, factor is float) -> length = size * factor
+/// #let initial(name is str) -> str? = {
+///   if name == "" { return none }
+///   name.first()
+/// }
+///
+/// #scaled(2pt, 3) \
+/// #initial("Typst")
+/// ```
+///
+/// Only functions defined with `{let}` can declare a return type. Writing `->`
+/// after the parameters of an @function:unnamed[unnamed function] is an error.
+///
 /// = Functions that call each other <mutual-recursion>
 /// A function can call itself, and function definitions that directly follow
 /// each other can also call each other, regardless of their order. Only
@@ -890,6 +916,8 @@ pub struct Closure {
     /// The type hints of the parameters, in parameter order. Parameters past
     /// the end have no hint, so this is empty if none has one.
     pub hints: Vec<Option<Pattern>>,
+    /// The declared return type, which the returned value is cast through.
+    pub returns: Option<Pattern>,
     /// Captured values from outer scopes.
     pub captured: Scope,
     /// The number of positional parameters in the closure.
@@ -913,6 +941,7 @@ impl Hash for Closure {
             node,
             defaults,
             hints,
+            returns,
             captured,
             num_pos_params,
             params_span,
@@ -921,6 +950,7 @@ impl Hash for Closure {
         node.hash(state);
         defaults.hash(state);
         hints.hash(state);
+        returns.hash(state);
         captured.hash(state);
         num_pos_params.hash(state);
         params_span.hash(state);

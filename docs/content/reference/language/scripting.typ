@@ -237,6 +237,8 @@ A type pattern can be
 - several type patterns joined with `|`, such as `{int | none}`, which matches a value if any of them does,
 - an optional type such as `{int?}`, which is short for `{int | none}`.
 
+A function defined with `{let}` can also declare the type of its result after `->`, as in `{let area(w is length, h is float) -> length = w * h}`. The result is checked whenever the function returns. See @function:return-types[return types].
+
 Type hints are evaluated once, when the function is defined. A default value must already match. When the function is called, each argument is converted the way a built-in function's argument of the same type would be. For example, an integer is accepted for a `{float}` and a string for `{content}`. An argument that doesn't match is an error at that argument. For an argument sink such as `{..nums is int}`, the hint applies to each collected argument.
 
 The `{is}` operator tests whether a value matches a type pattern exactly, without converting it. `{is not}` negates the test.

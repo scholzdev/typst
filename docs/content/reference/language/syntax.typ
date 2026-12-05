@@ -307,6 +307,10 @@ Within code blocks and expressions, new expressions can start without a leading 
   [`{let f(x) = 2 * x}`],
   [@function[Function]],
 
+  [Return type],
+  [`{let f(x) -> int = 2 * x}`],
+  [@function:return-types[Function]],
+
   [Set rule],
   [`{set text(14pt)}`],
   [@reference:styling:set-rules[Styling]],
