@@ -50,6 +50,20 @@ $ std.assert.noteq() $
 // Error: 2-8 type array has no method `fun`
 #().fun()
 
+--- method-on-array-elements eval ---
+#let people = ((name: "flo"),)
+// Error: 2-30 type array has no method `capitalize`
+// Hint: 2-30 call it on each element with `.map(.capitalize())`
+#people.map(.name).capitalize()
+
+--- method-on-mixed-array-elements eval ---
+// Error: 2-21 type array has no method `capitalize`
+#(1, "a").capitalize()
+
+--- method-on-empty-array eval ---
+// Error: 2-15 type array has no method `capitalize`
+#().capitalize()
+
 --- math-field-call-unknown-generic-type eval ---
 // Error: 3-14 type color has no method `fun`
 $ std.red.fun() $

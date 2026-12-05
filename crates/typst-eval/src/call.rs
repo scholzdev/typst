@@ -441,6 +441,20 @@ pub(crate) fn eval_field_callee(
             // to avoid assuming the user's intent.
             Err(_) => {
                 let (kind, name) = element_or_type_with_name(&target);
+                let on_elements = matches!(&target, Value::Array(array)
+                if !array.is_empty()
+                    && array.iter().all(|item| {
+                        item.ty().scope().get(field).is_some()
+                            || matches!(item, Value::Content(content)
+                                if content.elem().scope().get(field).is_some()
+                                    || content_ty.scope().get(field).is_some())
+                    }));
+                if on_elements {
+                    bail!(
+                        access.span(), "{kind} {name} has no method `{field}`";
+                        hint: "call it on each element with `.map(.{field}())`";
+                    );
+                }
                 bail!(access.span(), "{kind} {name} has no method `{field}`");
             }
         }
