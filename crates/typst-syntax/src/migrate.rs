@@ -3,7 +3,7 @@ use std::ops::Range;
 
 use ecow::EcoString;
 
-use crate::{Edition, LinkedNode, SyntaxKind, parse_edition};
+use crate::{Edition, LinkedNode, SyntaxKind, ast, parse_edition};
 
 /// Rewrites a file from the [`Typst`](Edition::Typst) edition to the
 /// [`Fork`](Edition::Fork) edition.
@@ -18,32 +18,41 @@ use crate::{Edition, LinkedNode, SyntaxKind, parse_edition};
 /// comments `// lint-allow: <ids>` become `// @allow <ids>`. A file annotated
 /// with `// @edition fork` only gets these rewrites.
 ///
-/// A file without an annotation is read in the `typst` edition, so this must
-/// only run on files written for it: in a file that is already in the `fork`
-/// edition, the typed parameter `x: int` would become `x = int`.
+/// A file without an annotation is read in the `typst` edition, unless it is
+/// already written for the `fork` edition: it only parses in the `fork`
+/// edition, or it has a parameter with a type and a default, `x: T = d`,
+/// which the `typst` edition reads as an assignment in a default. So
+/// migrating a migrated file changes nothing. A file in the `fork` edition
+/// whose only parameters with a colon are typed, like `x: int`, cannot be
+/// told apart from one in the `typst` edition, and `x: int` would become
+/// `x = int`; annotate such a file.
 pub fn migrate(text: &str, annotate: bool) -> Result<Migration, MigrateError> {
-    let edition = match Edition::annotated(text) {
-        Some(Ok(edition)) => edition,
+    let annotated = match Edition::annotated(text) {
+        Some(Ok(edition)) => Some(edition),
         Some(Err(name)) => return Err(MigrateError::UnknownEdition(name.into())),
-        None => Edition::Typst,
+        None => None,
     };
 
     let mut edits = vec![];
-    let root = parse_edition(text, edition);
+    let root = parse_edition(text, annotated.unwrap_or(Edition::Typst));
     let declarations = collect_declarations(&LinkedNode::new(&root), text, &mut edits);
     let allows = collect_allows(&LinkedNode::new(&root), text, &mut edits);
     let text = &apply(text, edits);
-    if edition == Edition::Fork {
-        let root = parse_edition(text, edition);
+    let fork = match annotated {
+        Some(edition) => edition == Edition::Fork,
+        None => is_fork(text),
+    };
+    let annotation = format!("{} {}", Edition::ANNOTATION, Edition::Fork);
+    if fork {
+        let root = parse_edition(text, Edition::Fork);
         if let Some(error) = first_error(&LinkedNode::new(&root)) {
             return Err(error);
         }
-        return Ok(Migration {
-            text: text.clone(),
-            params: 0,
-            declarations,
-            allows,
-        });
+        let text = match annotated {
+            None if annotate => format!("{annotation}\n{text}"),
+            _ => text.clone(),
+        };
+        return Ok(Migration { text, params: 0, declarations, allows });
     }
 
     let root = parse_edition(text, Edition::Typst);
@@ -56,7 +65,6 @@ pub fn migrate(text: &str, annotate: bool) -> Result<Migration, MigrateError> {
     let params = edits.len();
 
     let first_line = text.find(['\n', '\r']).unwrap_or(text.len());
-    let annotation = format!("{} {}", Edition::ANNOTATION, Edition::Fork);
     if Edition::annotation(text).is_some() {
         let line = if annotate {
             0..first_line
@@ -78,6 +86,32 @@ pub fn migrate(text: &str, annotate: bool) -> Result<Migration, MigrateError> {
     }
 
     Ok(Migration { text: migrated, params, declarations, allows })
+}
+
+/// Whether a file without an edition annotation is already written for the
+/// `fork` edition.
+fn is_fork(text: &str) -> bool {
+    let fork = parse_edition(text, Edition::Fork);
+    if first_error(&LinkedNode::new(&fork)).is_some() {
+        return false;
+    }
+    let typst = parse_edition(text, Edition::Typst);
+    let typst = LinkedNode::new(&typst);
+    first_error(&typst).is_some() || has_typed_default(&typst)
+}
+
+/// Whether a parameter in the `typst` edition has an assignment as its
+/// default, as `x: T = d` from the `fork` edition reads.
+fn has_typed_default(node: &LinkedNode) -> bool {
+    if node.kind() == SyntaxKind::Named
+        && node.parent_kind() == Some(SyntaxKind::Params)
+        && node.cast::<ast::Named>().is_some_and(|named| {
+            matches!(named.expr(), ast::Expr::Binary(binary) if binary.op() == ast::BinOp::Assign)
+        })
+    {
+        return true;
+    }
+    node.children().any(|child| has_typed_default(&child))
 }
 
 /// Applies non-overlapping replacements to a text.
@@ -302,8 +336,42 @@ mod tests {
             Err(MigrateError::UnknownEdition("next".into()))
         );
         assert!(matches!(
-            migrate("#let f(x = 1) = x", false),
-            Err(MigrateError::Syntax { offset: 9, .. })
+            migrate("#let f(x: 1) = (x", false),
+            Err(MigrateError::Syntax { offset: 15, .. })
         ));
+    }
+
+    #[test]
+    fn test_migrate_already_fork() {
+        // Only parses in the `fork` edition.
+        test("#let f(x = 1) = x", false, "#let f(x = 1) = x", 0);
+        // A type and a default, which reads as an assignment in a default in
+        // the `typst` edition.
+        let text = "#let hint(fill: color = yellow, body) = body";
+        test(text, false, text, 0);
+        // A package needs the annotation to read the file as `fork`.
+        test("#let f(x = 1) = x", true, "// @edition fork\n#let f(x = 1) = x", 0);
+        // Declarations and lint comments are still rewritten.
+        let migration =
+            migrate("#let type p(x = 1) = {}\n// lint-allow: if-set", false).unwrap();
+        assert_eq!(migration.text, "#type p(x = 1) {}\n// @allow if-set");
+        assert_eq!(migration.params, 0);
+    }
+
+    #[test]
+    fn test_migrate_idempotent() {
+        for text in [
+            "#let f(x, y: 1) = x",
+            "#let f(x: 1, y: (a: 2)) = x\n#let type p(z: 3) = {}",
+            "#let f(x: 1) = x\n#let g(y: int = 2) = y",
+            "#let f(x) = x",
+        ] {
+            for annotate in [false, true] {
+                let once = migrate(text, annotate).unwrap().text;
+                let twice = migrate(&once, annotate).unwrap();
+                assert_eq!(twice.text, once, "{text:?}");
+                assert_eq!(twice.params, 0, "{text:?}");
+            }
+        }
     }
 }

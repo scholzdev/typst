@@ -64,14 +64,35 @@ fn test_migrate_check() {
 #[test]
 fn test_migrate_syntax_error() {
     let dir = tempfile::tempdir().unwrap();
-    let file = write(dir.path(), "main.typ", "#let f(x = 1) = x\n");
+    let file = write(dir.path(), "main.typ", "#let f(x: 1) = (x\n");
 
     let output = typst().arg("migrate").arg(&file).output().unwrap();
     assert!(!output.status.success());
     let stderr = stderr(&output);
-    assert!(stderr.contains("main.typ:1:10:"), "{stderr}");
+    assert!(stderr.contains("main.typ:1:16:"), "{stderr}");
     assert!(stderr.contains("so it was not migrated"), "{stderr}");
-    assert_eq!(read(&file), "#let f(x = 1) = x\n");
+    assert_eq!(read(&file), "#let f(x: 1) = (x\n");
+}
+
+#[test]
+fn test_migrate_twice() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = write(dir.path(), "main.typ", LEGACY);
+    let fork = "#let hint(fill: color = yellow, body) = body\n";
+    let written = write(dir.path(), "fork.typ", fork);
+
+    let output = typst().arg("migrate").arg(dir.path()).output().unwrap();
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(read(&file), MIGRATED);
+    assert_eq!(read(&written), fork);
+
+    for args in [&["migrate", "--check"][..], &["migrate"]] {
+        let output = typst().args(args).arg(dir.path()).output().unwrap();
+        assert!(output.status.success(), "{}", stderr(&output));
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "");
+    }
+    assert_eq!(read(&file), MIGRATED);
+    assert_eq!(read(&written), fork);
 }
 
 fn typst() -> Command {

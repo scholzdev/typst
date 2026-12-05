@@ -398,9 +398,12 @@ pub struct FmtCommand {
 /// become `// @allow <rules>`. Files annotated with `// @edition fork` only
 /// get these rewrites.
 ///
-/// Run this only on files written for the `typst` edition: in a file that is
-/// already in the `fork` edition, the typed parameter `x: int` would become
-/// `x = int`.
+/// A file that is already written for the `fork` edition only gets these
+/// rewrites too: one that only parses in the `fork` edition, or that has a
+/// parameter with a type and a default, `x: int = 1`. So running this again
+/// changes nothing. A file whose only parameters with a colon are typed, like
+/// `x: int`, reads the same in both editions; annotate it with
+/// `// @edition fork` so that `x: int` does not become `x = int`.
 #[derive(Debug, Clone, Parser)]
 pub struct MigrateCommand {
     /// Files or directories to migrate. Directories are searched recursively
