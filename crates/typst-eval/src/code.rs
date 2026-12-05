@@ -82,6 +82,7 @@ fn eval_code<'a>(
                 )?)
             }
             ast::Expr::TypeDef(_) | ast::Expr::EnumDef(_) => declared.eval(vm, expr)?,
+            _ if vm.inspected.is_some() => eval_tolerant(vm, expr)?,
             _ => expr.eval(vm)?,
         };
 
@@ -99,6 +100,17 @@ fn eval_code<'a>(
     }
 
     Ok(output)
+}
+
+/// Evaluate an expression of a sequence in tracing mode, where a failing
+/// expression doesn't stop the evaluation of the ones after it.
+#[inline(never)]
+pub(crate) fn eval_tolerant(vm: &mut Vm, expr: ast::Expr) -> SourceResult<Value> {
+    let depth = vm.scopes.scopes.len();
+    match expr.eval(vm) {
+        Err(errors) => vm.recover(depth, errors),
+        value => value,
+    }
 }
 
 impl Eval for ast::Expr<'_> {

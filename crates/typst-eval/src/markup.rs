@@ -13,6 +13,7 @@ use typst_syntax::Spanned;
 use typst_syntax::ast::{self, AstNode};
 use typst_utils::PicoStr;
 
+use crate::code::eval_tolerant;
 use crate::custom::Declared;
 use crate::hoist::Hoister;
 use crate::{Eval, Vm};
@@ -74,7 +75,11 @@ fn eval_markup<'a>(
             ast::Expr::TypeDef(_) | ast::Expr::EnumDef(_) => {
                 declared.eval(vm, expr)?;
             }
-            expr => match expr.eval(vm)? {
+            expr => match if vm.inspected.is_some() {
+                eval_tolerant(vm, expr)?
+            } else {
+                expr.eval(vm)?
+            } {
                 Value::Label(label) => {
                     if let Some(elem) =
                         seq.iter_mut().rev().find(|node| !node.can::<dyn Unlabellable>())

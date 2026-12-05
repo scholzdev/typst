@@ -1,7 +1,7 @@
 use comemo::Tracked;
-use ecow::eco_format;
+use ecow::{EcoVec, eco_format};
 use typst_library::World;
-use typst_library::diag::{HintedString, warning};
+use typst_library::diag::{HintedString, SourceDiagnostic, SourceResult, warning};
 use typst_library::engine::Engine;
 use typst_library::foundations::{
     Binding, Context, IntoValue, Scopes, Value, WorldBindingExt,
@@ -30,6 +30,8 @@ pub struct Vm<'a> {
     /// Whether the VM evaluates the body of a function or a context expression
     /// rather than a file.
     pub in_function: bool,
+    /// How many `try` bodies of this file are currently being evaluated.
+    pub try_depth: usize,
     /// The edition of the code the VM evaluates.
     pub edition: Edition,
 }
@@ -51,8 +53,34 @@ impl<'a> Vm<'a> {
             scopes,
             inspected,
             in_function: false,
+            try_depth: 0,
             edition,
         }
+    }
+
+    /// In tracing mode, drops a catchable error of an expression of a file's
+    /// top-level sequence so that evaluation (and thus tracing) continues with
+    /// `none`. Not inside functions or `try` bodies: errors must reach their
+    /// `try`. Kept out of line to not enlarge the frames of recursive callers.
+    #[inline(never)]
+    pub fn recover(
+        &mut self,
+        scope_depth: usize,
+        errors: EcoVec<SourceDiagnostic>,
+    ) -> SourceResult<Value> {
+        if self.inspected.is_none()
+            || self.in_function
+            || self.try_depth > 0
+            || errors.iter().any(|error| error.uncatchable)
+        {
+            return Err(errors);
+        }
+        // A failed block skips exiting the scopes it entered.
+        while self.scopes.scopes.len() > scope_depth {
+            self.scopes.exit();
+        }
+        self.flow = None;
+        Ok(Value::None)
     }
 
     /// Access the underlying world.

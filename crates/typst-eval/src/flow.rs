@@ -300,7 +300,10 @@ impl Eval for ast::TryExpr<'_> {
     fn eval(self, vm: &mut Vm) -> SourceResult<Self::Output> {
         let depth = vm.scopes.scopes.len();
         let flow = vm.flow.clone();
-        let output = match self.body().eval(vm) {
+        vm.try_depth += 1;
+        let body = self.body().eval(vm);
+        vm.try_depth -= 1;
+        let output = match body {
             Err(errors) if errors.iter().all(|error| !error.uncatchable) => {
                 // A failed block skips exiting the scopes it entered, and its
                 // control flow event never takes effect.
