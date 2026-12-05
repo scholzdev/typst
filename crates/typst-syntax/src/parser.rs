@@ -1872,15 +1872,18 @@ fn return_type(p: &mut Parser) {
     p.wrap(m, SyntaxKind::ReturnType);
 }
 
-/// Parses a return type where none is allowed and turns it into an error.
+/// Parses a return type where none is allowed, with an error before it.
+///
+/// The return type keeps its structure, so that the arrow and the type are
+/// still highlighted, as in a signature like `f(x: int) -> int` in a raw block.
 fn misplaced_return_type(p: &mut Parser, message: &str) {
-    let m = p.marker();
-    return_type(p);
-    p[m].convert_to_error(message);
-    p.hint(
+    let mut error = SyntaxNode::error(message, "");
+    error.hint(
         "only a function defined with `let` can declare a return type, \
          as in `let f(x) -> int = ..`",
     );
+    p.nodes.push(error);
+    return_type(p);
 }
 
 /// Parses the rest of a function type whose parameter types start at the

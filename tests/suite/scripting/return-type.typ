@@ -145,25 +145,25 @@
 #let f() -> regex("a") = 1
 
 --- return-type-unnamed-closure eval ---
-// Error: 14-20 an unnamed function cannot have a return type
-// Hint: 14-20 only a function defined with `let` can declare a return type, as in `let f(x) -> int = ..`
+// Error: 14 an unnamed function cannot have a return type
+// Hint: 14 only a function defined with `let` can declare a return type, as in `let f(x) -> int = ..`
 #let f = (x) -> int => x
 
 --- return-type-without-params eval ---
-// Error: 8-14 a return type can only follow the parameters of a function
-// Hint: 8-14 only a function defined with `let` can declare a return type, as in `let f(x) -> int = ..`
+// Error: 8 a return type can only follow the parameters of a function
+// Hint: 8 only a function defined with `let` can declare a return type, as in `let f(x) -> int = ..`
 #let x -> int = 1
 
 --- return-type-in-expression eval ---
-// Error: 17-21 a return type can only follow the parameters of a function
-// Hint: 17-21 only a function defined with `let` can declare a return type, as in `let f(x) -> int = ..`
+// Error: 17 a return type can only follow the parameters of a function
+// Hint: 17 only a function defined with `let` can declare a return type, as in `let f(x) -> int = ..`
 #{ let a = 1; a -> b }
 
 --- return-type-hyphenated-name eval ---
 // Without a space, a hyphen before `>` still starts the arrow instead of
 // ending the identifier.
-// Error: 16-19 a return type can only follow the parameters of a function
-// Hint: 16-19 only a function defined with `let` can declare a return type, as in `let f(x) -> int = ..`
+// Error: 16 a return type can only follow the parameters of a function
+// Hint: 16 only a function defined with `let` can declare a return type, as in `let f(x) -> int = ..`
 #{ let a = 1; a->b }
 #let f(x)->int = x
 #test(f(1), 1)

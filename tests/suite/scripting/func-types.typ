@@ -130,8 +130,8 @@
 #let f: (..int) -> bool = x => true
 
 --- func-type-outside-type eval ---
-// Error: 7-14 a return type can only follow the parameters of a function
-// Hint: 7-14 only a function defined with `let` can declare a return type, as in `let f(x) -> int = ..`
+// Error: 7 a return type can only follow the parameters of a function
+// Hint: 7 only a function defined with `let` can declare a return type, as in `let f(x) -> int = ..`
 #(int -> bool)
 
 --- func-type-param-in-let-function eval ---

@@ -547,6 +547,22 @@ mod tests {
             ],
         );
 
+        // A misplaced return type is an error, but the arrow is still
+        // highlighted, as in a signature in a raw block.
+        test(
+            "#{f() -> int}",
+            &[
+                (0..1, Punctuation),
+                (1..2, Punctuation),
+                (2..3, Function),
+                (3..4, Punctuation),
+                (4..5, Punctuation),
+                (6..6, Error),
+                (6..8, Operator),
+                (12..13, Punctuation),
+            ],
+        );
+
         test(
             "#enum art(info, ok)",
             &[
