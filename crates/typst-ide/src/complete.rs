@@ -1930,7 +1930,8 @@ impl<'a> CompletionContext<'a> {
         }
 
         match cast {
-            CastInfo::Any => {}
+            // Any value fits: offer everything in scope, as in plain code.
+            CastInfo::Any => self.scope_completions(true, |_| true),
             CastInfo::Value(value, docs) => {
                 self.value_completion_full(None, value, false, None, Some(docs));
             }
@@ -2307,6 +2308,12 @@ mod tests {
             .must_exclude(["spacing"]);
         test("#unset std.text(fi)", -2).must_include(["fill"]);
         test("#x.unset ", -1).must_exclude(["text"]);
+    }
+
+    #[test]
+    fn test_autocomplete_any_argument() {
+        test("#let people = 1\n#repr(pe)", -2).must_include(["people", "int"]);
+        test("#let people = 1\n#repr()", -2).must_include(["people"]);
     }
 
     #[test]
