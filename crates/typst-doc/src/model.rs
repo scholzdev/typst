@@ -83,6 +83,8 @@ pub enum ParamKind {
     Named { default: Value, written: EcoString },
     /// An argument sink that collects the remaining arguments.
     Variadic,
+    /// A named parameter without a default, which a call must pass.
+    NamedRequired,
 }
 
 impl ModuleDocs {
@@ -216,6 +218,9 @@ pub fn describe_param(
             (Some(name), hint, ParamKind::Named { default, written })
         }
         ClosureParamInfo::Sink { name, hint } => (name, hint, ParamKind::Variadic),
+        ClosureParamInfo::NamedRequired { name, hint } => {
+            (Some(name), hint, ParamKind::NamedRequired)
+        }
     };
     let types = match hint {
         Some(pattern) => pattern_types(&pattern),

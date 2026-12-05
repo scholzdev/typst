@@ -264,20 +264,20 @@ https://example.com/?q=1&lang=de?
 #let x: int? = "s"
 
 --- none-ops-optional-type-params eval ---
-#let f(x: int?) = x
+#let f(_ x: int?) = x
 #test(f(none), none)
 #test(f(1), 1)
 #let g(x: str? = none) = x
 #test(g(), none)
 #test(g(x: "a"), "a")
-#let h = (x: int?) => x ?? 0
+#let h = (_ x: int?) => x ?? 0
 #test(h(none), 0)
 #test(h(3), 3)
 #let s(..xs: int?) = xs.pos()
 #test(s(1, none, 2), (1, none, 2))
 
 --- none-ops-optional-type-params-error eval ---
-#let f(x: int?) = x
+#let f(_ x: int?) = x
 // Error: 4-7 expected integer or none, found string
 #f("a")
 
@@ -291,7 +291,7 @@ https://example.com/?q=1&lang=de?
 #let g(x: str? = 1) = x
 
 --- none-ops-optional-type-custom eval ---
-#type box(fill: color?, stroke: length? = none) {
+#type box(_ fill: color?, stroke: length? = none) {
   let filled(b) = b.fill != none
 }
 #test(box(none).fill, none)
@@ -300,7 +300,7 @@ https://example.com/?q=1&lang=de?
 #test(box(red, stroke: 1pt).filled(), true)
 
 --- none-ops-optional-type-custom-error eval ---
-#type box(fill: color?, stroke: length? = none)
+#type box(_ fill: color?, stroke: length? = none)
 // Error: 6-7 expected color or none, found integer
 #box(1)
 

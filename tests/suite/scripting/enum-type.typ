@@ -104,10 +104,10 @@
 
 --- enum-type-hints eval ---
 #enum art(info, warnung, fehler)
-#let severity(a: art) = a.name
+#let severity(_ a: art) = a.name
 #let maybe(a: art? = none) = a
-#let either(a: art | str) = a
-#let pick(n: int) -> art = if n == 0 { art.info } else { art.fehler }
+#let either(_ a: art | str) = a
+#let pick(_ n: int) -> art = if n == 0 { art.info } else { art.fehler }
 
 #test(severity(art.warnung), "warnung")
 #test(maybe(), none)
@@ -120,14 +120,14 @@
 
 --- enum-type-hint-mismatch eval ---
 #enum art(info)
-#let severity(a: art) = a
+#let severity(_ a: art) = a
 // Error: 11-17 expected art, found string
 #severity("info")
 
 --- enum-type-hint-other-enum eval ---
 #enum art(info)
 #enum other(info)
-#let severity(a: art) = a
+#let severity(_ a: art) = a
 // Error: 11-21 expected art, found other
 #severity(other.info)
 
@@ -246,7 +246,7 @@
 
 --- enum-type-hoisted eval ---
 // An enum can be used as a type before its declaration.
-#let f(s: signal) = s.name
+#let f(_ s: signal) = s.name
 #test(f(signal.go), "go")
 #enum signal(stop, go)
 

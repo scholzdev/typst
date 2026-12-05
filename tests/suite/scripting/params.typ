@@ -87,52 +87,89 @@
 #let foo((test: "bar")) = {}
 
 --- params-positional-by-name eval ---
-#let greet(name: str, age: int?) = (name, age)
+#let greet(_ name: str, _ age: int?) = (name, age)
 #test(greet("Ada"), ("Ada", none))
 #test(greet("Ada", 36), ("Ada", 36))
 #test(greet(name: "Ada"), ("Ada", none))
 #test(greet(age: 41, name: "Alan"), ("Alan", 41))
 #test(greet("Ada", age: 36), ("Ada", 36))
-#let pick(a: int, b: int?, c: int?) = (a, b, c)
+#let pick(_ a: int, _ b: int?, _ c: int?) = (a, b, c)
 #test(pick(1), (1, none, none))
 #test(pick(1, 2), (1, 2, none))
 #test(pick(1, c: 3), (1, none, 3))
-#let tail(a: int?, ..rest) = (a, rest.pos())
+#let tail(_ a: int?, ..rest) = (a, rest.pos())
 #test(tail(), (none, ()))
 #test(tail(1, 2), (1, (2,)))
 #let first(x, ..rest) = (x, rest.pos())
 #test(first(1, x: 2), (2, (1,)))
-#let maybe(x: int?) = x
+#let maybe(_ x: int?) = x
 #test(maybe(), none)
 #test(maybe(x: none), none)
 
 --- params-positional-by-name-missing eval ---
-#let greet(name: str, age: int?) = name
+#let greet(_ name: str, _ age: int?) = name
 // Error: 2-9 missing argument: name
 #greet()
 
 --- params-positional-by-name-twice eval ---
-#let greet(name: str) = name
+#let greet(_ name: str) = name
 // Error: 8-11 unexpected argument
 // Hint: 8-11 `name` is already passed by name
 #greet("a", name: "b")
 
 --- params-positional-by-name-type eval ---
-#let greet(name: str) = name
+#let greet(_ name: str) = name
 // Error: 14-15 expected string, found integer
 #greet(name: 1)
 
 --- params-optional-before-required eval ---
-// Error: 17-23 a required parameter cannot follow an optional one
-// Hint: 17-23 put the optional parameters last, as in `(name: str, age: int?)`
-#let f(a: int?, b: int) = a
+// Error: 19-27 a required parameter cannot follow an optional one
+// Hint: 19-27 put the optional parameters last, as in `(_ name: str, _ age: int?)`
+#let f(_ a: int?, _ b: int) = a
 
 --- params-optional-before-pattern eval ---
-// Error: 17-23 a required parameter cannot follow an optional one
-// Hint: 17-23 put the optional parameters last, as in `(name: str, age: int?)`
-#let f(a: int?, (x, y), b = 1) = a
+// Error: 19-25 a required parameter cannot follow an optional one
+// Hint: 19-25 put the optional parameters last, as in `(_ name: str, _ age: int?)`
+#let f(_ a: int?, (x, y), b = 1) = a
 
 --- params-optional-too-many eval ---
-#let f(a: int?) = a
+#let f(_ a: int?) = a
 // Error: 7-8 unexpected argument
 #f(1, 2)
+
+--- params-named-typed eval ---
+#let greet(name: str, age: int?, title: str = "Dr.") = (title, name, age)
+#test(greet(name: "Ada"), ("Dr.", "Ada", none))
+#test(greet(name: "Ada", age: 36), ("Dr.", "Ada", 36))
+#test(greet(age: 41, name: "Alan", title: ""), ("", "Alan", 41))
+#let opt(b: int? = 2) = b
+#test(opt(), 2)
+#test(opt(b: none), none)
+#let mixed(_ a: int, b: int, c) = (a, b, c)
+#test(mixed(1, 3, b: 2), (1, 2, 3))
+
+--- params-named-typed-missing eval ---
+#let greet(name: str) = name
+// Error: 2-9 missing argument: name
+// Hint: 2-9 pass it by name, as in `name: ..`
+#greet()
+
+--- params-named-typed-positional eval ---
+#let greet(name: str) = name
+// Error: 8-13 unexpected argument
+#greet("Ada", name: "Bob")
+
+--- params-named-typed-type eval ---
+#let greet(name: str, age: int?) = name
+// Error: 26-29 expected integer or none, found string
+#greet(name: "Ada", age: "x")
+
+--- params-label-default eval ---
+// Error: 8-15 a parameter with a default is named
+// Hint: 8-15 remove the `_`
+#let f(_ a = 1) = a
+
+--- params-label-untyped eval ---
+// Error: 8-9 `_` can only mark a typed parameter as positional
+// Hint: 8-9 a parameter without a type is already positional
+#let f(_ a) = a

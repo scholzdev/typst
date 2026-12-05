@@ -68,9 +68,13 @@ pub struct CustomField {
     /// without one are required and positional, fields with one are named and
     /// settable.
     pub default: Option<Value>,
-    /// Whether the field is required but typed as `T?`, so that it can be left
-    /// out and is `none` then.
+    /// Whether the field is positional and typed as `T?`, so that it can be
+    /// left out and is `none` then.
     pub optional: bool,
+    /// Whether a field without a default takes a positional argument, as one
+    /// declared like `_ x: int` or without a type does. Otherwise, it must be
+    /// passed by name.
+    pub positional: bool,
     /// The span of the field's parameter.
     pub span: Span,
 }
@@ -218,11 +222,15 @@ impl CustomType {
                     default: default.clone(),
                     hint: field.hint.clone(),
                 },
-                None => ClosureParamInfo::Pos {
+                None if field.positional => ClosureParamInfo::Pos {
                     name: Some(field.name.clone()),
                     hint: field.hint.clone(),
                     by_name: true,
                     optional: field.optional,
+                },
+                None => ClosureParamInfo::NamedRequired {
+                    name: field.name.clone(),
+                    hint: field.hint.clone(),
                 },
             };
             ParamInfo::Closure(Spanned::new(info, field.span))
@@ -231,8 +239,8 @@ impl CustomType {
 
     /// Creates an instance of the type from constructor arguments.
     ///
-    /// Required fields are positional and can also be passed by name, the
-    /// others are named. Each value is cast through the field's type hint.
+    /// Positional fields can also be passed by name, the others must be. Each
+    /// value is cast through the field's type hint.
     pub fn construct(
         &self,
         args: &mut Args,
@@ -240,16 +248,28 @@ impl CustomType {
     ) -> SourceResult<Content> {
         self.check_declared().at(args.span)?;
 
-        // A required field can also be passed by name, and one typed as `T?`
-        // can be left out. Positional arguments go to the required fields that
-        // are not passed by name, in order. The optional ones come last, so
-        // they get what is left.
+        // A positional field can also be passed by name, and one typed as `T?`
+        // can be left out. Positional arguments go to the positional fields
+        // that are not passed by name, in order. The optional ones come last,
+        // so they get what is left.
         let mut values = EcoVec::with_capacity(self.fields().len());
         for field in self.fields() {
-            let value = if field.default.is_some() || is_named(args, &field.name) {
-                args.named::<Spanned<Value>>(&field.name)?
+            let value = if field.default.is_some()
+                || !field.positional
+                || is_named(args, &field.name)
+            {
+                let value = args
+                    .named::<Spanned<Value>>(&field.name)?
                     .map(|arg| field.cast(arg.v, styles).at(arg.span))
-                    .transpose()?
+                    .transpose()?;
+                if value.is_none() && field.default.is_none() {
+                    bail!(
+                        args.span,
+                        "missing argument: {}", field.name;
+                        hint: "pass it by name, as in `{}: ..`", field.name
+                    );
+                }
+                value
             } else if field.optional && !args.items.iter().any(|arg| arg.name.is_none()) {
                 Some(Value::None)
             } else {

@@ -308,7 +308,7 @@ mod tests {
             .map(|i| help.params[i].name.as_deref().unwrap_or("_").into())
     }
 
-    const AREA: &str = "#let area(\n  /// The base.\n  b: length,\n  h: float = 1.0,\n  \
+    const AREA: &str = "#let area(\n  /// The base.\n  _ b: length,\n  h: float = 1.0,\n  \
                         unit: \"pt\" | \"cm\" = \"pt\",\n) -> length = b * h\n";
 
     #[test]
@@ -317,7 +317,7 @@ mod tests {
         assert_eq!(help.callee, "area");
         assert_eq!(
             help.label,
-            "area(b: length, h: float = 1.0, unit: \"pt\" | \"cm\" = \"pt\") -> length"
+            "area(_ b: length, h: float = 1.0, unit: \"pt\" | \"cm\" = \"pt\") -> length"
         );
         assert_eq!(help.returns.as_deref(), Some("length"));
         assert_eq!(help.active, Some(0));
@@ -332,7 +332,7 @@ mod tests {
             .collect();
         assert_eq!(
             ranges,
-            ["b: length", "h: float = 1.0", "unit: \"pt\" | \"cm\" = \"pt\""]
+            ["_ b: length", "h: float = 1.0", "unit: \"pt\" | \"cm\" = \"pt\""]
         );
 
         let [b, h, unit] = help.params.as_slice() else { panic!() };
@@ -347,19 +347,34 @@ mod tests {
 
     #[test]
     fn test_signature_help_function_types() {
-        let def =
-            "#let apply(f: (int, str) -> bool, g: int -> int -> int) -> bool = true\n";
-        let label = "apply(f: (int, str) -> bool, g: int -> int -> int) -> bool";
+        let def = "#let apply(_ f: (int, str) -> bool, _ g: int -> int -> int) -> bool = true\n";
+        let label = "apply(_ f: (int, str) -> bool, _ g: int -> int -> int) -> bool";
         assert_eq!(test(&format!("{def}#apply(‸)")).unwrap().label, label);
         assert_eq!(test(&format!("{def}#if false {{ apply(‸) }}")).unwrap().label, label);
     }
 
     #[test]
     fn test_signature_help_optional_param() {
-        let help = test("#let f(name: str, age: int?) = name\n#f(‸)").unwrap();
+        let help = test("#let f(_ name: str, _ age: int?) = name\n#f(‸)").unwrap();
         let [name, age] = help.params.as_slice() else { panic!() };
         assert!(name.positional && name.named && name.required);
         assert!(age.positional && age.named && !age.required);
+        assert_eq!(
+            active("#let f(_ name: str, _ age: int?) = name\n#f(age: ‸)"),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn test_signature_help_named_typed_param() {
+        let help =
+            test("#let f(name: str, age: int?, n: int = 1) = name\n#f(‸)").unwrap();
+        assert_eq!(help.label, "f(name: str, age: int?, n: int = 1)");
+        let [name, age, n] = help.params.as_slice() else { panic!() };
+        assert!(!name.positional && name.named && name.required);
+        assert!(!age.positional && age.named && !age.required);
+        assert!(!n.positional && n.named && !n.required);
+        assert_eq!(help.active, None);
         assert_eq!(active("#let f(name: str, age: int?) = name\n#f(age: ‸)"), Some(1));
     }
 
@@ -421,7 +436,7 @@ mod tests {
         let help = test(&format!("{AREA}#if false {{ area(1pt, h: ‸) }}")).unwrap();
         assert_eq!(
             help.label,
-            "area(b: length, h: float = 1.0, unit: \"pt\" | \"cm\" = \"pt\") -> length"
+            "area(_ b: length, h: float = 1.0, unit: \"pt\" | \"cm\" = \"pt\") -> length"
         );
         assert_eq!(help.active, Some(1));
         assert_eq!(help.params[0].docs.as_deref(), Some("The base."));
@@ -470,7 +485,7 @@ mod tests {
         assert!(help.params.iter().all(|p| p.name.as_deref() != Some("body")));
         assert_eq!(active_name("#set text(size: ‸)").as_deref(), Some("size"));
 
-        let ty = "#type meldung(text: str, art: \"info\" | \"fehler\" = \"info\")\n";
+        let ty = "#type meldung(_ text: str, art: \"info\" | \"fehler\" = \"info\")\n";
         let help = test(&format!("{ty}#set meldung(art: ‸)")).unwrap();
         assert_eq!(
             help.label,
@@ -482,7 +497,7 @@ mod tests {
     #[test]
     fn test_signature_help_content_block() {
         assert_eq!(active_name("#rect(width: 1pt)[‸]").as_deref(), Some("body"));
-        let ty = "#type karte(titel: str, inhalt: content)\n";
+        let ty = "#type karte(_ titel: str, _ inhalt: content)\n";
         assert_eq!(
             active_name(&format!("{ty}#karte(\"a\")[‸]")).as_deref(),
             Some("inhalt")
@@ -497,9 +512,9 @@ mod tests {
 
     #[test]
     fn test_signature_help_type_decl_constructor() {
-        let ty = "#type punkt(x: int, y: int = 0)\n";
+        let ty = "#type punkt(_ x: int, y: int = 0)\n";
         let help = test(&format!("{ty}#punkt(1, ‸)")).unwrap();
-        assert_eq!(help.label, "punkt(x: int, y: int = 0) -> punkt");
+        assert_eq!(help.label, "punkt(_ x: int, y: int = 0) -> punkt");
         assert_eq!(help.returns.as_deref(), Some("punkt"));
         assert_eq!(help.active, None);
         assert_eq!(active(&format!("{ty}#if false {{ punkt(1, y: ‸) }}")), Some(1));
@@ -508,8 +523,8 @@ mod tests {
     #[test]
     fn test_signature_help_type_decl_hoisted() {
         let help =
-            test("#let f() = punkt(1, ‸)\n#type punkt(x: int, y: int = 0)").unwrap();
-        assert_eq!(help.label, "punkt(x: int, y: int = 0) -> punkt");
+            test("#let f() = punkt(1, ‸)\n#type punkt(_ x: int, y: int = 0)").unwrap();
+        assert_eq!(help.label, "punkt(_ x: int, y: int = 0) -> punkt");
     }
 
     #[test]
@@ -523,17 +538,17 @@ mod tests {
         assert_eq!(test("#text.with(‸)").unwrap().callee, "with");
         assert_eq!(test("#calc.pow(‸)").unwrap().params.len(), 2);
 
-        let ty = "#type punkt(x: int, y: int) {\n  \
-                  let verschoben(p, dx: int, dy: int = 0) -> punkt = \
+        let ty = "#type punkt(_ x: int, _ y: int) {\n  \
+                  let verschoben(p, _ dx: int, dy: int = 0) -> punkt = \
                   punkt(p.x + dx, p.y + dy)\n}\n";
         let help = test(&format!("{ty}#punkt(1, 2).verschoben(‸)")).unwrap();
-        assert_eq!(help.label, "verschoben(dx: int, dy: int = 0) -> punkt");
+        assert_eq!(help.label, "verschoben(_ dx: int, dy: int = 0) -> punkt");
         assert_eq!(help.active, Some(0));
 
         // An instance by its type hint, in a function that is never called.
-        let text = format!("{ty}#let f(q: punkt) = q.verschoben(1, dy: ‸)");
+        let text = format!("{ty}#let f(_ q: punkt) = q.verschoben(1, dy: ‸)");
         let help = test(&text).unwrap();
-        assert_eq!(help.label, "verschoben(dx: int, dy: int = 0) -> punkt");
+        assert_eq!(help.label, "verschoben(_ dx: int, dy: int = 0) -> punkt");
         assert_eq!(help.active, Some(1));
     }
 
@@ -541,26 +556,26 @@ mod tests {
     fn test_signature_help_enum_decl() {
         let art = "#enum art(info, fehler) {\n  \
                    let ernst(a, stufe: int = 0) -> bool = a != art.info\n}\n";
-        let help = test(&format!("{art}#let f(n: int, a: art?) = a\n#f(‸)")).unwrap();
-        assert_eq!(help.label, "f(n: int, a: art?)");
+        let help = test(&format!("{art}#let f(_ n: int, _ a: art?) = a\n#f(‸)")).unwrap();
+        assert_eq!(help.label, "f(_ n: int, _ a: art?)");
 
         let help = test(&format!("{art}#art.fehler.ernst(‸)")).unwrap();
         assert_eq!(help.label, "ernst(stufe: int = 0) -> bool");
 
         // A variant by its type hint, in a function that is never called.
-        let text = format!("{art}#let g(a: art) = a.ernst(‸)");
+        let text = format!("{art}#let g(_ a: art) = a.ernst(‸)");
         assert_eq!(test(&text).unwrap().label, "ernst(stufe: int = 0) -> bool");
     }
 
-    const FORM: &str = "#enum form(\n  /// A circle.\n  kreis(r: length),\n  \
-                        rechteck(b: length, h: length = 1cm),\n  leer,\n) {\n  \
+    const FORM: &str = "#enum form(\n  /// A circle.\n  kreis(_ r: length),\n  \
+                        rechteck(_ b: length, h: length = 1cm),\n  leer,\n) {\n  \
                         let skaliert(f, faktor: float = 1.0) -> form = f\n}\n";
 
     #[test]
     fn test_signature_help_enum_decl_variant() {
         let help = test(&format!("{FORM}#form.rechteck(1pt, ‸)")).unwrap();
         assert_eq!(help.callee, "form.rechteck");
-        assert_eq!(help.label, "form.rechteck(b: length, h: length = 1cm) -> form");
+        assert_eq!(help.label, "form.rechteck(_ b: length, h: length = 1cm) -> form");
         assert_eq!(active(&format!("{FORM}#form.rechteck(1pt, h: ‸)")), Some(1));
 
         let help = test(&format!("{FORM}#form.kreis(‸)")).unwrap();
@@ -573,7 +588,7 @@ mod tests {
         // A method on an instance, also by its type hint.
         let help = test(&format!("{FORM}#form.kreis(1pt).skaliert(‸)")).unwrap();
         assert_eq!(help.label, "skaliert(faktor: float = 1.0) -> form");
-        let text = format!("{FORM}#let g(k: form.kreis) = k.skaliert(‸)");
+        let text = format!("{FORM}#let g(_ k: form.kreis) = k.skaliert(‸)");
         assert_eq!(test(&text).unwrap().label, "skaliert(faktor: float = 1.0) -> form");
     }
 }

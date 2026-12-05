@@ -1,5 +1,5 @@
 use comemo::{Tracked, TrackedMut};
-use ecow::{EcoString, EcoVec, eco_format};
+use ecow::{EcoString, EcoVec, eco_format, eco_vec};
 use typst_library::diag::{
     At, HintedStrResult, HintedString, SourceDiagnostic, SourceResult, Trace, Tracepoint,
     bail, error,
@@ -898,7 +898,10 @@ impl Eval for ast::Closure<'_> {
             num_pos_params: self
                 .params()
                 .children()
-                .filter(|p| matches!(p, ast::Param::Pos(_)))
+                .filter(|p| match p {
+                    ast::Param::Pos(ast::Pattern::Typed(typed)) => !typed.named(),
+                    p => matches!(p, ast::Param::Pos(_)),
+                })
                 .count(),
             edition: vm.edition,
             params_span: self.params().span(),
@@ -972,7 +975,10 @@ pub fn eval_closure(
     // not passed by name, in order. The optional ones come last, so they get
     // what is left.
     let bindings = pos_bindings(closure, params, &args);
-    let slots = bindings.iter().filter(|b| **b != PosBinding::Named).count();
+    let slots = bindings
+        .iter()
+        .filter(|b| matches!(b, PosBinding::Required | PosBinding::Optional))
+        .count();
     let num_pos_args = args.to_pos().len();
     let sink_size = num_pos_args.checked_sub(slots);
     let mut bindings = bindings.into_iter();
@@ -998,6 +1004,13 @@ pub fn eval_closure(
                                 by_name.get_or_insert(ident);
                                 named_hinted(&mut args, &ident, hint, styles)?
                                     .unwrap_or_default()
+                            }
+                            PosBinding::Keyword { optional } => {
+                                match named_hinted(&mut args, &ident, hint, styles)? {
+                                    Some(value) => value,
+                                    None if optional => Value::None,
+                                    None => return Err(missing_named(&args, &ident)),
+                                }
                             }
                             PosBinding::Optional if !has_positional(&args) => Value::None,
                             PosBinding::Optional => {
@@ -1052,11 +1065,7 @@ pub fn eval_closure(
     if let Some(name) = by_name
         && let Some(arg) = args.items.iter().find(|arg| arg.name.is_none())
     {
-        bail!(
-            arg.span,
-            "unexpected argument";
-            hint: "`{}` is already passed by name", name.as_str()
-        );
+        return Err(passed_twice(arg.span, &name));
     }
     args.finish()?;
 
@@ -1122,7 +1131,8 @@ fn return_error(
     Err::<(), _>(error).at(span).unwrap_err()
 }
 
-/// How a positional parameter of a closure gets its value in a call.
+/// How a parameter of a closure that is not declared with a default gets its
+/// value in a call.
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 enum PosBinding {
     /// From the next positional argument.
@@ -1132,19 +1142,24 @@ enum PosBinding {
     Optional,
     /// From the named argument with the parameter's name.
     Named,
+    /// Only from the named argument with the parameter's name, as for a typed
+    /// parameter without `_` before its name. If there is none, the value is
+    /// `none` for an optional parameter and an error otherwise.
+    Keyword { optional: bool },
 }
 
-/// How each positional parameter of the closure gets its value from the
-/// arguments, in parameter order.
+/// How each parameter of the closure without a default, other than the sink,
+/// gets its value from the arguments, in parameter order.
 fn pos_bindings(closure: &Closure, params: ast::Params, args: &Args) -> Vec<PosBinding> {
     params
         .children()
         .filter_map(|param| {
             let ast::Param::Pos(pattern) = param else { return None };
             let (pattern, optional) = match pattern {
-                ast::Pattern::Typed(typed) => {
-                    (typed.pattern(), matches!(typed.hint(), ast::Expr::OptionalType(_)))
+                ast::Pattern::Typed(typed) if typed.named() => {
+                    return Some(PosBinding::Keyword { optional: typed.optional() });
                 }
+                ast::Pattern::Typed(typed) => (typed.pattern(), typed.optional()),
                 pattern => (pattern, false),
             };
             let ast::Pattern::Normal(ast::Expr::Ident(ident)) = pattern else {
@@ -1159,6 +1174,27 @@ fn pos_bindings(closure: &Closure, params: ast::Params, args: &Args) -> Vec<PosB
             })
         })
         .collect()
+}
+
+/// The error for a positional argument left over after its parameter was
+/// passed by name.
+#[cold]
+#[inline(never)]
+fn passed_twice(span: Span, name: &str) -> EcoVec<SourceDiagnostic> {
+    eco_vec![
+        error!(span, "unexpected argument"; hint: "`{name}` is already passed by name")
+    ]
+}
+
+/// The error for a named parameter without a default that a call doesn't pass.
+#[cold]
+#[inline(never)]
+fn missing_named(args: &Args, name: &str) -> EcoVec<SourceDiagnostic> {
+    eco_vec![error!(
+        args.span,
+        "missing argument: {name}";
+        hint: "pass it by name, as in `{name}: ..`"
+    )]
 }
 
 /// Whether the arguments contain a positional argument.

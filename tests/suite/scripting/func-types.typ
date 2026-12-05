@@ -9,12 +9,12 @@
 #test(greeting(), [Hello])
 
 --- func-type-param eval ---
-#let apply(f: int -> int, x: int) -> int = f(x)
+#let apply(_ f: int -> int, _ x: int) -> int = f(x)
 #test(apply(x => x * 2, 3), 6)
 #test(apply(calc.abs, -3), 3)
 
 --- func-type-return eval ---
-#let adder(x: int) -> int -> int = y => x + y
+#let adder(_ x: int) -> int -> int = y => x + y
 #test(adder(1)(2), 3)
 
 --- func-type-is eval ---
@@ -40,13 +40,13 @@
 --- func-type-param-types eval ---
 // A typed parameter must take the values of the function type's parameter,
 // possibly by conversion. An untyped one takes anything.
-#test(((x: int) => x) is int -> int, true)
-#test(((x: int) => x) is str -> int, false)
-#test(((x: int | str) => x) is int -> int, true)
-#test(((x: int) => x) is (int | str) -> int, false)
-#test(((x: float) => x) is int -> float, true)
-#test(((x: content) => x) is str -> content, true)
-#test(((x: int?) => x) is none -> int, true)
+#test(((_ x: int) => x) is int -> int, true)
+#test(((_ x: int) => x) is str -> int, false)
+#test(((_ x: int | str) => x) is int -> int, true)
+#test(((_ x: int) => x) is (int | str) -> int, false)
+#test(((_ x: float) => x) is int -> float, true)
+#test(((_ x: content) => x) is str -> content, true)
+#test(((_ x: int?) => x) is none -> int, true)
 #test(((..xs: int) => xs) is (int, int) -> array, true)
 #test(((..xs: int) => xs) is (int, str) -> array, false)
 
@@ -65,11 +65,11 @@
 
 --- func-type-nested eval ---
 // The arrow is right-associative, and parameters are contravariant.
-#let curried(x: int) -> int -> int = y => x + y
+#let curried(_ x: int) -> int -> int = y => x + y
 #test(curried is int -> int -> int, true)
 #test(curried is int -> (int -> int), true)
 #test(curried is (int -> int) -> int, false)
-#let twice(f: int -> int, x: int) -> int = f(f(x))
+#let twice(_ f: int -> int, _ x: int) -> int = f(f(x))
 #test(twice is (int -> int, int) -> int, true)
 #test(twice is ((int | str) -> int, int) -> int, true)
 #test(twice is (str -> int, int) -> int, false)
@@ -78,7 +78,7 @@
 #test((x => x) is (int -> int) | none, true)
 #test(none is (int -> int)?, true)
 #test(5 is (int -> int)?, false)
-#let maybe-apply(x: int, f: (int -> int)?) -> int = if f == none { x } else { f(x) }
+#let maybe-apply(_ x: int, _ f: (int -> int)?) -> int = if f == none { x } else { f(x) }
 #test(maybe-apply(1), 1)
 #test(maybe-apply(1, none), 1)
 #test(maybe-apply(1, x => x + 1), 2)
@@ -103,13 +103,13 @@
 #let f: int -> bool = (x, y) => true
 
 --- func-type-param-error eval ---
-// Error: 30-49 expected (int, str) -> bool, found function
-// Hint: 30-49 parameter `y` takes int, not str
-#let f: (int, str) -> bool = (x, y: int) => true
+// Error: 30-51 expected (int, str) -> bool, found function
+// Hint: 30-51 parameter `y` takes int, not str
+#let f: (int, str) -> bool = (x, _ y: int) => true
 
 --- func-type-return-error eval ---
 #let name() -> str = "a"
-#let f(g: () -> int?) = g
+#let f(_ g: () -> int?) = g
 // Error: 4-8 expected () -> int | none, found function
 // Hint: 4-8 the function returns str, not int | none
 #f(name)
@@ -117,7 +117,7 @@
 --- func-type-repr eval ---
 // The arrow is right-associative, so the inner function type needs no
 // parentheses.
-#let f(g: ((int | str) -> (bool -> none))?) = g
+#let f(_ g: ((int | str) -> (bool -> none))?) = g
 // Error: 4-5 expected (int | str) -> bool -> none or none, found integer
 #f(1)
 
@@ -137,12 +137,24 @@
 
 --- func-type-param-in-let-function eval ---
 // The arrow in a parameter type doesn't end the parameter list.
-#let f(g: int -> bool) -> int = if g(1) { 1 } else { 0 }
+#let f(_ g: int -> bool) -> int = if g(1) { 1 } else { 0 }
 #test(f(x => true), 1)
 #let h(g: int -> bool = x => true) -> bool = g(1)
 #test(h(), true)
 
 --- func-type-no-spaces eval ---
 // A hyphen before `>` ends an identifier and starts the arrow.
-#let f(g:int->bool)->int->int = x => x
+#let f(_ g:int->bool)->int->int = x => x
 #test(f is (int -> bool) -> int -> int, true)
+
+--- func-type-named-param eval ---
+#let f(_ a: int, b: int) = a + b
+#test(f is int -> int, false)
+#test(f.with(b: 1) is int -> int, true)
+#let g(_ a: int, b: int? = none) = a
+#test(g is int -> int, true)
+
+--- func-type-named-param-error eval ---
+// Error: 22-45 expected int -> int, found function
+// Hint: 22-45 parameter `b` is named, but the type passes positional arguments; write `_ b` to make it positional
+#let f: int -> int = (_ a: int, b: int) => a

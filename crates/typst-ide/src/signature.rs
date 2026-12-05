@@ -309,6 +309,8 @@ impl SignatureParam {
         let mut label = EcoString::new();
         if self.variadic {
             label.push_str("..");
+        } else if self.positional && self.hint.is_some() && self.name.is_some() {
+            label.push_str("_ ");
         }
         label.push_str(self.name.as_deref().unwrap_or("_"));
         if let Some(ty) = &self.ty {
@@ -379,6 +381,15 @@ fn syntax_param(
     info: Option<ParamInfo>,
 ) -> SignatureParam {
     let (name, positional, named, required, default) = match param {
+        ast::Param::Pos(ast::Pattern::Typed(typed)) if typed.named() => {
+            let name = match typed.pattern() {
+                ast::Pattern::Normal(ast::Expr::Ident(ident)) => {
+                    Some(ident.get().clone())
+                }
+                _ => None,
+            };
+            (name, false, true, !typed.optional(), None)
+        }
         ast::Param::Pos(mut pattern) => {
             let mut optional = false;
             if let ast::Pattern::Typed(typed) = pattern {
@@ -418,7 +429,7 @@ fn syntax_param(
         named,
         variadic: matches!(param, ast::Param::Spread(_)),
         required,
-        settable: settable && default.is_some(),
+        settable: settable && (default.is_some() || (named && !positional && !required)),
         ty: hint.map(text).or_else(|| comment.as_ref()?.ty.clone()),
         default,
         docs: comment

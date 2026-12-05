@@ -1,7 +1,7 @@
 // Test enum variants with fields.
 
 --- enum-payload-markup paged ---
-#enum form(kreis(r: length), rechteck(b: length, h: length = 1cm), leer) {
+#enum form(kreis(_ r: length), rechteck(_ b: length, h: length = 1cm), leer) {
   let flaeche(f) = match f {
     form.kreis(r) => calc.round(calc.pi * r / 1pt * r / 1pt),
     form.rechteck(b, h) => calc.round(b / 1pt * h / 1pt),
@@ -25,7 +25,7 @@
 #form.kreis(2pt) #form.rechteck(3pt) #form.leer
 
 --- enum-payload-basics eval ---
-#enum form(kreis(r: length), rechteck(b: length, h: length = 1cm), leer)
+#enum form(kreis(_ r: length), rechteck(_ b: length, h: length = 1cm), leer)
 #let k = form.kreis(2pt)
 #test(repr(k), "form.kreis(r: 2pt)")
 #test(repr(form.rechteck(3pt, h: 2pt)), "form.rechteck(b: 3pt, h: 2pt)")
@@ -56,14 +56,14 @@
 #test(k is form.rechteck | form.kreis, true)
 
 // Parameters can expect the enum or a variant.
-#let radius(k: form.kreis) = k.r
+#let radius(_ k: form.kreis) = k.r
 #test(radius(k), 2pt)
-#let name(f: form) = repr(f.func())
+#let name(_ f: form) = repr(f.func())
 #test(name(form.rechteck(1pt)), "form.rechteck")
 
 --- enum-payload-hint-mismatch eval ---
 #enum form(kreis(r), rechteck(b))
-#let radius(k: form.kreis) = k.r
+#let radius(_ k: form.kreis) = k.r
 // Error: 9-27 expected form.kreis, found form
 #radius(form.rechteck(1pt))
 
@@ -76,12 +76,12 @@
 #test(make().kreis(1pt), make().kreis(1pt))
 
 --- enum-payload-construct-errors eval ---
-#enum form(kreis(r: length), rechteck(b: length, h: length = 1cm))
+#enum form(kreis(_ r: length), rechteck(_ b: length, h: length = 1cm))
 // Error: 13-16 expected length, found string
 #form.kreis("a")
 
 --- enum-payload-construct-missing eval ---
-#enum form(kreis(r: length))
+#enum form(kreis(_ r: length))
 // Error: 2-14 missing argument: r
 #form.kreis()
 

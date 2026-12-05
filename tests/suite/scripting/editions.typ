@@ -1,10 +1,10 @@
 // Test editions, which decide how parameters and `let` bindings are declared.
 
 --- edition-fork-declarations eval ---
-#let f(x, y: int, z = 1, w: int = 2, ..rest: int) = x + y + z + w + rest.pos().sum(default: 0)
+#let f(x, _ y: int, z = 1, w: int = 2, ..rest: int) = x + y + z + w + rest.pos().sum(default: 0)
 #test(f(1, 2), 6)
 #test(f(1, 2, 3, z: 0, w: 0), 6)
-#let g = (a: str, b: str = "!") => a + b
+#let g = (_ a: str, b: str = "!") => a + b
 #test(g("hi"), "hi!")
 #let n: int = 5
 #let _: str = "ignored"

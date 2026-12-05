@@ -99,7 +99,7 @@
 #test(dict.is, 1)
 
 --- hint-badge eval ---
-#let badge(body: content, color: color | none = none, size: length = 8pt) = {
+#let badge(_ body: content, color: color | none = none, size: length = 8pt) = {
   box(fill: color, text(size: size, body))
 }
 #test(type(badge[New]), content)
@@ -110,14 +110,14 @@
 #badge("New", size: 2)
 
 --- hint-positional eval ---
-#let f(x: int) = x
+#let f(_ x: int) = x
 #test(f(5), 5)
 
 // Error: 4-7 expected integer, found string
 #f("a")
 
 --- hint-missing-argument eval ---
-#let f(x: int) = x
+#let f(_ x: int) = x
 // Error: 2-5 missing argument: x
 #f()
 
@@ -142,30 +142,30 @@
 
 --- hint-primitive-casts eval ---
 // Hints convert like native parameters.
-#let to-float(x: float) = x
+#let to-float(_ x: float) = x
 #test(type(to-float(5)), float)
 #test(to-float(5), 5.0)
 
-#let to-content(body: content) = body
+#let to-content(_ body: content) = body
 #test(to-content("abc"), [abc])
 #test(type(to-content(none)), content)
 
-#let to-relative(x: relative) = x
+#let to-relative(_ x: relative) = x
 #test(type(to-relative(1pt)), relative)
 #test(type(to-relative(50%)), relative)
 
-#let to-str(x: str) = x
+#let to-str(_ x: str) = x
 #test(to-str(sym.arrow), "→")
 
 --- hint-no-conversion eval ---
 // Non-primitive types are checked strictly.
-#let f(x: stroke) = x
+#let f(_ x: stroke) = x
 // Error: 4-7 expected stroke, found length
 #f(1pt)
 
 --- hint-is-vs-cast eval ---
 // `is` tests exactly, while hints convert.
-#let f(x: float) = x
+#let f(_ x: float) = x
 #test(5 is float, false)
 #test(f(5) is float, true)
 
@@ -178,21 +178,21 @@
 #f(fill: 12)
 
 --- hint-literal-union eval ---
-#let align-of(x: "left" | "right") = x
+#let align-of(_ x: "left" | "right") = x
 #test(align-of("left"), "left")
 
 // Error: 11-15 expected "left" or "right"
 #align-of("up")
 
 --- hint-element eval ---
-#let level(it: heading) = it.level
+#let level(_ it: heading) = it.level
 #test(level(heading(level: 2)[A]), 2)
 
 // Error: 8-17 expected heading, found content
 #level(strong[A])
 
 --- hint-selector eval ---
-#let top(it: heading.where(level: 1)) = it.body
+#let top(_ it: heading.where(level: 1)) = it.body
 #test(top(heading(level: 1)[A]), [A])
 
 // Error: 6-26 expected heading.where(level: 1), found content
@@ -217,13 +217,13 @@
 #sum(1, a: "b")
 
 --- hint-sink-after-positional eval ---
-#let f(first: str, ..rest: int, last: length = 1pt) = (first, rest.pos(), last)
+#let f(_ first: str, ..rest: int, last: length = 1pt) = (first, rest.pos(), last)
 #test(f("a", 1, 2, last: 2pt), ("a", (1, 2), 2pt))
 
 --- hint-arrow-closure eval ---
-#let add = (x: int, y: int) => x + y
+#let add = (_ x: int, _ y: int) => x + y
 #test(add(1, 2), 3)
-#let maybe = (x: int | none) => x
+#let maybe = (_ x: int | none) => x
 #test(maybe(none), none)
 #let x = 1
 #test((x is int | none), true)
@@ -272,20 +272,20 @@
 #let n is int = 1
 
 --- hint-invalid-pattern eval ---
-// Error: 11-21 regular expressions cannot be used as patterns
-// Hint: 11-21 use a string to match a string literally
-#let f(x: regex("a")) = x
+// Error: 13-23 regular expressions cannot be used as patterns
+// Hint: 13-23 use a string to match a string literally
+#let f(_ x: regex("a")) = x
 
 --- hint-evaluated-at-definition eval ---
 #let T = int
-#let f(x: T) = x
+#let f(_ x: T) = x
 #let T = str
 #test(f(1), 1)
 
 --- hint-captured eval ---
 // A closure captures the variables its hints use.
 #let T = str
-#let make() = (x: T) => x
+#let make() = (_ x: T) => x
 #let f = make()
 #test(f("a"), "a")
 

@@ -2521,7 +2521,30 @@ node! {
 impl<'a> TypedPattern<'a> {
     /// The pattern without the hint: `x`.
     pub fn pattern(self) -> Pattern<'a> {
-        self.0.cast_first()
+        self.0.cast_last()
+    }
+
+    /// Whether the `_` before the name marks a parameter as positional, as in
+    /// `_ x: int`. A typed parameter without it is named.
+    pub fn positional(self) -> bool {
+        let mut children = self.0.children().filter(|child| !child.kind().is_trivia());
+        children
+            .next()
+            .is_some_and(|child| child.kind() == SyntaxKind::Underscore)
+            && children.next().is_some_and(|child| child.kind() == SyntaxKind::Ident)
+    }
+
+    /// Whether this is a named parameter without a default: a name with a
+    /// type but without `_` before it, as in `x: int`. Such a parameter must
+    /// be passed by name. If its type is optional, like `x: int?`, it
+    /// defaults to `none`.
+    pub fn named(self) -> bool {
+        !self.positional() && matches!(self.pattern(), Pattern::Normal(Expr::Ident(_)))
+    }
+
+    /// Whether the type is optional: `int?`.
+    pub fn optional(self) -> bool {
+        matches!(self.hint(), Expr::OptionalType(_))
     }
 
     /// The type in the hint: `int`.

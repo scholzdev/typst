@@ -566,7 +566,7 @@ mod tests {
     fn test_tooltip_private_function() {
         let text = "/// Doubles.\n#private let double(x) = 2 * x\n#double(1)";
         test(text, -5, Side::After).must_be_text("Doubles.\n\n`private double(x)`");
-        let text = "#private let twice(x: int) -> int = 2 * x\n#twice(1)";
+        let text = "#private let twice(_ x: int) -> int = 2 * x\n#twice(1)";
         test(text, -5, Side::After).must_be_text("`private twice(x: int) -> int`");
     }
 
@@ -627,7 +627,7 @@ mod tests {
 
     #[test]
     fn test_tooltip_user_function_types_without_docs() {
-        let lib = "#let scaled(x: length, factor = 2) = x * factor";
+        let lib = "#let scaled(_ x: length, factor = 2) = x * factor";
         let world = TestWorld::new("#import \"lib.typ\"\n#lib.scaled(1pt)")
             .with_source("lib.typ", lib);
         test(&world, -10, Side::After).must_be_text("`scaled(x: length, factor = 2)`");
@@ -638,8 +638,8 @@ mod tests {
         let lib = "
             /// Picks a level.
             /// -> str
-            #let level(x: int) -> \"low\" | \"high\" | none = none
-            #let twice(x: float) -> float = 2 * x
+            #let level(_ x: int) -> \"low\" | \"high\" | none = none
+            #let twice(_ x: float) -> float = 2 * x
         ";
         let world = TestWorld::new("#import \"lib.typ\"\n#lib.level(1)\n#lib.twice(1)")
             .with_source("lib.typ", lib);

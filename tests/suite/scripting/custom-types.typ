@@ -1,7 +1,7 @@
 // Test custom types declared with `type`.
 
 --- custom-type-basic eval ---
-#type point(x: int | float, y: int | float)
+#type point(_ x: int | float, _ y: int | float)
 #let a = point(1, 2)
 #test(a.x, 1)
 #test(a.y, 2)
@@ -50,12 +50,12 @@
 #point(1, 2).z
 
 --- custom-type-hint-mismatch eval ---
-#type point(x: int, y: int)
+#type point(_ x: int, _ y: int)
 // Error: 11-14 expected integer, found string
 #point(1, "a")
 
 --- custom-type-hint-convert eval ---
-#type scaled(factor: float)
+#type scaled(_ factor: float)
 #test(scaled(2).factor, 2.0)
 #test(type(scaled(2).factor), float)
 
@@ -173,13 +173,13 @@
 
 --- custom-type-recursive-field eval ---
 #type point(x, y)
-#type line(start: point, end: point)
+#type line(_ start: point, _ end: point)
 #let l = line(point(0, 0), point(1, 1))
 #test(l.end.x, 1)
 
 --- custom-type-recursive-field-mismatch eval ---
 #type point(x, y)
-#type line(start: point, end: point)
+#type line(_ start: point, _ end: point)
 // Error: 7-8 expected point, found integer
 #line(1, point(1, 1))
 
@@ -289,7 +289,7 @@
 --- custom-type-eval-several eval ---
 // Evaluated code has no distinct spans, yet each declaration gets its type.
 #let (punkt, art, name) = eval(
-  "type punkt(x: int)\nenum art(a, b)\ntype name(s: str)\n(punkt, art, name)",
+  "type punkt(_ x: int)\nenum art(a, b)\ntype name(_ s: str)\n(punkt, art, name)",
 )
 #test(punkt(1).x, 1)
 #test(art.b == art.a, false)
@@ -298,7 +298,7 @@
 
 --- custom-type-eval-markup eval ---
 #eval(
-  "#type punkt(x: int)\n#enum art(a, b)\n#test(punkt(1).x, 1) #test(repr(art.b), \"art.b\")",
+  "#type punkt(_ x: int)\n#enum art(a, b)\n#test(punkt(1).x, 1) #test(repr(art.b), \"art.b\")",
   mode: "markup",
 )
 
@@ -308,7 +308,7 @@
   type tree(children: array = ()) {
     let size(t) = t.children.map(c => if c is leaf { c.weight } else { c.size() }).sum(default: 0)
   }
-  type leaf(weight: int, parent: tree? = none)
+  type leaf(_ weight: int, parent: tree? = none)
   tree(children: (leaf(1), tree(children: (leaf(2), leaf(3))))).size()
   ```.text,
 )
@@ -317,13 +317,13 @@
 --- custom-type-eval-nested eval ---
 #let (outer, inner) = eval(
   ```
-  type a(x: int)
+  type a(_ x: int)
   let inner = {
-    type b(s: str)
+    type b(_ s: str)
     enum c(p, q)
     (b("x").s, c.q)
   }
-  type d(y: float)
+  type d(_ y: float)
   ((a(1).x, d(1.5).y), inner)
   ```.text,
 )
@@ -332,19 +332,34 @@
 #test(repr(inner.at(1)), "c.q")
 
 --- custom-type-fields-by-name eval ---
-#type person(name: str, age: int?, title: str = "")
+#type person(_ name: str, _ age: int?, title: str = "")
 #test(person("Ada").age, none)
 #test(person("Ada", 3).age, 3)
 #test(person(age: 4, name: "Bob").name, "Bob")
-#enum shape(circle(r: length), empty)
+#enum shape(circle(_ r: length), empty)
 #test(shape.circle(r: 2pt).r, 2pt)
 
 --- custom-type-optional-field-before-required eval ---
-// Error: 18-24 a required parameter cannot follow an optional one
-// Hint: 18-24 put the optional parameters last, as in `(name: str, age: int?)`
-#type t(a: int?, b: int)
+// Error: 20-28 a required parameter cannot follow an optional one
+// Hint: 20-28 put the optional parameters last, as in `(_ name: str, _ age: int?)`
+#type t(_ a: int?, _ b: int)
 
 --- custom-type-fields-by-name-missing eval ---
-#type person(name: str, age: int?)
+#type person(_ name: str, _ age: int?)
 // Error: 2-10 missing argument: name
 #person()
+
+--- custom-type-keyword-fields paged empty ---
+#type person(_ name: str, age: int, title: str?)
+#let p = person("Ada", age: 36)
+#test((p.name, p.age, p.has("title")), ("Ada", 36, false))
+#test(person("Ada", age: 36, title: "Dr.").title, "Dr.")
+#show person: it => test(it.title, "Prof.")
+#set person(title: "Prof.")
+#person("Ada", age: 36)
+
+--- custom-type-keyword-field-missing eval ---
+#type person(_ name: str, age: int)
+// Error: 2-15 missing argument: age
+// Hint: 2-15 pass it by name, as in `age: ..`
+#person("Ada")

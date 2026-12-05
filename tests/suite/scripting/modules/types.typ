@@ -1,5 +1,5 @@
 // SKIP
-#type point(x: int, y: int) {
+#type point(_ x: int, _ y: int) {
   let zero = point(0, 0)
 }
 

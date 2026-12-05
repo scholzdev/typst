@@ -97,7 +97,7 @@ Hello #name!
 
 --- private-type-same-file eval ---
 #let make() = token("a")
-#private type token(text: str)
+#private type token(_ text: str)
 #private enum color(red, green)
 #test(make().text, "a")
 #test(color.red is color, true)

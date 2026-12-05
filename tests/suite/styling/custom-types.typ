@@ -157,7 +157,7 @@
 #type item(body) {
   show: it => [• #it.body]
 }
-#type group(title, items: array) {
+#type group(title, _ items: array) {
   show: it => block[*#it.title* #for i in it.items [\ #i]]
 }
 #show item: set text(green)

@@ -304,6 +304,19 @@ impl FuncPattern {
             }
         }
 
+        // A call through the type passes no named arguments.
+        if let Some(name) = func
+            .params()
+            .filter(|param| param.required() && !param.positional())
+            .filter_map(|param| param.name().map(EcoString::from))
+            .find(|name| !func.applies_named(name))
+        {
+            return Some(eco_format!(
+                "parameter `{name}` is named, but the type passes positional \
+                 arguments; write `_ {name}` to make it positional"
+            ));
+        }
+
         let fixed = &fixed[func.applied_positional().min(fixed.len())..];
         let required = fixed.iter().filter(|param| param.required()).count();
         let count = self.params.len();

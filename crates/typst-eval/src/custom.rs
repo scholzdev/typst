@@ -235,21 +235,20 @@ fn captures(vm: &Vm, node: &SyntaxNode) -> Scope {
 fn eval_fields(vm: &mut Vm, params: ast::Params) -> SourceResult<EcoVec<CustomField>> {
     let mut fields = EcoVec::new();
     for param in params.children() {
-        let (ident, default, optional) = match param {
+        let (ident, default, optional, positional) = match param {
             ast::Param::Pos(pattern) => {
-                let (pattern, optional) = match pattern {
-                    ast::Pattern::Typed(typed) => (
-                        typed.pattern(),
-                        matches!(typed.hint(), ast::Expr::OptionalType(_)),
-                    ),
-                    pattern => (pattern, false),
+                let (pattern, optional, positional) = match pattern {
+                    ast::Pattern::Typed(typed) => {
+                        (typed.pattern(), typed.optional(), !typed.named())
+                    }
+                    pattern => (pattern, false, true),
                 };
                 let ast::Pattern::Normal(ast::Expr::Ident(ident)) = pattern else {
                     bail!(pattern.span(), "expected a field name");
                 };
-                (ident, None, optional)
+                (ident, None, optional, positional)
             }
-            ast::Param::Named(named) => (named.name(), Some(named.expr()), false),
+            ast::Param::Named(named) => (named.name(), Some(named.expr()), false, false),
             ast::Param::Spread(spread) => {
                 bail!(spread.span(), "a type cannot have an argument sink")
             }
@@ -270,6 +269,9 @@ fn eval_fields(vm: &mut Vm, params: ast::Params) -> SourceResult<EcoVec<CustomFi
                     None => value,
                 })
             }
+            // A named field with an optional type, like `note: str?`, defaults
+            // to `none`.
+            None if optional && !positional => Some(Value::None),
             None => None,
         };
 
@@ -281,7 +283,8 @@ fn eval_fields(vm: &mut Vm, params: ast::Params) -> SourceResult<EcoVec<CustomFi
             name: ident.get().clone(),
             hint,
             default,
-            optional,
+            optional: optional && positional,
+            positional,
             span: param.span(),
         });
     }

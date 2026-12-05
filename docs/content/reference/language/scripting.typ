@@ -216,13 +216,16 @@ A `{while}` loop with a pattern tests it again before each iteration and stops a
 ```
 
 = Type hints <type-hints>
-A parameter or `{let}` binding can say which values it accepts by following its name with a colon and a type pattern. A named parameter puts its default after the type, as in `{by: length = 1pt}`. A `{let}` binding can declare a type only for a plain name or `{_}`, not when it destructures.
+A parameter or `{let}` binding can say which values it accepts by following its name with a colon and a type pattern. A `{let}` binding can declare a type only for a plain name or `{_}`, not when it destructures.
+
+A parameter with a type is named, so a call passes it with its name, as in `{scale(by: 3pt)}`. It is required, unless its type is optional, like `{note: str?}`, which makes `{none}` its default, or it has a default after the type, as in `{by: length = 1pt}`. A `_` before the name makes a typed parameter positional, as in `{_ x: float}`. A call can still pass a positional parameter by name, as in `{scale(x: 1.5)}`. A positional parameter with an optional type, like `{_ note: str?}`, can be left out and is `{none}` then. It must come after the required positional parameters. A parameter without a type, like `{x}`, is positional as well.
 
 ```example
-#let scale(x: float, by: length = 1pt) = x * by
+#let scale(_ x: float, by: length = 1pt) = x * by
 #let size: length = scale(2)
 
 #scale(1, by: 3pt) \
+#scale(x: 1.5) \
 #size
 ```
 
@@ -240,13 +243,14 @@ A function type lists the types of the positional parameters in parentheses befo
 A function fits a function type if
 
 - it can be called with as many positional arguments as the type has parameters, where an argument sink takes any number and arguments applied with `{with}` no longer count,
+- it has no required named parameter, like `{size: length}`, unless `{with}` applied it,
 - each parameter with a type hint accepts the values of the corresponding parameter type, possibly after converting them like an argument,
 - its declared return type, if it has one, allows only values of the result type. For a built-in function, this is the type it documents.
 
 Parameters and results without a type fit anything, and so do the parameters of built-in functions.
 
 ```example
-#let apply(f: int -> int, x: int) -> int = f(x)
+#let apply(_ f: int -> int, _ x: int) -> int = f(x)
 #let positive: int -> bool = x => x > 0
 
 #apply(x => x * 2, 3) #positive(-1) #(calc.abs is int -> int) #(((x, y) => x) is int -> int)
@@ -254,7 +258,7 @@ Parameters and results without a type fit anything, and so do the parameters of 
 
 Function types are only written where a type is expected: after the colon of a type hint, after `{is}`, and after the `->` of a return type.
 
-A function defined with `{let}` can also declare the type of its result after `->`, as in `{let area(w: length, h: float) -> length = w * h}`. The result is checked whenever the function returns. See @function:return-types[return types].
+A function defined with `{let}` can also declare the type of its result after `->`, as in `{let area(_ w: length, _ h: float) -> length = w * h}`. The result is checked whenever the function returns. See @function:return-types[return types].
 
 Type hints are evaluated once, when the function is defined. A default value must already match. When the function is called, each argument is converted the way a built-in function's argument of the same type would be. For example, an integer is accepted for a `{float}` and a string for `{content}`. An argument that doesn't match is an error at that argument. For an argument sink such as `{..nums: int}`, the hint applies to each collected argument.
 
@@ -273,7 +277,7 @@ In a `{match}` arm, `{n is int}` fits only values that match exactly. Because `|
 The colon has a different meaning in upstream Typst, where the parameter `{x: 1}` is named and has the default `{1}`. To keep such files working, each file is written in an _edition:_
 
 - In the `typst` edition, a parameter `x: d` is named and has the default `d`. Parameters cannot declare types and `{let}` bindings cannot either. A positional parameter of a function only takes positional arguments.
-- In the `fork` edition, a parameter `x: T` declares the type `T` and `x = d` gives the default `d`, as described above. A call can pass a positional parameter by name, as in `{f(x: 1)}`.
+- In the `fork` edition, a parameter `x: T` declares the type `T` and is named, `_ x: T` is positional, and `x = d` gives the default `d`, as described above. A call can pass a positional parameter by name, as in `{f(x: 1)}`.
 
 Files in @reference:scripting:packages[packages] use the `typst` edition, so that published packages keep working. All other files use the `fork` edition. A comment in the first line of a file overrides this: `// @edition typst` or `// @edition fork`. Everything else means the same in both editions.
 
@@ -283,7 +287,7 @@ The command `typst migrate` rewrites files from the `typst` edition to the `fork
 With a `{type}` declaration, you can define your own type. It consists of the `{type}` keyword, the type's name, and a parameter list that declares the type's _fields._ Calling the type creates an _instance_ of it, which is content and can be placed in the document like any other element.
 
 ```example
-#type point(x: int | float, y: int | float)
+#type point(_ x: int | float, _ y: int | float)
 
 #let p = point(1, 2)
 #p.x, #p.y \
@@ -291,7 +295,7 @@ With a `{type}` declaration, you can define your own type. It consists of the `{
 #(p is point)
 ```
 
-A positional parameter is a required field. A call can also pass it by name, as in `{point(y: 2, x: 1)}`, and one typed as optional, like `{note: str?}`, can be left out and is `{none}` then. Optional fields come after the required ones. A named parameter is an optional field whose value is the default if a call doesn't set it. Fields can have @reference:scripting:type-hints[type hints], which are checked and applied when an instance is created. A type cannot have an argument sink or destructure its parameters. As with other content, `{p.fields()}` returns the fields that were set and `{p.has("x")}` checks for one.
+The fields follow the rules for @reference:scripting:type-hints[parameters]. A positional parameter, like `{_ x: int}` or `{x}`, is a positional field. A call can also pass it by name, as in `{point(y: 2, x: 1)}`. It is required, unless its type is optional, like `{_ note: str?}`; then it can be left out and is `{none}`. Optional positional fields come after the required ones. A named parameter is a named field. A typed one without a default, like `{size: length}`, is required. Any other, like `{note: str?}` or `{fill: color = aqua}`, is optional, and its value is its default, `{none}` for an optional type, if a call doesn't set it. Fields can have @reference:scripting:type-hints[type hints], which are checked and applied when an instance is created. A type cannot have an argument sink or destructure its parameters. As with other content, `{p.fields()}` returns the fields that were set and `{p.has("x")}` checks for one.
 
 The optional body of a type, written as a code block after the fields, defines its scope. Every binding in it can be accessed on the type, and every function in it can be called as a method on an instance, which is then passed as the first argument. Within the body, the type is available under its name.
 
@@ -316,7 +320,7 @@ A `{show}` rule without a selector in the body is the type's _default show rule.
 #badge[New] #badge(fill: yellow)[Beta]
 ```
 
-Like the parameters of an element function, the named fields of a type can be configured with a @reference:styling:set-rules[set rule]. The value of a set rule is checked against the field's type hint. An instance that doesn't set a field takes the value of the innermost set rule or the field's default. Within @reference:context:style-context[context], `{badge.fill}` returns that value. An @reference:styling:unset-rules[unset rule] like `{unset badge(fill)}` switches the set rules for a field off again.
+Like the parameters of an element function, the optional named fields of a type can be configured with a @reference:styling:set-rules[set rule]. The value of a set rule is checked against the field's type hint. An instance that doesn't set a field takes the value of the innermost set rule or the field's default. Within @reference:context:style-context[context], `{badge.fill}` returns that value. An @reference:styling:unset-rules[unset rule] like `{unset badge(fill)}` switches the set rules for a field off again.
 
 ```example
 #type badge(body, fill: color = aqua) {
@@ -407,8 +411,8 @@ A variant can have fields, written as a parameter list after its name like the f
 
 ```example
 #enum shape(
-  circle(radius: length),
-  square(side: length, fill: color = aqua),
+  circle(_ radius: length),
+  square(_ side: length, fill: color = aqua),
   dot,
 ) {
   let width(s) = match s {
@@ -594,10 +598,10 @@ An _optional field access_ `{a?.b}` and an _optional method call_ `{a?.f(x)}` yi
 
 A method that modifies its value, such as `{arr?.push(x)}`, does nothing and does not evaluate its arguments if the chain is skipped. You can't assign through an optional access, as in `{a?.b = 1}`, because a skipped chain has no place to assign to.
 
-In type hints and after `{is}`, a type followed directly by `?` is _optional:_ `{int?}` is short for `{int | none}`. This works in the type hints of parameters, `{let}` bindings, and fields of custom types, and in typed patterns of match arms and of patterns after `{is}`, where it needs no parentheses. Elsewhere, `?` is not an operator.
+In type hints and after `{is}`, a type followed directly by `?` is _optional:_ `{int?}` is short for `{int | none}`. This works in the type hints of parameters, `{let}` bindings, and fields of custom types, and in typed patterns of match arms and of patterns after `{is}`, where it needs no parentheses. A named parameter with an optional type defaults to `{none}`. Elsewhere, `?` is not an operator.
 
 ```example
-#let greet(name: str? = none) = [Hello, #(name ?? "world")!]
+#let greet(name: str?) = [Hello, #(name ?? "world")!]
 #greet() \
 #greet(name: "Anna") \
 #(none is int?) \

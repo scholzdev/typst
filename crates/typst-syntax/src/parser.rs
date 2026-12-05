@@ -1758,6 +1758,7 @@ fn params(p: &mut Parser) {
             // the ones that can be left out must come last.
             match p[param_m].kind() {
                 SyntaxKind::Named | SyntaxKind::Spread => {}
+                SyntaxKind::TypedPattern if !is_labelled(&p[param_m]) => {}
                 SyntaxKind::TypedPattern if is_optional_typed(&p[param_m]) => {
                     optional = true;
                 }
@@ -1765,7 +1766,7 @@ fn params(p: &mut Parser) {
                     p[param_m]
                         .convert_to_error("a required parameter cannot follow an optional one");
                     p[param_m].hint(
-                        "put the optional parameters last, as in `(name: str, age: int?)`",
+                        "put the optional parameters last, as in `(_ name: str, _ age: int?)`",
                     );
                 }
                 _ => {}
@@ -1779,6 +1780,15 @@ fn params(p: &mut Parser) {
         p.expect_closing_delimiter(m, SyntaxKind::RightParen);
     });
     p.wrap(m, SyntaxKind::Params);
+}
+
+/// Whether the typed parameter is marked as positional: `_ x: int`.
+fn is_labelled(node: &SyntaxNode) -> bool {
+    let mut children = node.children().filter(|child| !child.kind().is_trivia());
+    children
+        .next()
+        .is_some_and(|child| child.kind() == SyntaxKind::Underscore)
+        && children.next().is_some_and(|child| child.kind() == SyntaxKind::Ident)
 }
 
 /// Whether the typed parameter is declared optional: `age: int?`.
@@ -1807,10 +1817,25 @@ fn param<'s>(p: &mut Parser<'s>, seen: &mut FxHashSet<&'s str>, sink: &mut bool)
         return;
     }
 
+    // In the fork edition, `_` before the name of a typed parameter makes it
+    // positional: `_ x: int`. Without it, a typed parameter is named.
+    let label = p.edition == Edition::Fork && p.at(SyntaxKind::Underscore) && {
+        let mut lexer = p.lexer.clone();
+        let mut kind = lexer.next().0;
+        while kind.is_trivia() {
+            kind = lexer.next().0;
+        }
+        kind == SyntaxKind::Ident
+    };
+    if label {
+        p.eat();
+    }
+
     // Parses a normal positional parameter or a parameter name.
+    let name = p.marker();
     let was_at_pat = p.at_set(set::PATTERN);
     pattern(p, PatternMode::Binding, seen, Some("parameter"));
-    let typed = declared_type(p, m);
+    let typed = declared_type(p, name);
 
     // Parses a named parameter: `thickness = 12pt`, or `thickness: 12pt` in
     // the typst edition.
@@ -1820,14 +1845,21 @@ fn param<'s>(p: &mut Parser<'s>, seen: &mut FxHashSet<&'s str>, sink: &mut bool)
     };
     if p.eat_if(default) {
         // Recover from bad parameter name.
-        if was_at_pat && p[m].kind() != SyntaxKind::Ident {
-            p[m].expected("identifier");
+        if was_at_pat && p[name].kind() != SyntaxKind::Ident {
+            p[name].expected("identifier");
         }
 
         code_expr(p);
         p.wrap(m, SyntaxKind::Named);
+        if label {
+            p[m].convert_to_error("a parameter with a default is named");
+            p[m].hint("remove the `_`");
+        }
     } else if typed {
         p.wrap(m, SyntaxKind::TypedPattern);
+    } else if label {
+        p[m].convert_to_error("`_` can only mark a typed parameter as positional");
+        p[m].hint("a parameter without a type is already positional");
     }
 }
 

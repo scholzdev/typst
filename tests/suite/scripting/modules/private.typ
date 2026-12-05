@@ -4,7 +4,7 @@
 #private let secret = "hidden"
 #let shown = secret + "!"
 #private let (pa, pb) = (1, 2)
-#private type token(text: str)
+#private type token(_ text: str)
 #private enum color(red, green)
 #let make() = token("t")
 

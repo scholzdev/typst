@@ -76,26 +76,29 @@ use crate::foundations::{
 /// parameters like `x`, named parameters with default values like `x = 1` and
 /// @arguments[argument sinks] like `..rest`. A call passes a named argument
 /// with a colon, as in `f(x: 2)`. Each parameter can also declare its type
-/// after a colon, as in `x: int` or `x: int = 1`. See
-/// @reference:scripting:type-hints[type hints] and, for files written in
-/// upstream Typst's syntax, @reference:scripting:editions[editions].
+/// after a colon. See @reference:scripting:type-hints[type hints] and, for
+/// files written in upstream Typst's syntax,
+/// @reference:scripting:editions[editions].
 ///
-/// A call can pass any parameter by name, also a positional one, as in
-/// `greet(name: "Ada")`. A positional parameter whose type is optional, like
-/// `age: int?`, can be left out and is `{none}` then. Such optional parameters
-/// must come after the required positional ones, because the positional
-/// arguments go to the positional parameters that are not passed by name, in
-/// order.
+/// A parameter with a type is named: `name: str` must be passed as
+/// `greet(name: "Ada")`, while `age: int?` can be left out and is `{none}`
+/// then, and `n: int = 1` has the default `{1}`. A `_` before the name makes a
+/// typed parameter positional, as in `_ name: str`. A call can pass a
+/// positional parameter by position or by name. A positional parameter whose
+/// type is optional, like `_ age: int?`, can be left out. Such optional
+/// parameters must come after the required positional ones, because the
+/// positional arguments go to the positional parameters that are not passed by
+/// name, in order.
 ///
 /// ```example
-/// #let greet(name: str, age: int?) = {
-///   name
+/// #let greet(_ name: str, age: int?, title: str = "") = {
+///   [#title #name]
 ///   if age != none [ (#age)]
 /// }
 ///
 /// #greet("Ada") \
-/// #greet("Ada", 36) \
-/// #greet(age: 41, name: "Alan")
+/// #greet("Ada", age: 36) \
+/// #greet(name: "Alan", title: "Dr.")
 /// ```
 ///
 /// The right-hand side of a function binding is the function body, which can be
@@ -147,8 +150,8 @@ use crate::foundations::{
 /// `{none}` that a body without a value results in.
 ///
 /// ```example
-/// #let scaled(size: length, factor: float) -> length = size * factor
-/// #let initial(name: str) -> str? = {
+/// #let scaled(_ size: length, _ factor: float) -> length = size * factor
+/// #let initial(_ name: str) -> str? = {
 ///   if name == "" { return none }
 ///   name.first()
 /// }
@@ -162,7 +165,7 @@ use crate::foundations::{
 ///
 /// A parameter, binding, or result can also require a function of a certain
 /// shape with a @reference:scripting:type-hints[function type] like
-/// `{int -> bool}`: `{let compose(f: int -> int, g: int -> int) -> int -> int}`.
+/// `{int -> bool}`: `{let compose(_ f: int -> int, _ g: int -> int) -> int -> int}`.
 ///
 /// = Functions that call each other <mutual-recursion>
 /// A function can call itself, and function definitions that directly follow
@@ -392,6 +395,18 @@ impl Func {
                 applied.count() + with.func.applied_positional()
             }
             _ => 0,
+        }
+    }
+
+    /// Whether `.with` applied a named argument with the given name to the
+    /// function.
+    pub fn applies_named(&self, name: &str) -> bool {
+        match &self.inner {
+            FuncInner::With(with) => {
+                with.args.items.iter().any(|arg| arg.name.as_deref() == Some(name))
+                    || with.func.applies_named(name)
+            }
+            _ => false,
         }
     }
 
@@ -783,7 +798,8 @@ impl ParamInfo {
             Self::Closure(info) => match &info.v {
                 ClosureParamInfo::Pos { name, .. } => name.as_deref(),
                 ClosureParamInfo::Sink { name, .. } => name.as_deref(),
-                ClosureParamInfo::Named { name, .. } => Some(name),
+                ClosureParamInfo::Named { name, .. }
+                | ClosureParamInfo::NamedRequired { name, .. } => Some(name),
             },
             Self::Plugin => None,
         }
@@ -820,6 +836,7 @@ impl ParamInfo {
             Self::Closure(info) => matches!(
                 &info.v,
                 ClosureParamInfo::Named { .. }
+                    | ClosureParamInfo::NamedRequired { .. }
                     | ClosureParamInfo::Pos { name: Some(_), by_name: true, .. }
             ),
             Self::Plugin => false,
@@ -840,7 +857,11 @@ impl ParamInfo {
         match self {
             Self::Native(info) => info.required,
             Self::Closure(info) => {
-                matches!(&info.v, ClosureParamInfo::Pos { optional: false, .. })
+                matches!(
+                    &info.v,
+                    ClosureParamInfo::Pos { optional: false, .. }
+                        | ClosureParamInfo::NamedRequired { .. }
+                )
             }
             Self::Plugin => false,
         }
@@ -1045,6 +1066,19 @@ impl Closure {
         params.into_iter().flatten().map(move |param| {
             let hint = hints.next().cloned().flatten();
             let info = match param {
+                ast::Param::Pos(ast::Pattern::Typed(typed)) if typed.named() => {
+                    let name = match typed.pattern() {
+                        ast::Pattern::Normal(ast::Expr::Ident(ident)) => {
+                            ident.get().clone()
+                        }
+                        _ => unreachable!(),
+                    };
+                    if typed.optional() {
+                        ClosureParamInfo::Named { name, default: Value::None, hint }
+                    } else {
+                        ClosureParamInfo::NamedRequired { name, hint }
+                    }
+                }
                 ast::Param::Pos(mut pattern) => {
                     let mut optional = false;
                     if let ast::Pattern::Typed(typed) = pattern {
@@ -1154,6 +1188,8 @@ pub enum ClosureParamInfo {
     Sink { name: Option<EcoString>, hint: Option<Pattern> },
     /// A named parameter with its name and default value.
     Named { name: EcoString, default: Value, hint: Option<Pattern> },
+    /// A named parameter without a default, which a call must pass: `x: int`.
+    NamedRequired { name: EcoString, hint: Option<Pattern> },
 }
 
 impl ClosureParamInfo {
@@ -1162,7 +1198,8 @@ impl ClosureParamInfo {
         match self {
             Self::Pos { hint, .. }
             | Self::Sink { hint, .. }
-            | Self::Named { hint, .. } => hint.as_ref(),
+            | Self::Named { hint, .. }
+            | Self::NamedRequired { hint, .. } => hint.as_ref(),
         }
     }
 }
