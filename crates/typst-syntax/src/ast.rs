@@ -1509,9 +1509,10 @@ impl<'a> Int<'a> {
     /// values like `9223372036854775808` as integers in the IDE.
     pub fn get(self) -> Result<i64, IntLiteralError<'a>> {
         let (base, digits) = NonDecimalBase::strip_prefix(self.0.leaf_text());
+        let grouped = digits.replace('_', "");
         match base {
-            Some(non_decimal) => i64::from_str_radix(digits, non_decimal.get()),
-            Option::None => digits.parse(),
+            Some(non_decimal) => i64::from_str_radix(&grouped, non_decimal.get()),
+            Option::None => grouped.parse(),
         }
         .map_err(|err| match err.kind() {
             // Only non-decimal integers should encounter this error kind.
@@ -1527,7 +1528,7 @@ impl<'a> Int<'a> {
                 base,
                 max_plus_one: {
                     let base = base.map_or(10, NonDecimalBase::get);
-                    Ok(i64::MAX as u64 + 1) == u64::from_str_radix(digits, base)
+                    Ok(i64::MAX as u64 + 1) == u64::from_str_radix(&grouped, base)
                 },
             },
         })
@@ -1590,7 +1591,12 @@ node! {
 impl Float<'_> {
     /// Get the floating-point value.
     pub fn get(self) -> f64 {
-        self.0.leaf_text().parse().unwrap_or_default()
+        self.0
+            .leaf_text()
+            .as_str()
+            .replace('_', "")
+            .parse()
+            .unwrap_or_default()
     }
 }
 
@@ -1610,7 +1616,7 @@ impl Numeric<'_> {
             .count();
 
         let split = text.len() - count;
-        let value = text[..split].parse().unwrap_or_default();
+        let value = text[..split].replace('_', "").parse().unwrap_or_default();
         let unit = match &text[split..] {
             "pt" => Unit::Pt,
             "mm" => Unit::Mm,

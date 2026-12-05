@@ -1,9 +1,11 @@
 use ecow::{EcoString, eco_format};
 use typst_syntax::{FileId, PathError, RootedPath, Spanned, VirtualPath, VirtualRoot};
 
+use crate::World;
 use crate::diag::{
-    At, HintedStrResult, HintedString, SourceResult, StrResult, bail, error,
+    At, FileError, HintedStrResult, HintedString, SourceResult, StrResult, bail, error,
 };
+use crate::engine::Engine;
 use crate::foundations::{Repr, Str, cast, func, scope, ty};
 
 /// A file system path.
@@ -127,10 +129,10 @@ use crate::foundations::{Repr, Str, cast, func, scope, ty};
 /// within the package.
 ///
 /// = Further operations <further-operations>
-/// For now, the path type's purpose is limited to correctly handling and
-/// transferring paths across files in your project and packages. In the future,
-/// it may enable additional capabilities like checking for the existence of a
-/// file or enumerating files in a directory.
+/// Besides handling and transferring paths across files in your project and
+/// packages, a path can check whether a file exists with
+/// @path.exists[`exists`]. In the future, it may enable additional
+/// capabilities like enumerating files in a directory.
 #[ty(scope, name = "path", since = "0.15.0")]
 #[derive(Debug, Clone, PartialEq, Hash)]
 type RootedPath;
@@ -162,6 +164,28 @@ impl RootedPath {
         path: Spanned<PathOrStr>,
     ) -> SourceResult<RootedPath> {
         path.v.resolve_if_some(path.span.id()).at(path.span)
+    }
+
+    /// Whether a file or directory exists at this path.
+    ///
+    /// The result is updated when the file appears or disappears.
+    ///
+    /// ```example
+    /// #let logo = path("logo.svg")
+    /// #if logo.exists() { image(logo) } else [No logo]
+    /// ```
+    #[func(since = "0.15.0")]
+    pub fn exists(&self, engine: &mut Engine) -> bool {
+        match engine.world.file(self.clone().intern()) {
+            Ok(_) => true,
+            Err(error) => matches!(
+                error,
+                FileError::IsDirectory
+                    | FileError::AccessDenied
+                    | FileError::NotSource
+                    | FileError::InvalidUtf8
+            ),
+        }
     }
 }
 

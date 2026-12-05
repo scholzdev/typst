@@ -124,3 +124,22 @@
 --- datetime-display-insufficient-information eval ---
 // Error: 2-36 failed to format datetime (insufficient information)
 #datetime.today().display("[hour]")
+
+--- datetime-constructor-string eval ---
+#test(datetime("2026-12-04"), datetime(year: 2026, month: 12, day: 4))
+#test(datetime("14:30"), datetime(hour: 14, minute: 30, second: 0))
+#test(datetime("14:30:15"), datetime(hour: 14, minute: 30, second: 15))
+#test(
+  datetime("2026-12-04T14:30"),
+  datetime(year: 2026, month: 12, day: 4, hour: 14, minute: 30, second: 0),
+)
+#test(datetime("2026-12-04 14:30:15").second(), 15)
+
+--- datetime-constructor-string-invalid eval ---
+// Error: 2-24 invalid datetime: `2026-13-04`
+// Hint: 2-24 use a date like `2026-12-04`, a time like `14:30` or `14:30:15`, or both, as in `2026-12-04T14:30`
+#datetime("2026-13-04")
+
+--- datetime-constructor-string-and-components eval ---
+// Error: 2-33 a datetime string cannot be combined with single components
+#datetime("2026-12-04", year: 1)

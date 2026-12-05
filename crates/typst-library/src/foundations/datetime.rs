@@ -228,6 +228,35 @@ impl Datetime {
         }
     }
 
+    /// Parses an ISO 8601 date (`2026-12-04`), time (`14:30` or `14:30:15`)
+    /// or both, separated by `T` or a space.
+    fn parse_iso(text: &str) -> HintedStrResult<Self> {
+        let date = |text: &str| {
+            time::Date::parse(text, format_description!("[year]-[month]-[day]")).ok()
+        };
+        let time = |text: &str| {
+            time::Time::parse(text, format_description!("[hour]:[minute]:[second]"))
+                .or_else(|_| {
+                    time::Time::parse(text, format_description!("[hour]:[minute]"))
+                })
+                .ok()
+        };
+        let parsed = match text.split_once(['T', ' ']) {
+            Some((d, t)) => date(d)
+                .zip(time(t))
+                .map(|(d, t)| Self::Datetime(PrimitiveDateTime::new(d, t))),
+            None if text.contains(':') => time(text).map(Self::Time),
+            None => date(text).map(Self::Date),
+        };
+        match parsed {
+            Some(datetime) => Ok(datetime),
+            None => bail!(
+                "invalid datetime: `{text}`";
+                hint: "use a date like `2026-12-04`, a time like `14:30` or `14:30:15`, or both, as in `2026-12-04T14:30`";
+            ),
+        }
+    }
+
     /// Which kind of variant this datetime stores.
     pub fn kind(&self) -> &'static str {
         match self {
@@ -262,8 +291,21 @@ impl Datetime {
     ///   day: 3,
     /// ).display()
     /// ```
+    ///
+    /// You can also give the datetime as an ISO 8601 string: a date like
+    /// `{"2012-08-03"}`, a time like `{"14:30"}` or `{"14:30:15"}`, or both,
+    /// separated by `T` or a space.
+    ///
+    /// ```example
+    /// #datetime("2012-08-03").display() \
+    /// #datetime("2012-08-03T14:30").display()
+    /// ```
     #[func(constructor, since = "0.5.0")]
     pub fn construct(
+        /// An ISO 8601 date, time or both. Cannot be combined with the
+        /// arguments for single components.
+        #[default]
+        text: Option<Str>,
         /// The year of the datetime.
         #[named]
         year: Option<i32>,
@@ -292,6 +334,19 @@ impl Datetime {
                     eco_format!("the {}, and {tail} arguments", args.join(", "))
                 }
             }
+        }
+
+        if let Some(text) = text {
+            if year.is_some()
+                || month.is_some()
+                || day.is_some()
+                || hour.is_some()
+                || minute.is_some()
+                || second.is_some()
+            {
+                bail!("a datetime string cannot be combined with single components");
+            }
+            return Self::parse_iso(&text);
         }
 
         let time = match (hour, minute, second) {

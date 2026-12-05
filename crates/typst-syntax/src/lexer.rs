@@ -983,6 +983,19 @@ impl Lexer<'_> {
         if ident == "_" { SyntaxKind::Underscore } else { SyntaxKind::Ident }
     }
 
+    /// Eat digits that `digit` accepts, where an underscore between two
+    /// digits groups them, as in `1_000_000`.
+    fn digits(&mut self, digit: fn(&char) -> bool) {
+        loop {
+            self.s.eat_while(|c: char| digit(&c));
+            if self.s.at('_') && self.s.scout(1).is_some_and(|c| digit(&c)) {
+                self.s.eat();
+            } else {
+                break;
+            }
+        }
+    }
+
     /// Lex a single number, either an integer or a float, possibly with a
     /// numeric suffix (`pt`, `deg`, `%`, etc.). Integers may also have a prefix
     /// for binary, octal, or hexadecimal bases, but only base-10 integers can
@@ -1002,9 +1015,9 @@ impl Lexer<'_> {
 
         // Read the initial digits.
         if base == Some(NonDecimalBase::Hex) {
-            self.s.eat_while(char::is_ascii_alphanumeric);
+            self.digits(char::is_ascii_alphanumeric);
         } else {
-            self.s.eat_while(char::is_ascii_digit);
+            self.digits(char::is_ascii_digit);
         }
 
         // Read floating point digits and exponents.
@@ -1019,18 +1032,18 @@ impl Lexer<'_> {
                 && self.s.eat_if('.')
             {
                 is_float = true;
-                self.s.eat_while(char::is_ascii_digit);
+                self.digits(char::is_ascii_digit);
             }
 
             // Read the exponent.
             if !self.s.at("em") && self.s.eat_if(['e', 'E']) {
                 is_float = true;
                 self.s.eat_if(['+', '-']);
-                self.s.eat_while(char::is_ascii_digit);
+                self.digits(char::is_ascii_digit);
             }
         }
 
-        let number = self.s.from(start);
+        let number = &self.s.from(start).replace('_', "");
         let suffix = self.s.eat_while(|c: char| c.is_ascii_alphanumeric() || c == '%');
 
         let mut suffix_result = match suffix {

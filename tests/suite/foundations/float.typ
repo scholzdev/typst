@@ -115,3 +115,8 @@
 #.1E-
 // Error: 2-4 invalid floating point number: `0e`
 #0e
+
+--- float-digit-grouping eval ---
+#test(1_000.5, 1000.5)
+#test(1e1_0, 1e10)
+#test(2_5pt, 25pt)

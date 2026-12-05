@@ -16,3 +16,7 @@
 // Hint: 7-21 in earlier Typst versions, backslashes indicated path separators on Windows
 // Hint: 7-21 this behavior is no longer supported as it is not portable
 #path("to\\file.txt")
+
+--- path-exists eval ---
+#test(path("/assets/text/hello.txt").exists(), true)
+#test(path("/assets/text/missing.txt").exists(), false)

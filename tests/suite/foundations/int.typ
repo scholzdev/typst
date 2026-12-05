@@ -279,3 +279,9 @@
 --- number-invalid-suffix eval ---
 // Error: 2-4 invalid number suffix: `u`
 #1u
+
+--- int-digit-grouping eval ---
+#test(1_000_000, 1000000)
+#test(0xFF_FF, 65535)
+#test(0b1010_1010, 170)
+#test(0o7_7, 63)
