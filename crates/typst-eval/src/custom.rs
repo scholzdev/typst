@@ -4,8 +4,8 @@ use typst_library::foundations::{
     Capturer, CustomBody, CustomField, CustomType, CustomTypeDef, EnumType, EnumTypeDef,
     EnumVariantDef, Func, Pattern, Scope, Type, Value, custom_field_id,
 };
+use typst_syntax::SyntaxNode;
 use typst_syntax::ast::{self, AstNode};
-use typst_syntax::{Span, SyntaxNode};
 
 use crate::binding::check_private;
 use crate::{CapturesVisitor, Eval, Vm};
@@ -14,13 +14,16 @@ use crate::{CapturesVisitor, Eval, Vm};
 /// before the block runs, so that code anywhere in the block can refer to
 /// them, including the declarations themselves and each other. Their fields
 /// and bodies are evaluated where the declarations are.
+///
+/// A declaration is identified by its syntax node, not its span: code from
+/// `eval` has the same detached span everywhere.
 #[derive(Default)]
-pub(crate) struct Declared(Vec<(Span, Type)>);
+pub(crate) struct Declared<'a>(Vec<(&'a SyntaxNode, Type)>);
 
-impl Declared {
+impl<'a> Declared<'a> {
     /// Creates and defines the types and enums declared among the expressions
     /// of a block.
-    pub fn new<'a>(vm: &mut Vm, exprs: impl Iterator<Item = ast::Expr<'a>>) -> Self {
+    pub fn new(vm: &mut Vm, exprs: impl Iterator<Item = ast::Expr<'a>>) -> Self {
         let decls: Vec<_> = exprs
             .filter(|expr| matches!(expr, ast::Expr::TypeDef(_) | ast::Expr::EnumDef(_)))
             .collect();
@@ -37,15 +40,18 @@ impl Declared {
         for (decl, captured) in decls.into_iter().zip(captured) {
             let (name, ty) = create(decl, captured, group);
             vm.define(name, ty.clone());
-            declared.push((decl.span(), ty));
+            declared.push((decl.to_untyped(), ty));
         }
         Self(declared)
     }
 
     /// Evaluates a type or enum declaration of the block.
     pub fn eval(&self, vm: &mut Vm, expr: ast::Expr) -> SourceResult<Value> {
-        let declared =
-            self.0.iter().find(|(span, _)| *span == expr.span()).map(|(_, ty)| ty);
+        let declared = self
+            .0
+            .iter()
+            .find(|(node, _)| std::ptr::eq(*node, expr.to_untyped()))
+            .map(|(_, ty)| ty);
         eval_declaration(vm, expr, declared)?;
         Ok(Value::None)
     }

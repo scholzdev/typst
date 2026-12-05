@@ -30,7 +30,7 @@ impl Eval for ast::Markup<'_> {
 fn eval_markup<'a>(
     vm: &mut Vm,
     exprs: &mut (impl Iterator<Item = ast::Expr<'a>> + Clone),
-    declared: &Declared,
+    declared: &Declared<'a>,
 ) -> SourceResult<Content> {
     let flow = vm.flow.take();
     let mut seq = Vec::with_capacity(exprs.size_hint().1.unwrap_or_default());

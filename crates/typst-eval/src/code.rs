@@ -29,7 +29,7 @@ impl Eval for ast::Code<'_> {
 fn eval_code<'a>(
     vm: &mut Vm,
     exprs: &mut (impl Iterator<Item = ast::Expr<'a>> + Clone),
-    declared: &Declared,
+    declared: &Declared<'a>,
 ) -> SourceResult<Value> {
     let flow = vm.flow.take();
     let mut output = Value::None;
