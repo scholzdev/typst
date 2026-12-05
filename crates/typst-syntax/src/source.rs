@@ -8,7 +8,9 @@ use typst_utils::LazyHash;
 
 use crate::lines::Lines;
 use crate::reparser::reparse;
-use crate::{FileId, LinkedNode, Span, SpanNumber, SubRange, SyntaxNode, parse};
+use crate::{
+    Edition, FileId, LinkedNode, Span, SpanNumber, SubRange, SyntaxNode, parse_edition,
+};
 
 /// A Typst source file containing the full source text, a mapping from byte
 /// indices to lines/columns, and the parsed syntax tree.
@@ -29,13 +31,13 @@ struct SourceInner {
 }
 
 impl Source {
-    /// Create a new source file. This parses the input text and assigns span
-    /// numbers to the parsed tree.
+    /// Create a new source file. This parses the input text in the file's
+    /// [edition](Edition::of) and assigns span numbers to the parsed tree.
     pub fn new(id: FileId, text: impl Into<String>) -> Self {
         let text: String = text.into();
         #[cfg(feature = "timing")]
         let _scope = typst_timing::TimingScope::new("create source");
-        let mut root = parse(&text);
+        let mut root = parse_edition(&text, Edition::of(Some(id), &text));
         root.numberize(id, Span::FULL).unwrap();
         Self(Arc::new(LazyHash::new(SourceInner { id, lines: Lines::new(text), root })))
     }
@@ -96,11 +98,24 @@ impl Source {
     pub fn edit(&mut self, replace: Range<usize>, with: &str) -> Range<usize> {
         let inner = &mut **Arc::make_mut(&mut self.0);
 
+        // An edit of the first line may change the edition annotation, which
+        // can change the meaning of the whole file.
+        let old = inner.lines.text();
+        let in_first_line = !old[..replace.start].contains(['\n', '\r']);
+        let was_annotated = Edition::annotation(old).is_some();
+
         // Update the text and lines.
         inner.lines.edit(replace.clone(), with);
+        let text = inner.lines.text();
+
+        if in_first_line && (was_annotated || Edition::annotation(text).is_some()) {
+            inner.root = parse_edition(text, Edition::of(Some(inner.id), text));
+            inner.root.numberize(inner.id, Span::FULL).unwrap();
+            return 0..text.len();
+        }
 
         // Incrementally reparse the replaced range.
-        reparse(&mut inner.root, inner.lines.text(), replace, with.len())
+        reparse(&mut inner.root, text, replace, with.len())
     }
 
     /// Find the node with the given span.

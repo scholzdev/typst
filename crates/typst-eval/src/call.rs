@@ -1365,17 +1365,20 @@ mod tests {
 
         // Closure with different kinds of params.
         test(s, "#((x, y) => x + z)", &["z"]);
-        test(s, "#((x: y, z) => x + z)", &["y"]);
+        test(s, "#((x = y, z) => x + z)", &["y"]);
         test(s, "#((..x) => x + y)", &["y"]);
-        test(s, "#((x, y: x + z) => x + y)", &["x", "z"]);
+        test(s, "#((x, y = x + z) => x + y)", &["x", "z"]);
         test(s, "#{x => x; x}", &["x"]);
 
         // Type hints are evaluated before the bindings exist.
-        test(s, "#let f(x is y) = x", &["y"]);
-        test(s, "#let f(x is x) = x", &["x"]);
-        test(s, "#((x is y, z is z: f, ..w is x) => w)", &["f", "x", "y", "z"]);
-        test(s, "#let x is y = z", &["y", "z"]);
-        test(s, "#let x is x = 1", &["x"]);
+        test(s, "#let f(x: y) = x", &["y"]);
+        test(s, "#let f(x: x) = x", &["x"]);
+        test(s, "#((x: y, z: z = f, ..w: x) => w)", &["f", "x", "y", "z"]);
+        test(s, "#let x: y = z", &["y", "z"]);
+        test(s, "#let x: x = 1", &["x"]);
+
+        // In the typst edition, a named parameter's default follows a colon.
+        test(s, "// @edition typst\n#((x: y, z) => x + z)", &["y"]);
 
         // So is a return type, before the function's own name is bound.
         test(s, "#let g(x) -> y = x", &["y"]);

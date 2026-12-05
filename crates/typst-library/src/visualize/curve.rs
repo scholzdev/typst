@@ -378,7 +378,7 @@ pub struct CurveCubic {
 /// ```example
 /// // We define a function to show the same shape with
 /// // both closing modes.
-/// #let shape(mode: "smooth") = curve(
+/// #let shape(mode = "smooth") = curve(
 ///   fill: blue.lighten(80%),
 ///   stroke: blue,
 ///   curve.move((0pt, 50pt)),

@@ -291,9 +291,9 @@ When using Typst, you style your documents with @function[functions]. Typically,
   single: true,
   ```
   >>> #let conf(
-  >>>   title: none,
-  >>>   authors: (),
-  >>>   abstract: [],
+  >>>   title = none,
+  >>>   authors = (),
+  >>>   abstract = [],
   >>>   doc,
   >>> ) = {
   >>>   set text(font: "Libertinus Serif", 11pt)

@@ -37,7 +37,7 @@ This one is not:
 Sometimes, you'll want to apply a set rule conditionally. For this, you can use a _set-if_ rule.
 
 ```example
-#let task(body, critical: false) = {
+#let task(body, critical = false) = {
   set text(red) if critical
   [- #body]
 }
@@ -178,7 +178,7 @@ Show-set rules that set properties of the element are switched off, too. Unset r
 Unset rules work the same way for custom types: `{unset badge}` resets all named fields of the type `badge` to their defaults and `{unset badge(fill)}` resets only its fill. Unsetting one type never affects another type or an element.
 
 ```example
-#let type badge(body, fill is color: aqua, inset is length: 3pt) = {
+#let type badge(body, fill: color = aqua, inset: length = 3pt) = {
   show: it => box(fill: it.fill, inset: it.inset, it.body)
 }
 

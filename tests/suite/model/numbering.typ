@@ -1,7 +1,7 @@
 // Test integrated numbering patterns.
 
 --- numbering eval ---
-#let t(pat: "1", step: 1, ..vals) = {
+#let t(pat = "1", step = 1, ..vals) = {
   let num = 0
   for val in vals.pos() {
     if type(val) == int {

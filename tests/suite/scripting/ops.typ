@@ -289,7 +289,7 @@
 #test((add.with(2).with(3))(), 5)
 
 // Make sure that named arguments are overridable.
-#let inc(x, y: 1) = x + y
+#let inc(x, y = 1) = x + y
 #test(inc(1), 2)
 
 #let inc2 = inc.with(y: 2)

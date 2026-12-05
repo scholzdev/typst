@@ -31,7 +31,7 @@
 --- return-in-nested-content-block paged ---
 // Test return with joining and content.
 
-#let f(text, caption: none) = {
+#let f(text, caption = none) = {
   text
   if caption == none [\.#return]
   [, ]

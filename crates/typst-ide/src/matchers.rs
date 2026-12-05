@@ -427,8 +427,8 @@ mod tests {
         test(pos, 12).must_include(["a"]);
         test(pos, 19).must_include(["b", "f"]).must_exclude(["a"]);
 
-        let named = "#let f(a: b) = 1;#let b = 2;";
-        test(named, 15).must_include(["a", "f"]).must_exclude(["b"]);
+        let named = "#let f(a = b) = 1;#let b = 2;";
+        test(named, 16).must_include(["a", "f"]).must_exclude(["b"]);
     }
 
     #[test]

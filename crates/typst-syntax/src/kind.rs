@@ -361,12 +361,12 @@ pub enum SyntaxKind {
     Destructuring,
     /// A pattern with alternatives: `1 | 2 | 3`.
     OrPattern,
-    /// A pattern with a type hint: `x is int`.
+    /// A pattern with a type hint: `x: int`, or `x is int` in a match arm.
     TypedPattern,
     /// A pattern that destructures an instance of a type with fields:
     /// `form.circle(r)`.
     ConstructorPattern,
-    /// A type hint: `is int`.
+    /// A type hint: `: int`, or `is int` in a match arm.
     TypeHint,
     /// An optional type, short for a union with `none`: `int?`.
     OptionalType,

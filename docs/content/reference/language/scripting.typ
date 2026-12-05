@@ -223,11 +223,11 @@ A `{while let}` loop tests the pattern again before each iteration and stops as 
 ```
 
 = Type hints <type-hints>
-A parameter or `{let}` binding can say which values it accepts by following its name with `{is}` and a type pattern.
+A parameter or `{let}` binding can say which values it accepts by following its name with a colon and a type pattern. A named parameter puts its default after the type, as in `{by: length = 1pt}`. A `{let}` binding can declare a type only for a plain name or `{_}`, not when it destructures.
 
 ```example
-#let scale(x is float, by is length: 1pt) = x * by
-#let size is length = scale(2)
+#let scale(x: float, by: length = 1pt) = x * by
+#let size: length = scale(2)
 
 #scale(1, by: 3pt) \
 #size
@@ -241,9 +241,9 @@ A type pattern can be
 - several type patterns joined with `|`, such as `{int | none}`, which matches a value if any of them does,
 - an optional type such as `{int?}`, which is short for `{int | none}`.
 
-A function defined with `{let}` can also declare the type of its result after `->`, as in `{let area(w is length, h is float) -> length = w * h}`. The result is checked whenever the function returns. See @function:return-types[return types].
+A function defined with `{let}` can also declare the type of its result after `->`, as in `{let area(w: length, h: float) -> length = w * h}`. The result is checked whenever the function returns. See @function:return-types[return types].
 
-Type hints are evaluated once, when the function is defined. A default value must already match. When the function is called, each argument is converted the way a built-in function's argument of the same type would be. For example, an integer is accepted for a `{float}` and a string for `{content}`. An argument that doesn't match is an error at that argument. For an argument sink such as `{..nums is int}`, the hint applies to each collected argument.
+Type hints are evaluated once, when the function is defined. A default value must already match. When the function is called, each argument is converted the way a built-in function's argument of the same type would be. For example, an integer is accepted for a `{float}` and a string for `{content}`. An argument that doesn't match is an error at that argument. For an argument sink such as `{..nums: int}`, the hint applies to each collected argument.
 
 The `{is}` operator tests whether a value matches a type pattern exactly, without converting it. `{is not}` negates the test.
 
@@ -256,11 +256,19 @@ The `{is}` operator tests whether a value matches a type pattern exactly, withou
 
 In a `{match}` arm, `{n is int}` fits only values that match exactly. Because `|` separates the arm's alternatives, a union in a match arm needs parentheses: `{n is (int | float)}`. An optional type does not: `{n is int? => ..}`.
 
+== Editions <editions>
+The colon has a different meaning in upstream Typst, where the parameter `{x: 1}` is named and has the default `{1}`. To keep such files working, each file is written in an _edition:_
+
+- In the `typst` edition, a parameter `x: d` is named and has the default `d`. Parameters cannot declare types and `{let}` bindings cannot either.
+- In the `fork` edition, a parameter `x: T` declares the type `T` and `x = d` gives the default `d`, as described above.
+
+Files in @reference:scripting:packages[packages] use the `typst` edition, so that published packages keep working. All other files use the `fork` edition. A comment in the first line of a file overrides this: `// @edition typst` or `// @edition fork`. Everything else, including calls such as `{f(x: 1)}`, means the same in both editions.
+
 = Custom types <custom-types>
 With `{let type}`, you can define your own type. Its parameter list declares the type's _fields._ Calling the type creates an _instance_ of it, which is content and can be placed in the document like any other element.
 
 ```example
-#let type point(x is int | float, y is int | float)
+#let type point(x: int | float, y: int | float)
 
 #let p = point(1, 2)
 #p.x, #p.y \
@@ -286,7 +294,7 @@ The optional body of a type, written as a code block after `{=}`, defines its sc
 A `{show}` rule without a selector in the body is the type's _default show rule._ It is a function that receives the instance and returns what it looks like in the document. It runs with @reference:context[context]. Without a default show rule, an instance shows its representation.
 
 ```example
-#let type badge(body, fill: aqua) = {
+#let type badge(body, fill = aqua) = {
   show: it => box(fill: it.fill, inset: 3pt, it.body)
 }
 
@@ -296,7 +304,7 @@ A `{show}` rule without a selector in the body is the type's _default show rule.
 Like the parameters of an element function, the named fields of a type can be configured with a @reference:styling:set-rules[set rule]. The value of a set rule is checked against the field's type hint. An instance that doesn't set a field takes the value of the innermost set rule or the field's default. Within @reference:context:style-context[context], `{badge.fill}` returns that value. An @reference:styling:unset-rules[unset rule] like `{unset badge(fill)}` switches the set rules for a field off again.
 
 ```example
-#let type badge(body, fill is color: aqua) = {
+#let type badge(body, fill: color = aqua) = {
   show: it => box(fill: it.fill, inset: 3pt, it.body)
 }
 
@@ -310,7 +318,7 @@ A type can also be used in @reference:styling:show-rules[show rules] and as a se
 ```example
 #let type callout(
   body,
-  kind is "info" | "warning": "info",
+  kind: "info" | "warning" = "info",
 ) = {
   show: it => block(stroke: 0.5pt, inset: 4pt, it.body)
 }
@@ -358,7 +366,7 @@ Enums can type the fields of a @reference:scripting:custom-types[custom type], s
 
 ```example
 #let enum kind(info, warning)
-#let type callout(body, kind is kind: kind.info) = {
+#let type callout(body, kind: kind = kind.info) = {
   show: it => block(stroke: 0.5pt, inset: 4pt)[*#it.kind.name:* #it.body]
 }
 
@@ -372,8 +380,8 @@ A variant can have fields, written as a parameter list after its name like the f
 
 ```example
 #let enum shape(
-  circle(radius is length),
-  square(side is length, fill is color: aqua),
+  circle(radius: length),
+  square(side: length, fill: color = aqua),
   dot,
 ) = {
   let width(s) = match s {
@@ -560,7 +568,7 @@ A method that modifies its value, such as `{arr?.push(x)}`, does nothing and doe
 In type hints and after `{is}`, a type followed directly by `?` is _optional:_ `{int?}` is short for `{int | none}`. This works in the type hints of parameters, `{let}` bindings, and fields of custom types, and in typed patterns of match arms and `{if let}`, where it needs no parentheses. Elsewhere, `?` is not an operator.
 
 ```example
-#let greet(name is str?: none) = [Hello, #(name ?? "world")!]
+#let greet(name: str? = none) = [Hello, #(name ?? "world")!]
 #greet() \
 #greet(name: "Anna") \
 #(none is int?) \

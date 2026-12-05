@@ -108,6 +108,11 @@ Parametern, also praktisch jedes Paket. Verstößt gegen Leitlinie 1.
 **B) `is` als Hint-Keyword** (gewählt): `(x is int, size is length: 8pt, ..rest is content)`,
 `let n is int = 5`.
 
+> **Abgelöst durch Editionen.** Inzwischen gilt A in der Edition `fork`: `(x: int, size: length = 8pt,
+> ..rest: content)`, `let n: int = 5`. Die Edition `typst` behält upstreams `x: d` (benannt mit Default);
+> Paketdateien nutzen sie automatisch, sonst entscheidet `// @edition typst|fork` in der ersten Zeile.
+> `x is T` als Parameter gibt es in keiner Edition mehr; `is` bleibt Typtest und Pattern.
+
 Begründung für B:
 1. Kein Konflikt mit bestehender Syntax. `x is T` ist heute ein Syntaxfehler, wird also nicht umgedeutet.
 2. Dasselbe Wort ist der Typtest-Ausdruck (`v is T`) und das Typ-Pattern in `match` (`n is int => ..`).

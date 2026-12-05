@@ -107,7 +107,7 @@ Comparing this against the previous section, you may have noticed that this look
 Many functions that come with Typst have optional named parameters. Our functions can also have them. Let's add a parameter to our function that lets us choose the color of the text. We need to provide a default color in case the parameter isn't given.
 
 ```example
-#let amazed(term, color: blue) = {
+#let amazed(term, color = blue) = {
   text(color, box[✨ #term ✨])
 }
 
@@ -118,7 +118,7 @@ I am #amazed(color: purple)[amazed]!
 Templates now work by wrapping our whole document in a custom function like `amazed`. But wrapping a whole document in a giant function call would be cumbersome! Instead, we can use an "everything" show rule to achieve the same with cleaner code. To write such a show rule, put a colon directly after the show keyword and then provide a function. This function is given the rest of the document as a parameter. The function can then do anything with this content. Since the `amazed` function can be called with a single content argument, we can just pass it by name to the show rule. Let's try it:
 
 ```example
->>> #let amazed(term, color: blue) = {
+>>> #let amazed(term, color = blue) = {
 >>>   text(color, box[✨ #term ✨])
 >>> }
 #show: amazed
@@ -252,8 +252,8 @@ The resulting template function looks like this:
 
 ```typ
 #let conf(
-  authors: (),
-  abstract: [],
+  authors = (),
+  abstract = [],
   doc,
 ) = {
   // Set and show rules from before.
@@ -300,8 +300,8 @@ Another thing that you can do to make applying templates just a bit more elegant
   single: true,
   ```
   >>> #let conf(
-  >>>   authors: (),
-  >>>   abstract: [],
+  >>>   authors = (),
+  >>>   abstract = [],
   >>>   doc,
   >>> ) = {
   >>>   set page(

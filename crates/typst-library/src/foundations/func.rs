@@ -73,8 +73,12 @@ use crate::foundations::{
 /// You can define your own function with a
 /// @reference:scripting:bindings[let binding] that has a parameter list after
 /// the binding's name. The parameter list can contain mandatory positional
-/// parameters, named parameters with default values and
-/// @arguments[argument sinks].
+/// parameters like `x`, named parameters with default values like `x = 1` and
+/// @arguments[argument sinks] like `..rest`. A call passes a named argument
+/// with a colon, as in `f(x: 2)`. Each parameter can also declare its type
+/// after a colon, as in `x: int` or `x: int = 1`. See
+/// @reference:scripting:type-hints[type hints] and, for files written in
+/// upstream Typst's syntax, @reference:scripting:editions[editions].
 ///
 /// The right-hand side of a function binding is the function body, which can be
 /// a block or any other expression. It defines the function's return value and
@@ -92,7 +96,7 @@ use crate::foundations::{
 /// documentation. (An example of this is @array.push).
 ///
 /// ```example
-/// #let alert(body, fill: red) = {
+/// #let alert(body, fill = red) = {
 ///   set text(white)
 ///   set align(center)
 ///   rect(
@@ -125,8 +129,8 @@ use crate::foundations::{
 /// `{none}` that a body without a value results in.
 ///
 /// ```example
-/// #let scaled(size is length, factor is float) -> length = size * factor
-/// #let initial(name is str) -> str? = {
+/// #let scaled(size: length, factor: float) -> length = size * factor
+/// #let initial(name: str) -> str? = {
 ///   if name == "" { return none }
 ///   name.first()
 /// }

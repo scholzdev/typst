@@ -4,7 +4,7 @@
   rect(inset: 0pt, outset: 0pt, fill: luma(200), inner)
 }
 
-#let test-block(cap: "butt", dash: none, adjacent: none, radius: 0pt) = {
+#let test-block(cap = "butt", dash = none, adjacent = none, radius = 0pt) = {
   let adjacent-stroke = if adjacent == none {
     none
   } else {
@@ -25,7 +25,7 @@
   )
 }
 
-#let another-block(cap: "butt", radius: 6pt, adjacent: none) = {
+#let another-block(cap = "butt", radius = 6pt, adjacent = none) = {
   let adjacent-stroke = if adjacent != none {
     adjacent
   } else {

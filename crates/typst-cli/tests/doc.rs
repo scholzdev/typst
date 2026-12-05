@@ -16,7 +16,7 @@ const LIB: &str = r##"/// Signal helpers.
   /// The argument. -> int | float
   x,
   /// A factor.
-  scale is int | float: 1,
+  scale: int | float = 1,
 ) = if x == 0 { 1.0 * scale } else { calc.sin(x) / x * scale }
 
 // Not documented.

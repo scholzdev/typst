@@ -155,7 +155,7 @@
 --- color-components eval ---
 // Test color '.components()' without conversions.
 
-#let test-components(col, ref, has-alpha: true) = {
+#let test-components(col, ref, has-alpha = true) = {
   // Perform an approximate scalar comparison.
   let are-equal((a, b)) = {
     let to-float(x) = if type(x) == angle { x.rad() } else { float(x) }

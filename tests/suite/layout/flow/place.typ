@@ -282,7 +282,7 @@ C
   columns: 2,
 )
 
-#let t(align, scope: "column", n) = place(
+#let t(align, scope = "column", n) = place(
   align,
   float: true,
   scope: scope,

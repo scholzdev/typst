@@ -176,9 +176,9 @@ $ cancel(std.rect()) $
 
 --- recursion-mutual-default eval ---
 // Defaults are evaluated where a function is defined.
-// Error: 19-23 unknown variable `next`
-// Hint: 19-23 `next` is only defined later, on line 3
-#let first(value: next) = value
+// Error: 20-24 unknown variable `next`
+// Hint: 20-24 `next` is only defined later, on line 3
+#let first(value = next) = value
 #let next() = 1
 
 --- recursion-unknown-variable eval ---

@@ -252,46 +252,46 @@ https://example.com/?q=1&lang=de?
 #test(not 1 is str?, true)
 
 --- none-ops-optional-type-let eval ---
-#let x is int? = none
+#let x: int? = none
 #test(x, none)
-#let y is int? = 2
+#let y: int? = 2
 #test(y, 2)
-#let z is float? = 1
+#let z: float? = 1
 #test(z, 1.0)
 
 --- none-ops-optional-type-let-error eval ---
-// Error: 18-21 expected integer or none, found string
-#let x is int? = "s"
+// Error: 16-19 expected integer or none, found string
+#let x: int? = "s"
 
 --- none-ops-optional-type-params eval ---
-#let f(x is int?) = x
+#let f(x: int?) = x
 #test(f(none), none)
 #test(f(1), 1)
-#let g(x is str?: none) = x
+#let g(x: str? = none) = x
 #test(g(), none)
 #test(g(x: "a"), "a")
-#let h = (x is int?) => x ?? 0
+#let h = (x: int?) => x ?? 0
 #test(h(none), 0)
 #test(h(3), 3)
-#let s(..xs is int?) = xs.pos()
+#let s(..xs: int?) = xs.pos()
 #test(s(1, none, 2), (1, none, 2))
 
 --- none-ops-optional-type-params-error eval ---
-#let f(x is int?) = x
+#let f(x: int?) = x
 // Error: 4-7 expected integer or none, found string
 #f("a")
 
 --- none-ops-optional-type-named-error eval ---
-#let g(x is str?: none) = x
+#let g(x: str? = none) = x
 // Error: 7-8 expected string or none, found integer
 #g(x: 1)
 
 --- none-ops-optional-type-default-error eval ---
-// Error: 19-20 expected string or none, found integer
-#let g(x is str?: 1) = x
+// Error: 18-19 expected string or none, found integer
+#let g(x: str? = 1) = x
 
 --- none-ops-optional-type-custom eval ---
-#let type box(fill is color?, stroke is length?: none) = {
+#let type box(fill: color?, stroke: length? = none) = {
   let filled(b) = b.fill != none
 }
 #test(box(none).fill, none)
@@ -300,7 +300,7 @@ https://example.com/?q=1&lang=de?
 #test(box(red, stroke: 1pt).filled(), true)
 
 --- none-ops-optional-type-custom-error eval ---
-#let type box(fill is color?, stroke is length?: none)
+#let type box(fill: color?, stroke: length? = none)
 // Error: 6-7 expected color or none, found integer
 #box(1)
 

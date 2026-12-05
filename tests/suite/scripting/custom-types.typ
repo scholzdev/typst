@@ -1,7 +1,7 @@
 // Test custom types defined with `let type`.
 
 --- custom-type-basic eval ---
-#let type point(x is int | float, y is int | float)
+#let type point(x: int | float, y: int | float)
 #let a = point(1, 2)
 #test(a.x, 1)
 #test(a.y, 2)
@@ -32,7 +32,7 @@
 #test([a] is point, false)
 
 --- custom-type-named-fields eval ---
-#let type callout(body, kind is "info" | "warning": "info")
+#let type callout(body, kind: "info" | "warning" = "info")
 #let c = callout[Hi]
 #test(c.body, [Hi])
 #test(c.has("kind"), false)
@@ -40,7 +40,7 @@
 #test(callout(kind: "warning")[Hi].kind, "warning")
 
 --- custom-type-unset-field eval ---
-#let type callout(body, kind: "info")
+#let type callout(body, kind = "info")
 // Error: 14-18 field "kind" in callout is not known at this point
 #callout[Hi].kind
 
@@ -50,19 +50,19 @@
 #point(1, 2).z
 
 --- custom-type-hint-mismatch eval ---
-#let type point(x is int, y is int)
+#let type point(x: int, y: int)
 // Error: 11-14 expected integer, found string
 #point(1, "a")
 
 --- custom-type-hint-convert eval ---
-#let type scaled(factor is float)
+#let type scaled(factor: float)
 #test(scaled(2).factor, 2.0)
 #test(type(scaled(2).factor), float)
 
 --- custom-type-default-hint-mismatch eval ---
-// Error: 34-35 expected length, found integer
-// Hint: 34-35 a length needs a unit - did you mean 5pt?
-#let type spaced(size is length: 5)
+// Error: 33-34 expected length, found integer
+// Hint: 33-34 a length needs a unit - did you mean 5pt?
+#let type spaced(size: length = 5)
 
 --- custom-type-missing-field eval ---
 #let type point(x, y)
@@ -75,7 +75,7 @@
 #point(1, 2, 3)
 
 --- custom-type-named-not-positional eval ---
-#let type callout(body, kind: "info")
+#let type callout(body, kind = "info")
 // Error: 15-24 unexpected argument
 #callout([a], "warning")
 
@@ -149,7 +149,7 @@
 --- custom-type-identity-captures eval ---
 // A definition with different captured values yields different types.
 #let make(default) = {
-  let type point(x, y: default)
+  let type point(x, y = default)
   point
 }
 #test(make(1) == make(1), true)
@@ -173,13 +173,13 @@
 
 --- custom-type-recursive-field eval ---
 #let type point(x, y)
-#let type line(start is point, end is point)
+#let type line(start: point, end: point)
 #let l = line(point(0, 0), point(1, 1))
 #test(l.end.x, 1)
 
 --- custom-type-recursive-field-mismatch eval ---
 #let type point(x, y)
-#let type line(start is point, end is point)
+#let type line(start: point, end: point)
 // Error: 7-8 expected point, found integer
 #line(1, point(1, 1))
 
@@ -203,7 +203,7 @@
 #point(1, 2)
 
 --- custom-type-default-show paged ---
-#let type badge(body, fill: aqua) = {
+#let type badge(body, fill = aqua) = {
   show: it => box(fill: it.fill, inset: 3pt, it.body)
 }
 #badge[A] #badge(fill: yellow)[B]

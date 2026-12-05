@@ -142,12 +142,19 @@ fn match_arm_bodies_are_not_wrapped() {
 fn type_hints_on_parameters() {
     check(
         80,
-        "#let f(x is float:1,..args is int)=x\n#let add=(x is int,y is int)=>x+y\n#let k(x is \"left\"|\"right\")=x",
+        "#let f(x:float=1,..args:int)=x\n#let add=(x:int,y:int)=>x+y\n#let k(x : \"left\"|\"right\")=x\n#let g(a=1,b = 2)=a",
         "\
-#let f(x is float: 1, ..args is int) = x
-#let add = (x is int, y is int) => x + y
-#let k(x is \"left\" | \"right\") = x
+#let f(x: float = 1, ..args: int) = x
+#let add = (x: int, y: int) => x + y
+#let k(x: \"left\" | \"right\") = x
+#let g(a = 1, b = 2) = a
 ",
+    );
+    check(80, "#let n:int?=none", "#let n: int? = none\n");
+    check(
+        80,
+        "// @edition typst\n#let f(x:1,y : 2)=x",
+        "// @edition typst\n#let f(x: 1, y: 2) = x\n",
     );
 }
 
@@ -203,8 +210,8 @@ fn type_definitions() {
     check(80, "#let   type  point( x ,y )", "#let type point(x, y)\n");
     check(
         80,
-        "#let type point(x is int,y is int,label:none)",
-        "#let type point(x is int, y is int, label: none)\n",
+        "#let type point(x:int,y:int,label=none)",
+        "#let type point(x: int, y: int, label = none)\n",
     );
     check(
         80,
@@ -218,12 +225,12 @@ fn type_definitions() {
     );
     check(
         30,
-        "#let type callout(body, kind is \"info\" | \"warning\": \"info\")",
+        "#let type callout(body, kind: \"info\" | \"warning\" = \"info\")",
         "\
 #let type callout(
   body,
-  kind is \"info\"
-    | \"warning\": \"info\",
+  kind: \"info\"
+    | \"warning\" = \"info\",
 )
 ",
     );
@@ -266,8 +273,8 @@ fn enum_definitions() {
     );
     check(
         80,
-        "#let enum form(circle( r is length ),dot)",
-        "#let enum form(circle(r is length), dot)\n",
+        "#let enum form(circle( r : length ),dot)",
+        "#let enum form(circle(r: length), dot)\n",
     );
     check(80, "#let enum = 1", "#let enum = 1\n");
 }
@@ -276,23 +283,23 @@ fn enum_definitions() {
 fn enum_payload_variants() {
     check(
         50,
-        "#let enum form(kreis(r is length),rechteck(b is length,h is length:1cm),leer)",
+        "#let enum form(kreis(r:length),rechteck(b:length,h:length=1cm),leer)",
         "\
 #let enum form(
-  kreis(r is length),
-  rechteck(b is length, h is length: 1cm),
+  kreis(r: length),
+  rechteck(b: length, h: length = 1cm),
   leer,
 )
 ",
     );
     check(
         30,
-        "#let enum form(rechteck(breite is length, hoehe is length: 1cm))",
+        "#let enum form(rechteck(breite: length, hoehe: length = 1cm))",
         "\
 #let enum form(
   rechteck(
-    breite is length,
-    hoehe is length: 1cm,
+    breite: length,
+    hoehe: length = 1cm,
   ),
 )
 ",
@@ -391,13 +398,13 @@ fn none_operators() {
     check(80, "#{a?.b.c?.d(1,2)}", "#{ a?.b.c?.d(1, 2) }\n");
     check(
         80,
-        "#let f(x is int?,y is (int|str)?:none)=x is int? or y is not str?",
-        "#let f(x is int?, y is (int | str)?: none) = x is int? or y is not str?\n",
+        "#let f(x:int?,y:(int|str)?=none)=x is int? or y is not str?",
+        "#let f(x: int?, y: (int | str)? = none) = x is int? or y is not str?\n",
     );
     check(
         80,
-        "#let x is color?=none\n#let type box(fill is color?:none)\n#match v{n is int?=>n,_=>0}",
-        "#let x is color? = none\n#let type box(fill is color?: none)\n#match v { n is int? => n, _ => 0 }\n",
+        "#let x:color?=none\n#let type box(fill:color?=none)\n#match v{n is int?=>n,_=>0}",
+        "#let x: color? = none\n#let type box(fill: color? = none)\n#match v { n is int? => n, _ => 0 }\n",
     );
     check(
         30,
@@ -410,20 +417,20 @@ fn none_operators() {
 fn return_types() {
     check(
         80,
-        "#let area(b is length,h is length)->length=b*h\n#let f(x)  ->  int?=x\n#let g()->\"a\"|\"b\"={\"a\"}",
+        "#let area(b:length,h:length)->length=b*h\n#let f(x)  ->  int?=x\n#let g()->\"a\"|\"b\"={\"a\"}",
         "\
-#let area(b is length, h is length) -> length = b * h
+#let area(b: length, h: length) -> length = b * h
 #let f(x) -> int? = x
 #let g() -> \"a\" | \"b\" = { \"a\" }
 ",
     );
     check(
         40,
-        "#let rectangle-area(width is length, height is length) -> length = width * height",
+        "#let rectangle-area(width: length, height: length) -> length = width * height",
         "\
 #let rectangle-area(
-  width is length,
-  height is length,
+  width: length,
+  height: length,
 ) -> length = width * height
 ",
     );

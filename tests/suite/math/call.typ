@@ -114,22 +114,22 @@ $
 #check($args(a-b)$, "arguments(sequence([a], [−], [b]))")
 
 --- math-call-named-no-expr eval ---
-#let func(m: none) = m
+#let func(m = none) = m
 // Error: 10 expected expression
 $ func(m: ) $
 
 --- math-call-named-duplicate eval ---
-#let func(my: none) = my
+#let func(my = none) = my
 // Error: 15-17 duplicate argument: my
 $ func(my: a, my: b) $
 
 --- math-call-named-shorthand-clash-1 eval ---
-#let func(m: none) = m
+#let func(m = none) = m
 // Error: 18-21 unexpected argument
 $func(m: =) func(m:=)$
 
 --- math-call-named-shorthand-clash-2 eval ---
-#let func(m: none) = m
+#let func(m = none) = m
 // Error: 41-45 unexpected argument
 $func(m::) func(m: :=) func(m:: =) func(m::=)$
 
@@ -139,7 +139,7 @@ $func(m::) func(m: :=) func(m:: =) func(m::=)$
 $ func(_: a) $
 
 --- math-call-named-single-char-error eval ---
-#let func(m: none) = m
+#let func(m = none) = m
 // Error: 8-13 unexpected argument
 $ func(m : a) $
 
@@ -214,7 +214,7 @@ $func(...)$
 --- math-call-named-spread-override eval ---
 // Test named argument overriding with the spread operator.
 #let check(it, s) = test(it.body.text, repr(s))
-#let func(a: 1, b: 1) = (a: a, b: b)
+#let func(a = 1, b = 1) = (a: a, b: b)
 #let dict = (a: 2, b: 2)
 #let args = arguments(a: 3, b: 3)
 #check($func()$, (a: 1, b: 1))

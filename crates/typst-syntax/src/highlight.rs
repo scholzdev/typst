@@ -535,19 +535,21 @@ mod tests {
         );
 
         test(
-            "#let f(x is int) = x is not none | str",
+            "#let f(x: int = 1) = x is not none | str",
             &[
                 (0..1, Keyword),
                 (1..4, Keyword),
                 (5..6, Function),
                 (6..7, Punctuation),
-                (9..11, Keyword),
-                (15..16, Punctuation),
-                (17..18, Operator),
-                (21..23, Keyword),
-                (24..27, Keyword),
-                (28..32, Keyword),
-                (33..34, Operator),
+                (8..9, Punctuation),
+                (14..15, Operator),
+                (16..17, Number),
+                (17..18, Punctuation),
+                (19..20, Operator),
+                (23..25, Keyword),
+                (26..29, Keyword),
+                (30..34, Keyword),
+                (35..36, Operator),
             ],
         );
 

@@ -2147,16 +2147,16 @@ mod tests {
     /// Set rules on custom types complete their settable fields.
     #[test]
     fn test_autocomplete_custom_type_set_rule() {
-        let text = "#let type callout(body, kind: \"info\")\n#set callout()";
+        let text = "#let type callout(body, kind = \"info\")\n#set callout()";
         test(text, -2).must_include(["kind"]).must_exclude(["body"]);
-        test("#let type callout(body, kind: \"info\")\n#set ", -1)
+        test("#let type callout(body, kind = \"info\")\n#set ", -1)
             .must_include(["callout"]);
     }
 
     /// Unset rules on custom types complete the type and its settable fields.
     #[test]
     fn test_autocomplete_custom_type_unset_rule() {
-        let def = "#let type callout(body, kind: \"info\", size: 1pt)\n";
+        let def = "#let type callout(body, kind = \"info\", size = 1pt)\n";
         test(format!("{def}#unset callout()").as_str(), -2)
             .must_include(["kind", "size"])
             .must_exclude(["body"]);
@@ -2174,7 +2174,7 @@ mod tests {
     /// Get rules on custom types complete their settable fields.
     #[test]
     fn test_autocomplete_custom_type_get_rule() {
-        let text = "#let type callout(body, kind: \"info\")\n#context callout.";
+        let text = "#let type callout(body, kind = \"info\")\n#context callout.";
         test(text, -1).must_include(["kind"]).must_exclude(["body"]);
     }
 
@@ -2228,7 +2228,7 @@ mod tests {
         }
     }
 
-    const PUNKT: &str = "#let type punkt(x is int | float, y is int | float) = {
+    const PUNKT: &str = "#let type punkt(x: int | float, y: int | float) = {
   /// The distance to the origin.
   let length(p) = calc.sqrt(p.x * p.x + p.y * p.y)
   let origin = punkt(0, 0)
@@ -2266,16 +2266,16 @@ mod tests {
         let text = format!("{PUNKT}  let dist(p, q) = q.\n}}");
         test_after(&text, "q.").must_exclude(["x", "y", "length"]);
 
-        let text = format!("{PUNKT}  let dist(p, q is punkt) = q.\n}}");
+        let text = format!("{PUNKT}  let dist(p, q: punkt) = q.\n}}");
         test_after(&text, "q.").must_include(["x", "y", "length"]);
 
-        let text = format!("{PUNKT}}}\n#let f(q is punkt) = q.");
+        let text = format!("{PUNKT}}}\n#let f(q: punkt) = q.");
         test_after(&text, "q.").must_include(["x", "y", "length"]);
 
-        let text = format!("{PUNKT}}}\n#let f(q, r is punkt: none) = r.x");
+        let text = format!("{PUNKT}}}\n#let f(q, r: punkt = none) = r.x");
         test_after(&text, "r.x").must_include(["x", "y", "length"]);
 
-        let text = format!("{PUNKT}}}\n#let f(q is int) = q.");
+        let text = format!("{PUNKT}}}\n#let f(q: int) = q.");
         test_after(&text, "q.").must_exclude(["x", "y", "length"]);
     }
 
@@ -2314,11 +2314,11 @@ mod tests {
     #[test]
     fn test_autocomplete_type_def_instance_imported() {
         for text in [
-            "#import \"typen.typ\": punkt\n#let f(q is punkt) = q.",
-            "#import \"typen.typ\": *\n#let f(q is punkt) = q.",
-            "#import \"typen.typ\"\n#let f(q is typen.punkt) = q.",
-            "#import \"typen.typ\" as t\n#let f(q is t.punkt) = q.",
-            "#import \"typen.typ\": punkt as p\n#let f(q is p) = q.",
+            "#import \"typen.typ\": punkt\n#let f(q: punkt) = q.",
+            "#import \"typen.typ\": *\n#let f(q: punkt) = q.",
+            "#import \"typen.typ\"\n#let f(q: typen.punkt) = q.",
+            "#import \"typen.typ\" as t\n#let f(q: t.punkt) = q.",
+            "#import \"typen.typ\": punkt as p\n#let f(q: p) = q.",
         ] {
             let res = test_imported(text, "q.");
             res.must_include(["x", "y", "length", "fields"])
@@ -2328,7 +2328,7 @@ mod tests {
                 .must_apply_as("length()${}");
         }
 
-        test_imported("#import \"typen.typ\"\n#let f(q is punkt) = q.", "q.")
+        test_imported("#import \"typen.typ\"\n#let f(q: punkt) = q.", "q.")
             .must_exclude(["x", "length"]);
     }
 
@@ -2342,17 +2342,17 @@ mod tests {
             "(punkt | none)",
             "(none | (auto | punkt)) | int",
         ] {
-            let text = format!("{PUNKT}}}\n#let f(q is {hint}) = q.");
+            let text = format!("{PUNKT}}}\n#let f(q: {hint}) = q.");
             test_after(&text, "q.").must_include(["x", "y", "length"]);
         }
 
-        let text = format!("{PUNKT}}}\n#let f(r is punkt | none: none) = r.");
+        let text = format!("{PUNKT}}}\n#let f(r: punkt | none = none) = r.");
         test_after(&text, "r.").must_include(["x", "y", "length"]);
 
-        let text = "#import \"typen.typ\"\n#let f(q is typen.punkt | none) = q.";
+        let text = "#import \"typen.typ\"\n#let f(q: typen.punkt | none) = q.";
         test_imported(text, "q.").must_include(["x", "y", "length"]);
 
-        let text = format!("{PUNKT}}}\n#let f(q is int | str) = q.");
+        let text = format!("{PUNKT}}}\n#let f(q: int | str) = q.");
         test_after(&text, "q.").must_exclude(["x", "y", "length"]);
     }
 
@@ -2362,7 +2362,7 @@ mod tests {
     fn test_autocomplete_type_def_instance_several() {
         let text = format!(
             "{PUNKT}}}\n#let type kreis(x, r) = {{ let area(k) = k.r }}\n\
-             #let f(q is punkt | kreis) = q."
+             #let f(q: punkt | kreis) = q."
         );
         let res = test_after(&text, "q.");
         res.must_include(["x", "y", "r", "length", "area"]);
@@ -2400,18 +2400,18 @@ mod tests {
     fn test_autocomplete_type_def_instance_optional() {
         for hint in ["punkt?", "(punkt)?", "(punkt | int)?", "punkt? | int"] {
             for access in ["q.", "q?."] {
-                let text = format!("{PUNKT}}}\n#let f(q is {hint}) = {access}");
+                let text = format!("{PUNKT}}}\n#let f(q: {hint}) = {access}");
                 test_after(&text, access).must_include(["x", "y", "length"]);
             }
         }
 
-        let text = format!("{PUNKT}}}\n#let f(r is punkt?: none) = r?.");
+        let text = format!("{PUNKT}}}\n#let f(r: punkt? = none) = r?.");
         test_after(&text, "r?.").must_include(["x", "y", "length"]);
 
-        let text = format!("{PUNKT}  let near(p, q is punkt?) = q?.\n}}");
+        let text = format!("{PUNKT}  let near(p, q: punkt?) = q?.\n}}");
         test_after(&text, "q?.").must_include(["x", "y", "length"]);
 
-        let text = format!("{PUNKT}}}\n#let f(q is int?) = q?.");
+        let text = format!("{PUNKT}}}\n#let f(q: int?) = q?.");
         test_after(&text, "q?.").must_exclude(["x", "y", "length"]);
     }
 
@@ -2849,8 +2849,7 @@ mod tests {
 
     #[test]
     fn test_autocomplete_type_hint() {
-        let source =
-            "#let f(x is \"left\" | \"right\" | none, size is length: 1pt) = x\n";
+        let source = "#let f(x: \"left\" | \"right\" | none, size: length = 1pt) = x\n";
         test(format!("{source}#f()").as_str(), -2)
             .must_include(["\"left\"", "\"right\"", "none"])
             .must_exclude(["auto"]);
@@ -2863,17 +2862,21 @@ mod tests {
             .with_source("lib.typ", crate::tests::EXAMPLE_CLOSURE);
         let res = test(&world, -2);
         res.must_include(["forest", "tree"]);
-        res.at("forest").must_have_detail("More trees.");
-        res.at("tree").must_have_detail("Tree with three slashes.");
+        res.at("forest")
+            .must_have_detail("forest = rgb(\"#123\")\n\nMore trees.");
+        res.at("tree")
+            .must_have_detail("tree = 1\n\nTree with three slashes.");
     }
 
     #[test]
     fn test_autocomplete_user_function_params_in_dead_code() {
-        let source = "#let f(x is int, b is length: 1pt, h is float: 2.0) = x\n";
+        let source = "#let f(x: int, b: length = 1pt, h: float = 2.0) = x\n";
         let res = test(format!("{source}#if false {{ f() }}").as_str(), -4);
         res.must_include(["b", "h", "integer"]);
-        res.at("b").must_have_detail("length").must_apply_as("b: ${}");
-        res.at("h").must_have_detail("float");
+        res.at("b")
+            .must_have_detail("b: length = 1pt")
+            .must_apply_as("b: ${}");
+        res.at("h").must_have_detail("h: float = 2.0");
 
         // Arguments that are already given are left out.
         test(format!("{source}#if false {{ f(1, b: 1pt, ) }}").as_str(), -4)
@@ -2883,16 +2886,16 @@ mod tests {
 
     #[test]
     fn test_autocomplete_user_function_param_docs_and_types() {
-        let source = "#let f(\n  /// The width.\n  w is length: 1pt,\n) = w\n";
+        let source = "#let f(\n  /// The width.\n  w: length = 1pt,\n) = w\n";
         test(format!("{source}#f()").as_str(), -2)
             .at("w")
-            .must_have_detail("length\n\nThe width.");
+            .must_have_detail("w: length = 1pt\n\nThe width.");
     }
 
     #[test]
     fn test_autocomplete_param_values_from_hints() {
-        let source = "#let f(art is \"info\" | \"warn\": \"info\", note is str?: none, \
-                      size is length | auto: auto, flag is bool: false) = none\n";
+        let source = "#let f(art: \"info\" | \"warn\" = \"info\", note: str? = none, \
+                      size: length | auto = auto, flag: bool = false) = none\n";
         for (live, call) in [(true, "#f(ARG: )"), (false, "#if false { f(ARG: ) }")] {
             let at = if live { -2 } else { -4 };
             let doc = |arg: &str| format!("{source}{}", call.replace("ARG", arg));
@@ -2918,7 +2921,7 @@ mod tests {
 
     #[test]
     fn test_autocomplete_positional_value_from_hint() {
-        let source = "#let f(art is \"info\" | \"warn\", n is int) = none\n";
+        let source = "#let f(art: \"info\" | \"warn\", n: int) = none\n";
         test(format!("{source}#if false {{ f() }}").as_str(), -4)
             .must_include(["\"info\"", "\"warn\"", "integer"]);
         test(format!("{source}#if false {{ f(\"info\", ) }}").as_str(), -4)
@@ -2928,8 +2931,7 @@ mod tests {
 
     #[test]
     fn test_autocomplete_let_type_constructor_from_hint() {
-        let source =
-            "#let type punkt(x is int, y is int)\n#let f(p is punkt?: none) = p\n";
+        let source = "#let type punkt(x: int, y: int)\n#let f(p: punkt? = none) = p\n";
         for (doc, at) in [
             (format!("{source}#f(p: )"), -2),
             (format!("{source}#if false {{ f(p: ) }}"), -4),
@@ -2943,7 +2945,7 @@ mod tests {
     #[test]
     fn test_autocomplete_let_type_fields() {
         let source =
-            "#let type meldung(text is str, art is \"info\" | \"fehler\": \"info\")\n";
+            "#let type meldung(text: str, art: \"info\" | \"fehler\" = \"info\")\n";
         for (doc, at) in [
             (format!("{source}#meldung(\"a\", art: )"), -2),
             (format!("{source}#if false {{ meldung(art: ) }}"), -4),
@@ -2968,28 +2970,27 @@ mod tests {
 
     #[test]
     fn test_autocomplete_let_type_method_params() {
-        let source = "#let type punkt(x is int, y is int) = {\n  \
-                      let verschoben(p, dx is int, dy is int: 0) = p\n}\n";
-        test(format!("{source}#let f(q is punkt) = q.verschoben(1, )").as_str(), -2)
+        let source = "#let type punkt(x: int, y: int) = {\n  \
+                      let verschoben(p, dx: int, dy: int = 0) = p\n}\n";
+        test(format!("{source}#let f(q: punkt) = q.verschoben(1, )").as_str(), -2)
             .must_include(["dy"])
             .must_exclude(["dx", "p", "integer"]);
     }
 
     #[test]
     fn test_autocomplete_user_function_signature_detail() {
-        let source =
-            "// The area.\n#let area(b is length, h is float) -> length = b * h\n";
+        let source = "// The area.\n#let area(b: length, h: float) -> length = b * h\n";
         test(format!("{source}#ar").as_str(), -1)
             .at("area")
             .must_have_detail("area(b: length, h: float) -> length\n\nThe area.");
 
-        let source = "#let type punkt(x is int, y is int: 0)\n";
+        let source = "#let type punkt(x: int, y: int = 0)\n";
         test(format!("{source}#pu").as_str(), -1)
             .at("punkt")
-            .must_have_detail("punkt(x: int, y: int) -> punkt");
+            .must_have_detail("punkt(x: int, y: int = 0) -> punkt");
 
         let world = TestWorld::new("#import \"lib.typ\": *\n#ar")
-            .with_source("lib.typ", "#let area(b is length, h) -> length = b * h");
+            .with_source("lib.typ", "#let area(b: length, h) -> length = b * h");
         test(&world, -1)
             .at("area")
             .must_have_detail("area(b: length, h) -> length");
@@ -3002,7 +3003,7 @@ mod tests {
 
     const ART: &str = "#let enum art(info, warnung, fehler) = {\n  \
                        let ernst(a) = a != art.info\n  \
-                       let stufe(a, n is int) = n\n}\n";
+                       let stufe(a, n: int) = n\n}\n";
 
     #[test]
     fn test_autocomplete_let_enum_variants() {
@@ -3019,14 +3020,14 @@ mod tests {
         res.at("stufe").must_apply_as("stufe(${})");
 
         // A variant by its type hint, in a function that is never called.
-        test(format!("{ART}#let f(a is art) = a.").as_str(), -1)
+        test(format!("{ART}#let f(a: art) = a.").as_str(), -1)
             .must_include(["ernst", "stufe", "name"])
             .must_exclude(["fields", "func"]);
     }
 
     #[test]
     fn test_autocomplete_let_enum_from_hint() {
-        let source = format!("{ART}#let f(a is art?: none) = a\n");
+        let source = format!("{ART}#let f(a: art? = none) = a\n");
         for (doc, at) in [
             (format!("{source}#f(a: )"), -2),
             (format!("{source}#if false {{ f(a: ) }}"), -4),
@@ -3037,7 +3038,7 @@ mod tests {
         }
 
         // Fields of a type defined with `let type`, in set rules too.
-        let source = format!("{ART}#let type meldung(body, art is art: art.info)\n");
+        let source = format!("{ART}#let type meldung(body, art: art = art.info)\n");
         for (doc, at) in [
             (format!("{source}#set meldung(art: )"), -2),
             (format!("{source}#if false {{ set meldung(art: ) }}"), -4),
@@ -3046,15 +3047,15 @@ mod tests {
         }
 
         // An enum from another file.
-        let world = TestWorld::new("#import \"lib.typ\": *\n#let f(a is art) = a\n#f()")
+        let world = TestWorld::new("#import \"lib.typ\": *\n#let f(a: art) = a\n#f()")
             .with_source("lib.typ", ART);
         test(&world, -2).must_include(["art.info", "art.fehler"]);
     }
 
-    const FORM: &str = "#let enum form(\n  kreis(r is length),\n  \
-                        rechteck(b is length, h is length: 1cm, \
-                        farbe is \"rot\" | \"blau\": \"rot\"),\n  leer,\n) = {\n  \
-                        let flaeche(f) = 0\n  let skaliert(f, faktor is float) = f\n}\n";
+    const FORM: &str = "#let enum form(\n  kreis(r: length),\n  \
+                        rechteck(b: length, h: length = 1cm, \
+                        farbe: \"rot\" | \"blau\" = \"rot\"),\n  leer,\n) = {\n  \
+                        let flaeche(f) = 0\n  let skaliert(f, faktor: float) = f\n}\n";
 
     #[test]
     fn test_autocomplete_let_enum_payload_variants() {
@@ -3062,7 +3063,7 @@ mod tests {
         res.must_include(["kreis", "rechteck", "leer", "flaeche"]);
         res.at("kreis").must_have_detail("form.kreis(r: length) -> form");
         res.at("rechteck").must_have_detail(
-            "form.rechteck(b: length, h: length, farbe: \"rot\" | \"blau\") -> form",
+            "form.rechteck(b: length, h: length = 1cm, farbe: \"rot\" | \"blau\" = \"rot\") -> form",
         );
     }
 
@@ -3094,16 +3095,16 @@ mod tests {
         res.at("flaeche").must_apply_as("flaeche()${}");
 
         // By type hint, in a function that is never called.
-        test(format!("{FORM}#let f(k is form.kreis) = k.").as_str(), -1)
+        test(format!("{FORM}#let f(k: form.kreis) = k.").as_str(), -1)
             .must_include(["r", "flaeche", "func"])
             .must_exclude(["b", "name"]);
-        test(format!("{FORM}#let f(k is form) = k.").as_str(), -1)
+        test(format!("{FORM}#let f(k: form) = k.").as_str(), -1)
             .must_include(["r", "b", "h", "farbe", "name", "skaliert"]);
     }
 
     #[test]
     fn test_autocomplete_let_enum_payload_from_hint() {
-        let source = format!("{FORM}#let f(x is form) = x\n");
+        let source = format!("{FORM}#let f(x: form) = x\n");
         for (doc, at) in
             [(format!("{source}#f()"), -2), (format!("{source}#if false {{ f() }}"), -4)]
         {
@@ -3114,7 +3115,7 @@ mod tests {
         }
 
         // A hint that names one variant.
-        let source = format!("{FORM}#let f(x is form.kreis) = x\n");
+        let source = format!("{FORM}#let f(x: form.kreis) = x\n");
         test(format!("{source}#if false {{ f() }}").as_str(), -4)
             .must_include(["form.kreis"])
             .must_exclude(["form.leer"]);

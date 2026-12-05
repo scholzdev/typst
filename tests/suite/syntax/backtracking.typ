@@ -5,8 +5,8 @@
 
 --- parser-backtracking-param-default-value eval ---
 #{
-  let s = "(x: 1) => x"
-  let pat = "(x: {}) => 1 + x()"
+  let s = "(x = 1) => x"
+  let pat = "(x = {}) => 1 + x()"
   for _ in range(50) {
     s = pat.replace("{}", s)
   }
@@ -26,7 +26,7 @@
 
 --- parser-backtracking-destructuring-whitespace paged ---
 // Test whitespace after memoized part.
-#( (x: () => 1 ) => 1 )
+#( (x = () => 1 ) => 1 )
 //     -------
 //     This is memoized and we want to ensure that whitespace after this
 //     is handled correctly.

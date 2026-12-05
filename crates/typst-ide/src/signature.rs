@@ -295,7 +295,8 @@ impl Signature {
 }
 
 impl SignatureParam {
-    /// The parameter for display, like `size: length`, `..args`, or `_`.
+    /// The parameter for display as it is declared, like `size: length = 1pt`,
+    /// `..args`, or `_`.
     pub fn label(&self) -> EcoString {
         let mut label = EcoString::new();
         if self.variadic {
@@ -306,13 +307,20 @@ impl SignatureParam {
             label.push_str(": ");
             label.push_str(ty);
         }
+        if self.named
+            && let Some(default) = &self.default
+        {
+            label.push_str(" = ");
+            label.push_str(default);
+        }
         label
     }
 
-    /// The detail of a completion for the parameter: its type, followed by
-    /// the summary of its documentation.
+    /// The detail of a completion for the parameter: its declaration if it
+    /// has a type or default, followed by the summary of its documentation.
     pub fn detail(&self) -> Option<EcoString> {
-        join_detail(self.ty.clone(), self.docs.as_ref())
+        let declared = self.ty.is_some() || (self.named && self.default.is_some());
+        join_detail(declared.then(|| self.label()), self.docs.as_ref())
     }
 
     /// The kinds of values the parameter's type hint accepts. Resolves the

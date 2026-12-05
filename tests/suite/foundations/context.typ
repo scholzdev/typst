@@ -52,4 +52,4 @@
 
 --- context-body-is-closure paged ---
 // Regression test since this used to be a hard crash.
-#(context (a: none) => {})
+#(context (a = none) => {})

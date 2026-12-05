@@ -3,6 +3,7 @@
 pub mod ast;
 pub mod package;
 
+mod edition;
 mod highlight;
 mod kind;
 mod lexer;
@@ -15,6 +16,7 @@ mod set;
 mod source;
 mod span;
 
+pub use self::edition::Edition;
 pub use self::highlight::{Tag, highlight, highlight_html};
 pub use self::kind::SyntaxKind;
 pub use self::lexer::{
@@ -25,7 +27,7 @@ pub use self::lines::Lines;
 pub use self::node::{
     Diagnosis, LinkedChildren, LinkedNode, Side, SyntaxDiagnostic, SyntaxNode,
 };
-pub use self::parser::{parse, parse_code, parse_math};
+pub use self::parser::{parse, parse_code, parse_edition, parse_math};
 pub use self::path::{
     FileId, PathError, RealizeError, RootedPath, VirtualPath, VirtualRoot,
     VirtualizeError,

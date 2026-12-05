@@ -132,8 +132,9 @@ einen solchen Fall (laut #1316). Maßnahmen:
 
 ### Phase 2 (später)
 
-- **Typ-Patterns:** `x is int => ...`, `s is str | c is content => ...`. `x: int` geht nicht, weil
-  `(x: int)` schon „Named mit Default `int`“ heißt. Details und Abgleich mit upstreams geplanter
+- **Typ-Patterns:** `x is int => ...`, `s is str | c is content => ...`. In Parametern deklariert
+  `x: int` in der Edition `fork` den Typ, Defaults stehen hinter `=`; die Edition `typst` behält
+  `(x: int)` als „Named mit Default `int`“. Details und Abgleich mit upstreams geplanter
   Typ-Vereinheitlichung: [roadmap/scripting-styling.md](roadmap/scripting-styling.md).
 - **Content-Patterns, das eigentliche Alleinstellungsmerkmal:** Matchen auf Element-Funktionen.
   ```typ

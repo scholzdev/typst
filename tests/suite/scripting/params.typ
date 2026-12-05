@@ -1,6 +1,6 @@
 --- param-underscore-missing-argument eval ---
-// Error: 17-20 missing argument: pattern parameter
-#let f(a: 10) = a() + 1
+// Error: 18-21 missing argument: pattern parameter
+#let f(a = 10) = a() + 1
 #f(a: _ => 5)
 
 --- params-sink-named eval ---
@@ -45,7 +45,7 @@
 --- params-sink-unnamed-empty eval ---
 // Unnamed sink should just ignore any extra arguments.
 #{
-  let f(a, b: 5, ..) = (a, b)
+  let f(a, b = 5, ..) = (a, b)
   test(f(4), (4, 5))
   test(f(10, b: 11), (10, 11))
   test(f(13, 20, b: 12), (13, 12))

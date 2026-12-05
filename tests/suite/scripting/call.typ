@@ -118,7 +118,7 @@
 --- call-args-spread-override eval ---
 // Test standard argument overriding.
 #{
-  let f(style: "normal", weight: "regular") = {
+  let f(style = "normal", weight = "regular") = {
     "(style: " + style + ", weight: " + weight + ")"
   }
 
@@ -131,7 +131,7 @@
 --- call-args-spread-forward eval ---
 // Test multiple calls.
 #{
-  let f(b, c: "!") = b + c
+  let f(b, c = "!") = b + c
   let g(a, ..sink) = a + f(..sink)
   test(g("a", "b", c: "c"), "abc")
 }
@@ -183,7 +183,7 @@
 #foo(a: "1", b: "2", 1, 2, 3, 4, 5, 6)
 
 --- issue-3144-unexpected-arrow eval ---
-#let f(a: 10) = a(1) + 1
+#let f(a = 10) = a(1) + 1
 #test(f(a: _ => 5), 6)
 
 --- issue-3502-space-and-comments-around-destructuring-colon eval ---
@@ -195,7 +195,7 @@
 
 --- issue-3502-space-around-param-colon eval ---
 // Test that a space after a named parameter is permissible.
-#let f( param : v ) = param
+#let f( param = v ) = param
 #test(f( param /* ok */ : 2 ), 2)
 
 --- call-feature-gated eval features() ---

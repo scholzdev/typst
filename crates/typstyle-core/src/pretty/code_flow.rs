@@ -12,22 +12,25 @@ use super::{
 use crate::ext::{BoolExt, StrExt};
 
 impl<'a> PrettyPrinter<'a> {
-    /// Converts a named pair, `name: value`, as found in dicts, arguments, and patterns.
+    /// Converts a named pair, `name: value`, as found in dicts, arguments, and patterns,
+    /// or a named parameter, `name: type = value`.
     pub(super) fn convert_named(
         &'a self,
         ctx: Context,
         named: Named<'a>,
     ) -> ArenaDoc<'a> {
         let mut seen_name = false;
-        let has_hint = named.hint().is_some();
+        let has_eq = named.to_untyped().children().any(|c| c.kind() == SyntaxKind::Eq);
         self.convert_flow_like(ctx, named.to_untyped(), |ctx, child| {
             if child.kind() == SyntaxKind::Colon {
                 FlowItem::tight_spaced(self.arena.text(":"))
+            } else if child.kind() == SyntaxKind::Eq {
+                FlowItem::spaced(self.arena.text("="))
             } else if let Some(hint) = child.cast() {
-                FlowItem::spaced(self.convert_type_hint(ctx, hint))
+                self.type_hint_item(ctx, hint)
             } else if let Some(expr) = child.cast() {
                 // name, expr
-                let space_after = seen_name.replace(true) || has_hint;
+                let space_after = seen_name.replace(true) || has_eq;
                 FlowItem::spaced_before(self.convert_expr(ctx, expr), space_after)
             } else if let Some(pattern) = child.cast() {
                 // pattern
@@ -70,7 +73,7 @@ impl<'a> PrettyPrinter<'a> {
             if child.kind() == SyntaxKind::Dots {
                 FlowItem::spaced_tight(self.arena.text(".."))
             } else if let Some(hint) = child.cast() {
-                FlowItem::spaced(self.convert_type_hint(ctx, hint))
+                self.type_hint_item(ctx, hint)
             } else if let Some(expr) = child.cast() {
                 // expr, sink_ident, sink_expr
                 FlowItem::tight_spaced(self.convert_expr(ctx, expr))

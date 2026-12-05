@@ -94,7 +94,7 @@
 #{
   let x = 5
   let g() = {
-    let f(x, y: x) = x + y
+    let f(x, y = x) = x + y
     f
   }
 
@@ -160,7 +160,7 @@
 --- closure-named-args-basic eval ---
 // Named arguments.
 #{
-  let greet(name, birthday: false) = {
+  let greet(name, birthday = false) = {
     if birthday { "Happy Birthday, " } else { "Hey, " } + name + "!"
   }
 
@@ -176,11 +176,11 @@
 #let f((a, b), ..c) = (a, b, c)
 #test(f((1, 2), 3, 4), (1, 2, (3, 4)))
 
-#let f((k: a, b), c: 3, (d,)) = (a, b, c, d)
+#let f((k: a, b), c = 3, (d,)) = (a, b, c, d)
 #test(f((k: 1, b: 2), (4,)), (1, 2, 3, 4))
 
 // Error: 8-14 expected identifier, found destructuring pattern
-#let f((a, b): 0) = none
+#let f((a, b) = 0) = none
 
 // Error: 10-19 expected pattern, found array
 #let f(..(a, b: c)) = none
@@ -193,17 +193,17 @@
 #let f(x, x) = none
 
 --- closure-body-multiple-expressions eval ---
-// Error: 21 expected comma
-// Error: 22-23 expected pattern, found integer
-// Error: 24-25 unexpected plus
-// Error: 26-27 expected pattern, found integer
-#let f = (x: () => 1 2 + 3) => 4
+// Error: 22 expected comma
+// Error: 23-24 expected pattern, found integer
+// Error: 25-26 unexpected plus
+// Error: 27-28 expected pattern, found integer
+#let f = (x = () => 1 2 + 3) => 4
 
 --- closure-param-duplicate-mixed eval ---
 // Error: 14-15 duplicate parameter: a
-// Error: 23-24 duplicate parameter: b
-// Error: 35-36 duplicate parameter: b
-#let f(a, b, a: none, b: none, c, b) = none
+// Error: 24-25 duplicate parameter: b
+// Error: 37-38 duplicate parameter: b
+#let f(a, b, a = none, b = none, c, b) = none
 
 --- closure-param-duplicate-spread eval ---
 // Error: 13-14 duplicate parameter: a
@@ -211,20 +211,20 @@
 
 --- closure-pattern-bad-string eval ---
 // Error: 7-14 expected pattern, found string
-#((a, "named": b) => none)
+#((a, "named" = b) => none)
 
 --- closure-let-pattern-bad-string eval ---
 // Error: 10-15 expected pattern, found string
-#let foo("key": b) = key
+#let foo("key" = b) = key
 
 --- closure-param-keyword eval ---
 // Error: 10-14 expected pattern, found `none`
 // Hint: 10-14 keyword `none` is not allowed as an identifier; try `none_` instead
-#let foo(none: b) = key
+#let foo(none = b) = key
 
 --- closure-param-named-underscore eval ---
 // Error: 10-11 expected identifier, found underscore
-#let foo(_: 3) = none
+#let foo(_ = 3) = none
 
 --- issue-non-atomic-closure paged ---
 // Ensure that we can't have non-atomic closures.

@@ -104,10 +104,10 @@
 
 --- enum-type-hints eval ---
 #let enum art(info, warnung, fehler)
-#let severity(a is art) = a.name
-#let maybe(a is art?: none) = a
-#let either(a is art | str) = a
-#let pick(n is int) -> art = if n == 0 { art.info } else { art.fehler }
+#let severity(a: art) = a.name
+#let maybe(a: art? = none) = a
+#let either(a: art | str) = a
+#let pick(n: int) -> art = if n == 0 { art.info } else { art.fehler }
 
 #test(severity(art.warnung), "warnung")
 #test(maybe(), none)
@@ -115,19 +115,19 @@
 #test(either("x"), "x")
 #test(either(art.fehler), art.fehler)
 #test(pick(1), art.fehler)
-#let x is art = art.info
+#let x: art = art.info
 #test(x, art.info)
 
 --- enum-type-hint-mismatch eval ---
 #let enum art(info)
-#let severity(a is art) = a
+#let severity(a: art) = a
 // Error: 11-17 expected art, found string
 #severity("info")
 
 --- enum-type-hint-other-enum eval ---
 #let enum art(info)
 #let enum other(info)
-#let severity(a is art) = a
+#let severity(a: art) = a
 // Error: 11-21 expected art, found other
 #severity(other.info)
 
@@ -180,7 +180,7 @@
 
 --- enum-type-let-type-field paged ---
 #let enum art(info, warnung, fehler)
-#let type meldung(body, art is art: art.info) = {
+#let type meldung(body, art: art = art.info) = {
   show: it => [#it.art.name: #it.body]
 }
 
@@ -197,7 +197,7 @@
 
 --- enum-type-let-type-field-context paged empty ---
 #let enum art(info, fehler)
-#let type meldung(body, art is art: art.info)
+#let type meldung(body, art: art = art.info)
 #context test(meldung.art, art.info)
 #set meldung(art: art.fehler)
 #context test(meldung.art, art.fehler)
@@ -206,7 +206,7 @@
 
 --- enum-type-let-type-field-mismatch eval ---
 #let enum art(info)
-#let type meldung(body, art is art: art.info)
+#let type meldung(body, art: art = art.info)
 // Error: 19-25 expected art, found string
 #set meldung(art: "info")
 

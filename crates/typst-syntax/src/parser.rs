@@ -6,34 +6,48 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use typst_utils::defer;
 
 use crate::set::{SyntaxSet, syntax_set};
-use crate::{Lexer, SyntaxKind, SyntaxMode, SyntaxNode, ast, set};
+use crate::{Edition, Lexer, SyntaxKind, SyntaxMode, SyntaxNode, ast, set};
 
 // Picked by gut feeling.
 const MAX_DEPTH: u32 = 256;
 
-/// Parses a source file as top-level markup.
+/// Parses a source file as top-level markup in the edition that its first
+/// line selects, or else in the default edition.
+///
+/// To parse a file in a package, use [`parse_edition`] with
+/// [`Edition::of`], as [`Source::new`](crate::Source::new) does.
 pub fn parse(text: &str) -> SyntaxNode {
+    parse_edition(text, Edition::of(None, text))
+}
+
+/// Parses a source file as top-level markup in the given edition.
+pub fn parse_edition(text: &str, edition: Edition) -> SyntaxNode {
     #[cfg(feature = "timing")]
     let _scope = typst_timing::TimingScope::new("parse");
-    let mut p = Parser::new(text, 0, SyntaxMode::Markup);
+    let mut p = Parser::new(text, 0, SyntaxMode::Markup, edition);
+    p.check_annotation();
     markup_exprs(&mut p, true, syntax_set!(End));
     p.finish_into(SyntaxKind::Markup)
 }
 
-/// Parses top-level code.
+/// Parses top-level code in the edition that its first line selects, or else
+/// in the default edition.
 pub fn parse_code(text: &str) -> SyntaxNode {
     #[cfg(feature = "timing")]
     let _scope = typst_timing::TimingScope::new("parse code");
-    let mut p = Parser::new(text, 0, SyntaxMode::Code);
+    let mut p = Parser::new(text, 0, SyntaxMode::Code, Edition::of(None, text));
+    p.check_annotation();
     code_exprs(&mut p, syntax_set!(End));
     p.finish_into(SyntaxKind::Code)
 }
 
-/// Parses top-level math.
+/// Parses top-level math in the edition that its first line selects, or else
+/// in the default edition.
 pub fn parse_math(text: &str) -> SyntaxNode {
     #[cfg(feature = "timing")]
     let _scope = typst_timing::TimingScope::new("parse math");
-    let mut p = Parser::new(text, 0, SyntaxMode::Math);
+    let mut p = Parser::new(text, 0, SyntaxMode::Math, Edition::of(None, text));
+    p.check_annotation();
     math_exprs(&mut p, syntax_set!(End));
     p.finish_into(SyntaxKind::Math)
 }
@@ -66,11 +80,12 @@ fn markup_exprs(p: &mut Parser, mut at_start: bool, stop_set: SyntaxSet) {
 pub(super) fn reparse_markup(
     text: &str,
     range: Range<usize>,
+    edition: Edition,
     at_start: &mut bool,
     nesting: &mut usize,
     top_level: bool,
 ) -> Option<Vec<SyntaxNode>> {
-    let mut p = Parser::new(text, range.start, SyntaxMode::Markup);
+    let mut p = Parser::new(text, range.start, SyntaxMode::Markup, edition);
     *at_start |= p.had_newline();
     while !p.end() && p.current_start() < range.end {
         // If not top-level and at a new RightBracket, stop the reparse.
@@ -810,8 +825,12 @@ fn code_primary(p: &mut Parser, atomic: bool) {
 
 /// Reparses a full content or code block. This only succeeds if the new block
 /// contains balanced delimiters.
-pub(super) fn reparse_block(text: &str, range: Range<usize>) -> Option<SyntaxNode> {
-    let mut p = Parser::new(text, range.start, SyntaxMode::Code);
+pub(super) fn reparse_block(
+    text: &str,
+    range: Range<usize>,
+    edition: Edition,
+) -> Option<SyntaxNode> {
+    let mut p = Parser::new(text, range.start, SyntaxMode::Code, edition);
     assert!(p.at(SyntaxKind::LeftBracket) || p.at(SyntaxKind::LeftBrace));
     block(&mut p);
     (p.balanced && p.prev_end() == range.end)
@@ -873,19 +892,19 @@ fn let_binding(p: &mut Parser, m: Marker) {
         if p.directly_at(SyntaxKind::LeftParen) {
             params(p);
             closure = true;
-        } else if binding_type_hint(p, m2, false) {
+        } else if declared_type(p, m2) {
             p.wrap(m2, SyntaxKind::TypedPattern);
         }
     } else if p.eat_if(SyntaxKind::Ident) {
         if p.directly_at(SyntaxKind::LeftParen) {
             params(p);
             closure = true;
-        } else if binding_type_hint(p, m2, false) {
+        } else if declared_type(p, m2) {
             p.wrap(m2, SyntaxKind::TypedPattern);
         }
     } else {
         pattern(p, PatternMode::Binding, &mut FxHashSet::default(), None);
-        if binding_type_hint(p, m2, false) {
+        if declared_type(p, m2) {
             p.wrap(m2, SyntaxKind::TypedPattern);
         }
         other = true;
@@ -1673,7 +1692,7 @@ fn param<'s>(p: &mut Parser<'s>, seen: &mut FxHashSet<&'s str>, sink: &mut bool)
         if p.at_set(set::PATTERN_LEAF) {
             let leaf = p.marker();
             pattern_leaf(p, PatternMode::Binding, seen, Some("parameter"));
-            binding_type_hint(p, leaf, false);
+            declared_type(p, leaf);
         }
         p.wrap(m, SyntaxKind::Spread);
         if mem::replace(sink, true) {
@@ -1685,10 +1704,15 @@ fn param<'s>(p: &mut Parser<'s>, seen: &mut FxHashSet<&'s str>, sink: &mut bool)
     // Parses a normal positional parameter or a parameter name.
     let was_at_pat = p.at_set(set::PATTERN);
     pattern(p, PatternMode::Binding, seen, Some("parameter"));
-    let hinted = binding_type_hint(p, m, false);
+    let typed = declared_type(p, m);
 
-    // Parses a named parameter: `thickness: 12pt`.
-    if p.eat_if(SyntaxKind::Colon) {
+    // Parses a named parameter: `thickness = 12pt`, or `thickness: 12pt` in
+    // the typst edition.
+    let default = match p.edition {
+        Edition::Typst => SyntaxKind::Colon,
+        Edition::Fork => SyntaxKind::Eq,
+    };
+    if p.eat_if(default) {
         // Recover from bad parameter name.
         if was_at_pat && p[m].kind() != SyntaxKind::Ident {
             p[m].expected("identifier");
@@ -1696,36 +1720,66 @@ fn param<'s>(p: &mut Parser<'s>, seen: &mut FxHashSet<&'s str>, sink: &mut bool)
 
         code_expr(p);
         p.wrap(m, SyntaxKind::Named);
-    } else if hinted {
+    } else if typed {
         p.wrap(m, SyntaxKind::TypedPattern);
     }
 }
 
-/// Parses the type hint of a `let` binding, parameter or match pattern, if
-/// there is one: `is int`. The pattern starting at the marker must be an
-/// identifier or `_`. Returns whether there was a hint.
-fn binding_type_hint(p: &mut Parser, pattern: Marker, atomic: bool) -> bool {
+/// Parses the declared type of a parameter or `let` binding, if there is one:
+/// `: int`. Only the fork edition has declared types. The pattern starting at
+/// the marker must be an identifier or `_`. Returns whether there was a type.
+fn declared_type(p: &mut Parser, pattern: Marker) -> bool {
+    if p.at(SyntaxKind::Is) {
+        let m = p.marker();
+        type_hint(p, SyntaxKind::Is, false);
+        let hint = match p.edition {
+            Edition::Fork => "declare it with a colon instead, as in `x: int`",
+            Edition::Typst => "only the fork edition can declare types, as in `x: int`",
+        };
+        p[m].convert_to_error("`is` cannot declare a type");
+        p[m].hint(hint);
+        return false;
+    }
+
+    if p.edition != Edition::Fork || !p.at(SyntaxKind::Colon) {
+        return false;
+    }
+
+    let valid = matches!(p[pattern].kind(), SyntaxKind::Ident | SyntaxKind::Underscore);
+    let m = p.marker();
+    type_hint(p, SyntaxKind::Colon, false);
+    if !valid {
+        p[m].convert_to_error("a type can only be declared for an identifier or `_`");
+    }
+    true
+}
+
+/// Parses the type hint of a match pattern, if there is one: `is int`. The
+/// pattern starting at the marker must be an identifier or `_`. Returns
+/// whether there was a hint.
+fn pattern_type_hint(p: &mut Parser, pattern: Marker) -> bool {
     if !p.at(SyntaxKind::Is) {
         return false;
     }
 
     let valid = matches!(p[pattern].kind(), SyntaxKind::Ident | SyntaxKind::Underscore);
     let m = p.marker();
-    type_hint(p, atomic);
+    type_hint(p, SyntaxKind::Is, true);
     if !valid {
         p[m].convert_to_error("a type hint must follow an identifier or `_`");
     }
     true
 }
 
-/// Parses a type hint: `is int`.
+/// Parses a type hint that starts with the given token: `: int` for a
+/// declared type, `is int` in a match pattern.
 ///
 /// An atomic hint stops before `|`, which matters where `|` separates
 /// alternatives. Otherwise, the hint can be a union and stops before
 /// operators that bind more loosely, like `=`.
-fn type_hint(p: &mut Parser, atomic: bool) {
+fn type_hint(p: &mut Parser, start: SyntaxKind, atomic: bool) {
     let m = p.marker();
-    p.assert(SyntaxKind::Is);
+    p.assert(start);
     let min_prec = if atomic { 0 } else { ast::BinOp::Union.precedence() };
     type_expr(p, atomic, min_prec);
     p.wrap(m, SyntaxKind::TypeHint);
@@ -1878,7 +1932,7 @@ fn single_pattern<'s>(
     }
 
     // The hint is atomic so that `|` still separates alternatives.
-    if mode == PatternMode::Match && binding_type_hint(p, m, true) {
+    if mode == PatternMode::Match && pattern_type_hint(p, m) {
         p.wrap(m, SyntaxKind::TypedPattern);
     }
 }
@@ -2147,6 +2201,8 @@ struct Parser<'s> {
     /// hint or after `is`. Every delimited group but parentheses resets it
     /// through [`Self::with_nl_mode`].
     in_type: bool,
+    /// The edition the text is written in.
+    edition: Edition,
 }
 
 /// A single token returned from the lexer with a cached [`SyntaxKind`] and a
@@ -2242,7 +2298,7 @@ impl IndexMut<Marker> for Parser<'_> {
 /// Creating/Consuming the parser and getting info about the current token.
 impl<'s> Parser<'s> {
     /// Create a new parser starting from the given text offset and syntax mode.
-    fn new(text: &'s str, offset: usize, mode: SyntaxMode) -> Self {
+    fn new(text: &'s str, offset: usize, mode: SyntaxMode, edition: Edition) -> Self {
         let mut lexer = Lexer::new(text, mode);
         lexer.jump(offset);
         let nl_mode = AtNewline::Continue;
@@ -2259,7 +2315,27 @@ impl<'s> Parser<'s> {
             depth: 0,
             arrow_ends_expr: false,
             in_type: false,
+            edition,
         }
+    }
+
+    /// Warns about an edition annotation with an unknown name in the first
+    /// line. Must be called before anything is parsed.
+    fn check_annotation(&mut self) {
+        let Some(Err(name)) = Edition::annotated(self.text) else { return };
+        let Some(node) = self.nodes.first_mut() else { return };
+        if node.kind() != SyntaxKind::LineComment {
+            return;
+        }
+        node.warn(eco_format!(
+            "unknown edition `{name}`, using `{}` instead",
+            self.edition
+        ));
+        let names: Vec<_> = Edition::ALL
+            .iter()
+            .map(|edition| eco_format!("`{edition}`"))
+            .collect();
+        node.hint(eco_format!("the known editions are {}", names.join(" and ")));
     }
 
     /// Consume the parser, yielding the full vector of parsed [`SyntaxNode`]s.

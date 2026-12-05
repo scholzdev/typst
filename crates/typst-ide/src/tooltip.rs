@@ -423,7 +423,7 @@ mod tests {
 
     #[test]
     fn test_tooltip_unset_custom_type() {
-        let text = "#let type note(body, /// The kind.\nkind is str: \"info\")\n\
+        let text = "#let type note(body, /// The kind.\nkind: str = \"info\")\n\
                     #unset note(kind)";
         test(text, -3, Side::After).must_be_text("The kind.\n\n`kind: str`");
     }
@@ -566,7 +566,7 @@ mod tests {
     fn test_tooltip_private_function() {
         let text = "/// Doubles.\n#private let double(x) = 2 * x\n#double(1)";
         test(text, -5, Side::After).must_be_text("Doubles.\n\n`private double(x)`");
-        let text = "#private let twice(x is int) -> int = 2 * x\n#twice(1)";
+        let text = "#private let twice(x: int) -> int = 2 * x\n#twice(1)";
         test(text, -5, Side::After).must_be_text("`private twice(x: int) -> int`");
     }
 
@@ -611,8 +611,8 @@ mod tests {
               /// The argument. -> int | float
               x,
               /// A factor.
-              scale is int | float: 1,
-              ..rest is str,
+              scale: int | float = 1,
+              ..rest: str,
             ) = calc.sin(x) / x * scale
         ";
         let world = TestWorld::new("#import \"lib.typ\"\n#lib.sinc(1, scale: 2)")
@@ -626,7 +626,7 @@ mod tests {
 
     #[test]
     fn test_tooltip_user_function_types_without_docs() {
-        let lib = "#let scaled(x is length, factor: 2) = x * factor";
+        let lib = "#let scaled(x: length, factor = 2) = x * factor";
         let world = TestWorld::new("#import \"lib.typ\"\n#lib.scaled(1pt)")
             .with_source("lib.typ", lib);
         test(&world, -10, Side::After).must_be_text("`scaled(x: length, factor)`");
@@ -637,8 +637,8 @@ mod tests {
         let lib = "
             /// Picks a level.
             /// -> str
-            #let level(x is int) -> \"low\" | \"high\" | none = none
-            #let twice(x is float) -> float = 2 * x
+            #let level(x: int) -> \"low\" | \"high\" | none = none
+            #let twice(x: float) -> float = 2 * x
         ";
         let world = TestWorld::new("#import \"lib.typ\"\n#lib.level(1)\n#lib.twice(1)")
             .with_source("lib.typ", lib);
@@ -662,12 +662,12 @@ mod tests {
 
     #[test]
     fn test_tooltip_let_enum_payload() {
-        let text = "/// Shapes.\n#let enum form(\n  /// A circle.\n  kreis(r is length),\n  \
-                    rechteck(b, h: 1cm),\n  leer,\n)\n";
+        let text = "/// Shapes.\n#let enum form(\n  /// A circle.\n  kreis(r: length),\n  \
+                    rechteck(b, h = 1cm),\n  leer,\n)\n";
         test(format!("{text}#form.kreis").as_str(), -2, Side::After)
             .must_be_text("A circle.\n\n`form.kreis(r: length) -> form`");
         test(format!("{text}#form.rechteck").as_str(), -2, Side::After)
-            .must_be_text("`form.rechteck(b, h) -> form`");
+            .must_be_text("`form.rechteck(b, h = 1cm) -> form`");
         test(format!("{text}#form").as_str(), -2, Side::After)
             .must_be_text("Shapes.\n\n`enum form(kreis(r), rechteck(b, h), leer)`");
     }

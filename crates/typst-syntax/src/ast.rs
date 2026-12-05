@@ -1856,8 +1856,8 @@ impl<'a> Named<'a> {
         self.0.cast_last()
     }
 
-    /// The expression after `is` in a named parameter's type hint: `length`
-    /// in `size is length: 8pt`.
+    /// The declared type of a named parameter: `length` in
+    /// `size: length = 8pt`.
     pub fn hint(self) -> Option<Expr<'a>> {
         self.0.try_cast_first::<TypeHint>().map(TypeHint::expr)
     }
@@ -1913,8 +1913,7 @@ impl<'a> Spread<'a> {
         self.0.try_cast_first()
     }
 
-    /// The expression after `is` in an argument sink's type hint: `int` in
-    /// `..nums is int`.
+    /// The declared type of an argument sink: `int` in `..nums: int`.
     pub fn hint(self) -> Option<Expr<'a>> {
         self.0.try_cast_first::<TypeHint>().map(TypeHint::expr)
     }
@@ -2380,7 +2379,7 @@ impl<'a> AstNode<'a> for Param<'a> {
 }
 
 impl<'a> Param<'a> {
-    /// The expression after `is` in the parameter's type hint.
+    /// The parameter's declared type.
     pub fn hint(self) -> Option<Expr<'a>> {
         match self {
             Self::Pos(Pattern::Typed(typed)) => Some(typed.hint()),
@@ -2404,7 +2403,7 @@ pub enum Pattern<'a> {
     Destructuring(Destructuring<'a>),
     /// A pattern with alternatives: `1 | 2 | 3`.
     Or(OrPattern<'a>),
-    /// A pattern with a type hint: `x is int`.
+    /// A pattern with a type hint: `x: int`, or `x is int` in a match arm.
     Typed(TypedPattern<'a>),
     /// A pattern that destructures an instance of a type with fields:
     /// `form.circle(r)`.
@@ -2472,7 +2471,7 @@ impl<'a> OrPattern<'a> {
 }
 
 node! {
-    /// A pattern with a type hint: `x is int`.
+    /// A pattern with a type hint: `x: int`, or `x is int` in a match arm.
     struct TypedPattern
 }
 
@@ -2482,7 +2481,7 @@ impl<'a> TypedPattern<'a> {
         self.0.cast_first()
     }
 
-    /// The expression after `is`: `int`.
+    /// The type in the hint: `int`.
     pub fn hint(self) -> Expr<'a> {
         self.0.cast_last::<TypeHint>().expr()
     }
@@ -2507,13 +2506,13 @@ impl<'a> ConstructorPattern<'a> {
 }
 
 node! {
-    /// A type hint: `is int`.
+    /// A type hint: `: int`, or `is int` in a match arm.
     struct TypeHint
 }
 
 impl<'a> TypeHint<'a> {
-    /// The expression after `is`, whose value describes the allowed values:
-    /// `int`.
+    /// The expression after `:` or `is`, whose value describes the allowed
+    /// values: `int`.
     pub fn expr(self) -> Expr<'a> {
         self.0.cast_last()
     }

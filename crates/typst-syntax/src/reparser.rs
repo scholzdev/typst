@@ -2,7 +2,8 @@ use std::ops::Range;
 
 use crate::node::{InnerNode, NumberingResult, Unnumberable};
 use crate::{
-    Diagnosis, Span, SyntaxKind, SyntaxNode, parse, reparse_block, reparse_markup,
+    Diagnosis, Edition, Span, SyntaxKind, SyntaxNode, parse_edition, reparse_block,
+    reparse_markup,
 };
 
 /// Refresh the given syntax node with as little parsing as possible.
@@ -20,17 +21,24 @@ pub fn reparse(
     replacement_len: usize,
 ) -> Range<usize> {
     let root_id = root.span().id();
+    let edition = Edition::of(root_id, text);
 
     let mut renumber = true;
     let mut reparsed_range = 0..text.len();
     if let Some(inner) = root.reparse_inner_node_mut()
-        && let Some((range, num_result)) =
-            try_reparse_and_renumber(text, replaced, replacement_len, None, inner, 0)
+        && let Some((range, num_result)) = try_reparse_and_renumber(
+            NewText { text, edition },
+            replaced,
+            replacement_len,
+            None,
+            inner,
+            0,
+        )
     {
         reparsed_range = range;
         renumber = num_result.is_err();
     } else {
-        *root = parse(text);
+        *root = parse_edition(text, edition);
     }
 
     if renumber && let Some(id) = root_id {
@@ -70,7 +78,7 @@ pub fn reparse(
 /// too difficult to include equations as another kind of block, or reparse math
 /// expressions similarly to markup expressions.
 fn try_reparse_and_renumber(
-    text: &str,
+    new: NewText,
     replaced: Range<usize>,
     replacement_len: usize,
     parent_kind: Option<SyntaxKind>,
@@ -94,7 +102,7 @@ fn try_reparse_and_renumber(
 
         // Recursively descend and try to reparse at a lower level.
         if let Some((new_range, mut num_result)) = try_reparse_and_renumber(
-            text,
+            new,
             replaced.clone(),
             replacement_len,
             Some(node_kind),
@@ -118,7 +126,8 @@ fn try_reparse_and_renumber(
         // The child is the innermost block which fully surrounds the text (and
         // hasn't failed at reparsing yet), reparse!
         if child_kind.is_block()
-            && let Some(new_child) = reparse_block(text, new_range.clone())
+            && let Some(new_child) =
+                reparse_block(new.text, new_range.clone(), new.edition)
         {
             let new_desc = new_child.descendants();
             let new_diag = new_child.diagnosis();
@@ -136,7 +145,7 @@ fn try_reparse_and_renumber(
         && matches!(parent_kind, None | Some(SyntaxKind::ContentBlock))
         && let Some(MarkupReparse { newborns, prev_children, new_range }) =
             expand_and_reparse_markup(
-                text,
+                new,
                 replaced,
                 replacement_len,
                 &node.children,
@@ -154,6 +163,13 @@ fn try_reparse_and_renumber(
     }
 }
 
+/// The text after the edit and the edition to read it in.
+#[derive(Copy, Clone)]
+struct NewText<'a> {
+    text: &'a str,
+    edition: Edition,
+}
+
 /// Reparsed markup expressions. We use a struct to avoid ambiguity since the
 /// two [`Range<usize>`] values have different meanings.
 struct MarkupReparse {
@@ -168,7 +184,7 @@ struct MarkupReparse {
 /// Reparse a range of markup expressions, expanding the range exponentially on
 /// each iteration until reparsing succeeds.
 fn expand_and_reparse_markup(
-    text: &str,
+    new: NewText,
     replaced: Range<usize>,
     replacement_len: usize,
     children: &[SyntaxNode],
@@ -228,8 +244,9 @@ fn expand_and_reparse_markup(
 
         // Reparse!
         let reparsed = reparse_markup(
-            text,
+            new.text,
             new_range.clone(),
+            new.edition,
             &mut at_start,
             &mut nesting,
             top_level,
@@ -479,7 +496,7 @@ mod tests {
     use std::ops::Range;
 
     use super::*;
-    use crate::{FileId, Source};
+    use crate::{FileId, Source, parse};
 
     /// How to replace text in the test string.
     enum Edit {
@@ -582,6 +599,30 @@ mod tests {
         test("", Edit::End, "do it", All);
         // Add something at the end:
         test("some content", Edit::After("some content"), " do it", All);
+    }
+
+    /// Test that an edit of the edition annotation reparses the whole file
+    /// and that other edits keep the annotated edition.
+    #[test]
+    fn test_reparse_edition() {
+        use Reparse::*;
+        let text = "// @edition typst\n#let f(x: 1) = x\n\n#let g(y: 2) = y";
+        test(text, Edit::Match("typst"), "fork", All);
+        test(text, Edit::Match("// @edition typst\n"), "", All);
+        test(text, Edit::At(0), "\n", All);
+        test("#let f(x: 1) = x", Edit::At(0), "// @edition typst\n", All);
+        test(
+            text,
+            Edit::Match("x: 1"),
+            "x: 3",
+            Incr("// @edition typst\n#let f(x: 3) = x\n\n"),
+        );
+        test(
+            text,
+            Edit::Match("y: 2"),
+            "y = 2",
+            Incr("#let f(x: 1) = x\n\n#let g(y = 2) = y"),
+        );
     }
 
     /// Test incremental reparsing of markup expressions.
@@ -705,12 +746,7 @@ mod tests {
         test("a\n\n#x?.y b\n\nc", Edit::After("?."), "z", Incr("a\n\n#x?.zy "));
         test("a\n\n#x?.y b\n\nc", Edit::After("#x"), "\\", Incr("a\n\n#x\\?.y b\n\n"));
         test("#{ x }", Edit::After("x"), " ?? 1", Incr("{ x ?? 1 }"));
-        test(
-            "#{ let y is int = 1 }",
-            Edit::After("int"),
-            "?",
-            Incr("{ let y is int? = 1 }"),
-        );
+        test("#{ let y: int = 1 }", Edit::After("int"), "?", Incr("{ let y: int? = 1 }"));
         test(
             "#{ let f(x) = x }",
             Edit::After("(x)"),

@@ -180,7 +180,7 @@ fn test_used_binding() {
     assert_eq!(lint("#let alpha2 = 1\n$alpha2$"), []);
     assert_eq!(lint("#let point = (x: 1)\n$point.x$"), []);
     assert_eq!(lint("#let f(n) = n\n#f(1)"), []);
-    assert_eq!(lint("#let x = 1\n#let g(y: x) = y\n#g()"), []);
+    assert_eq!(lint("#let x = 1\n#let g(y = x) = y\n#g()"), []);
     assert_eq!(lint("#let x = 1\n#for i in range(x) [#i]"), []);
     assert_eq!(lint("#let k = 1\n#match 2 { n if n > k => n, _ => none }"), []);
     assert_eq!(lint("#let t = int\n#match 2 { n is t => n, _ => none }"), []);
@@ -193,7 +193,7 @@ fn test_used_binding() {
     assert_eq!(lint("#let n = (next: none)\n#while let n.next { n = next }"), []);
     assert_eq!(lint("#{ let _x = 1 }"), []);
     assert_eq!(lint("#{ let x = (a: 1); x.a = 2 }"), []);
-    assert_eq!(lint("#let n = 1\n#let type p(x is int: n)\n#p()"), []);
+    assert_eq!(lint("#let n = 1\n#let type p(x: int = n)\n#p()"), []);
     assert_eq!(lint("#let t = int\n#let f(x) -> t = x\n#f(1)"), []);
     assert_eq!(lint("#let type p(x) = {}\n#let f(x) -> p? = none\n#f(1)"), []);
     assert_eq!(lint("#let type p(x) = { let zero = p(0) }\n#p.zero"), []);

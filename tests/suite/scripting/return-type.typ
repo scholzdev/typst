@@ -1,9 +1,9 @@
 // Test return types on functions defined with `let`.
 
 --- return-type eval ---
-#let scaled(size is length, factor is float) -> length = size * factor
+#let scaled(size: length, factor: float) -> length = size * factor
 #test(scaled(2pt, 1.5), 3pt)
-#let double(x is int) -> int = x * 2
+#let double(x: int) -> int = x * 2
 #test(double(3), 6)
 
 --- return-type-converts eval ---
@@ -15,7 +15,7 @@
 #test(as-content(), [text])
 
 --- return-type-explicit-return eval ---
-#let sign(x is int) -> str = {
+#let sign(x: int) -> str = {
   if x < 0 {
     return "negative"
   }
@@ -44,7 +44,7 @@
 #test(parens(none), none)
 
 --- return-type-custom eval ---
-#let type point(x is int, y is int)
+#let type point(x: int, y: int)
 #let origin() -> point = point(0, 0)
 #test(origin() is point, true)
 #let maybe-point(x) -> point? = if x { point(1, 2) }
@@ -52,7 +52,7 @@
 #test(maybe-point(true).y, 2)
 
 --- return-type-recursion eval ---
-#let factorial(n is int) -> int = if n <= 1 { 1 } else { n * factorial(n - 1) }
+#let factorial(n: int) -> int = if n <= 1 { 1 } else { n * factorial(n - 1) }
 #test(factorial(5), 120)
 #let is-even(n) -> bool = if n == 0 { true } else { is-odd(n - 1) }
 #let is-odd(n) -> bool = if n == 0 { false } else { is-even(n - 1) }
@@ -68,9 +68,9 @@
 #test(optional(none), none)
 
 --- return-type-mismatch-body eval ---
-// Error: 48-55 expected length, found string
-// Hint: 48-55 `area` is declared to return `length`
-#let area(b is length, h is float) -> length = "large"
+// Error: 44-51 expected length, found string
+// Hint: 44-51 `area` is declared to return `length`
+#let area(b: length, h: float) -> length = "large"
 #area(1pt, 2.0)
 
 --- return-type-mismatch-body-span eval ---
@@ -133,7 +133,7 @@
 #f()
 
 --- return-type-mismatch-custom eval ---
-#let type point(x is int, y is int)
+#let type point(x: int, y: int)
 // Error: 21-22 expected point, found integer
 // Hint: 21-22 `f` is declared to return `point`
 #let f() -> point = 1

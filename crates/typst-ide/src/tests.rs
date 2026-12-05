@@ -280,10 +280,10 @@ pub const EXAMPLE_CLOSURE: &str = "
 #let foo(
     wood,
     /// Tree with three slashes.
-    tree: 1,
+    tree = 1,
     // More *trees*.
     //
     // More information, $1+2$.
-    forest: rgb(\"#123\"),
+    forest = rgb(\"#123\"),
 ) = (wood * tree, forest)
 ";

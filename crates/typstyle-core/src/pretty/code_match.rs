@@ -109,7 +109,7 @@ impl<'a> PrettyPrinter<'a> {
         })
     }
 
-    /// Converts a pattern with a type hint: `x is int`.
+    /// Converts a pattern with a type hint: `x: int`, or `x is int` in a match arm.
     pub(super) fn convert_typed_pattern(
         &'a self,
         ctx: Context,
@@ -117,7 +117,7 @@ impl<'a> PrettyPrinter<'a> {
     ) -> ArenaDoc<'a> {
         self.convert_flow_like(ctx, typed.to_untyped(), |ctx, child| {
             if let Some(hint) = child.cast() {
-                FlowItem::spaced(self.convert_type_hint(ctx, hint))
+                self.type_hint_item(ctx, hint)
             } else if let Some(pattern) = child.cast() {
                 FlowItem::spaced(self.convert_pattern(ctx, pattern))
             } else {
@@ -126,12 +126,24 @@ impl<'a> PrettyPrinter<'a> {
         })
     }
 
-    /// Converts a type hint: `is int`.
-    pub(super) fn convert_type_hint(
+    /// A type hint as an item of the flow it follows a name in: a declared type,
+    /// `: int`, attaches to the name, while `is int` stands apart.
+    pub(super) fn type_hint_item(
         &'a self,
         ctx: Context,
         hint: TypeHint<'a>,
-    ) -> ArenaDoc<'a> {
-        self.convert_expr_flow(ctx, hint.to_untyped())
+    ) -> FlowItem<'a> {
+        let doc = self.convert_flow_like(ctx, hint.to_untyped(), |ctx, child| {
+            if child.kind() == SyntaxKind::Colon {
+                FlowItem::tight_spaced(self.arena.text(":"))
+            } else if let Some(expr) = child.cast() {
+                FlowItem::spaced(self.convert_expr(ctx, expr))
+            } else {
+                FlowItem::none()
+            }
+        });
+        let declared = hint.to_untyped().children().next().map(SyntaxNode::kind)
+            == Some(SyntaxKind::Colon);
+        if declared { FlowItem::tight_spaced(doc) } else { FlowItem::spaced(doc) }
     }
 }

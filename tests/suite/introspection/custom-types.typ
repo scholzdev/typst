@@ -1,7 +1,7 @@
 // Test introspection of custom types.
 
 --- custom-type-query paged ---
-#let type callout(body, kind is "info" | "warning": "info")
+#let type callout(body, kind: "info" | "warning" = "info")
 #callout[A]
 #callout(kind: "warning")[B]
 #set callout(kind: "warning")
