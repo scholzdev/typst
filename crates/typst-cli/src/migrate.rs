@@ -65,16 +65,24 @@ fn migrate_file(command: &MigrateCommand, path: &Path) -> StrResult<bool> {
     if migration.text == text {
         return Ok(false);
     }
-    let params = match migration.params {
-        1 => "1 parameter".into(),
-        n => format!("{n} parameters"),
+    let count = |n, noun| match n {
+        1 => format!("1 {noun}"),
+        n => format!("{n} {noun}s"),
     };
+    let mut counts = vec![];
+    if migration.params > 0 {
+        counts.push(count(migration.params, "parameter"));
+    }
+    if migration.declarations > 0 {
+        counts.push(count(migration.declarations, "declaration"));
+    }
+    let counts = counts.join(", ");
     if command.check {
-        println!("{name} needs migration ({params})");
+        println!("{name} needs migration ({counts})");
     } else {
         std::fs::write(path, &migration.text)
             .map_err(|err| eco_format!("failed to write {name}: {err}"))?;
-        println!("migrated {name} ({params})");
+        println!("migrated {name} ({counts})");
     }
     Ok(true)
 }

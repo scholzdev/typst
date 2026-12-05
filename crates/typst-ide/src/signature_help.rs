@@ -13,7 +13,7 @@ use crate::signature::{Signature, SignatureParam};
 ///
 /// Works for calls, method calls, and set rules, with the innermost call
 /// winning when calls are nested. The function may be built-in, defined in
-/// Typst, or a type defined with `let type`. A definition in the same file is
+/// Typst, or a type declared with `type`. A definition in the same file is
 /// read from syntax, so this also works in dead code.
 pub fn signature_help(
     world: &dyn IdeWorld,
@@ -41,7 +41,7 @@ pub struct SignatureHelp {
     /// ones. For a method call, without the one that takes the target.
     pub params: Vec<SignatureHelpParam>,
     /// The declared return type, or the types a built-in function returns.
-    /// For a type defined with `let type`, this is the type itself.
+    /// For a type declared with `type`, this is the type itself.
     pub returns: Option<EcoString>,
     /// The index in `params` of the parameter the cursor is at, if any.
     pub active: Option<usize>,
@@ -452,7 +452,7 @@ mod tests {
         assert!(help.params.iter().all(|p| p.name.as_deref() != Some("body")));
         assert_eq!(active_name("#set text(size: ‸)").as_deref(), Some("size"));
 
-        let ty = "#let type meldung(text: str, art: \"info\" | \"fehler\" = \"info\")\n";
+        let ty = "#type meldung(text: str, art: \"info\" | \"fehler\" = \"info\")\n";
         let help = test(&format!("{ty}#set meldung(art: ‸)")).unwrap();
         assert_eq!(
             help.label,
@@ -464,7 +464,7 @@ mod tests {
     #[test]
     fn test_signature_help_content_block() {
         assert_eq!(active_name("#rect(width: 1pt)[‸]").as_deref(), Some("body"));
-        let ty = "#let type karte(titel: str, inhalt: content)\n";
+        let ty = "#type karte(titel: str, inhalt: content)\n";
         assert_eq!(
             active_name(&format!("{ty}#karte(\"a\")[‸]")).as_deref(),
             Some("inhalt")
@@ -478,13 +478,20 @@ mod tests {
     }
 
     #[test]
-    fn test_signature_help_let_type_constructor() {
-        let ty = "#let type punkt(x: int, y: int = 0)\n";
+    fn test_signature_help_type_decl_constructor() {
+        let ty = "#type punkt(x: int, y: int = 0)\n";
         let help = test(&format!("{ty}#punkt(1, ‸)")).unwrap();
         assert_eq!(help.label, "punkt(x: int, y: int = 0) -> punkt");
         assert_eq!(help.returns.as_deref(), Some("punkt"));
         assert_eq!(help.active, None);
         assert_eq!(active(&format!("{ty}#if false {{ punkt(1, y: ‸) }}")), Some(1));
+    }
+
+    #[test]
+    fn test_signature_help_type_decl_hoisted() {
+        let help =
+            test("#let f() = punkt(1, ‸)\n#type punkt(x: int, y: int = 0)").unwrap();
+        assert_eq!(help.label, "punkt(x: int, y: int = 0) -> punkt");
     }
 
     #[test]
@@ -498,7 +505,7 @@ mod tests {
         assert_eq!(test("#text.with(‸)").unwrap().callee, "with");
         assert_eq!(test("#calc.pow(‸)").unwrap().params.len(), 2);
 
-        let ty = "#let type punkt(x: int, y: int) = {\n  \
+        let ty = "#type punkt(x: int, y: int) {\n  \
                   let verschoben(p, dx: int, dy: int = 0) -> punkt = \
                   punkt(p.x + dx, p.y + dy)\n}\n";
         let help = test(&format!("{ty}#punkt(1, 2).verschoben(‸)")).unwrap();
@@ -513,8 +520,8 @@ mod tests {
     }
 
     #[test]
-    fn test_signature_help_let_enum() {
-        let art = "#let enum art(info, fehler) = {\n  \
+    fn test_signature_help_enum_decl() {
+        let art = "#enum art(info, fehler) {\n  \
                    let ernst(a, stufe: int = 0) -> bool = a != art.info\n}\n";
         let help = test(&format!("{art}#let f(a: art?, n: int) = a\n#f(‸)")).unwrap();
         assert_eq!(help.label, "f(a: art?, n: int)");
@@ -527,12 +534,12 @@ mod tests {
         assert_eq!(test(&text).unwrap().label, "ernst(stufe: int = 0) -> bool");
     }
 
-    const FORM: &str = "#let enum form(\n  /// A circle.\n  kreis(r: length),\n  \
-                        rechteck(b: length, h: length = 1cm),\n  leer,\n) = {\n  \
+    const FORM: &str = "#enum form(\n  /// A circle.\n  kreis(r: length),\n  \
+                        rechteck(b: length, h: length = 1cm),\n  leer,\n) {\n  \
                         let skaliert(f, faktor: float = 1.0) -> form = f\n}\n";
 
     #[test]
-    fn test_signature_help_let_enum_variant() {
+    fn test_signature_help_enum_decl_variant() {
         let help = test(&format!("{FORM}#form.rechteck(1pt, ‸)")).unwrap();
         assert_eq!(help.callee, "form.rechteck");
         assert_eq!(help.label, "form.rechteck(b: length, h: length = 1cm) -> form");

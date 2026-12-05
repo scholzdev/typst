@@ -134,18 +134,16 @@ impl Resolver {
                 self.exit();
             }
 
-            Some(ast::Expr::LetBinding(binding)) => {
-                match binding.kind() {
-                    ast::LetBindingKind::Type(def) => self.visit_type_def(def),
-                    ast::LetBindingKind::Enum(def) => {
-                        for params in def.variants().children().filter_map(|v| v.params())
-                        {
-                            self.visit_params(params);
-                        }
-                        self.visit_body(def.name(), def.body());
-                    }
-                    _ => {}
+            // A declaration that is not directly part of a block is not
+            // hoisted, so it defines its name after it.
+            Some(decl @ (ast::Expr::TypeDef(_) | ast::Expr::EnumDef(_))) => {
+                self.visit_declaration(decl);
+                if let Some((name, private)) = declared_name(decl) {
+                    self.define_private(name, Kind::Let, private);
                 }
+            }
+
+            Some(ast::Expr::LetBinding(binding)) => {
                 if let Some(init) = binding.init() {
                     self.visit(init.to_untyped());
                 }
@@ -153,13 +151,7 @@ impl Resolver {
                     self.visit_pattern_exprs(pattern);
                 }
                 for ident in binding.kind().bindings() {
-                    self.define(ident, Kind::Let);
-                    if binding.private()
-                        && let Some(def) =
-                            self.scopes.last_mut().and_then(|s| s.last_mut())
-                    {
-                        def.private = true;
-                    }
+                    self.define_private(ident, Kind::Let, binding.private());
                 }
             }
 
@@ -184,7 +176,7 @@ impl Resolver {
 
             Some(ast::Expr::Binary(expr)) if let Some(pattern) = expr.pattern() => {
                 self.visit(expr.lhs().to_untyped());
-                self.visit_pattern_exprs(pattern);
+                self.visit_is_pattern(pattern);
             }
 
             Some(ast::Expr::Match(expr)) => {
@@ -251,12 +243,26 @@ impl Resolver {
     }
 
     /// Visits the statements of a block, where function definitions that
-    /// directly follow each other can refer to each other.
+    /// directly follow each other can refer to each other and the types and
+    /// enums that the block declares are known everywhere in it.
     fn visit_block(&mut self, node: &SyntaxNode) {
+        for decl in node.children().filter_map(SyntaxNode::cast) {
+            if let Some((name, private)) = declared_name(decl) {
+                self.define_private(name, Kind::Let, private);
+            }
+        }
+
         let mut group = vec![];
         let mut remaining = 0;
         let mut mark = 0;
         for (i, child) in node.children().enumerate() {
+            if let Some(decl @ (ast::Expr::TypeDef(_) | ast::Expr::EnumDef(_))) =
+                child.cast()
+            {
+                self.visit_declaration(decl);
+                continue;
+            }
+
             let is_definition = child.cast::<ast::LetBinding>().is_some_and(|binding| {
                 matches!(binding.kind(), ast::LetBindingKind::Closure(_))
             });
@@ -310,14 +316,34 @@ impl Resolver {
                 }
                 ast::BinOp::Is if let Some(pattern) = binary.pattern() => {
                     self.visit(binary.lhs().to_untyped());
-                    self.visit_pattern_exprs(pattern);
+                    self.visit_is_pattern(pattern);
                     self.define_all(pattern, Kind::Other);
+                    // A constructor pattern only binds its names if its path
+                    // is a type, which is only known at runtime.
+                    if let ast::Pattern::Constructor(_) = pattern
+                        && let Some(scope) = self.scopes.last_mut()
+                    {
+                        for def in scope.iter_mut() {
+                            def.used = true;
+                        }
+                    }
                     return;
                 }
                 _ => {}
             }
         }
         self.visit(condition.to_untyped());
+    }
+
+    /// Visits the pattern after `is`. The names in a constructor pattern are
+    /// arguments if its path turns out to be no type.
+    fn visit_is_pattern(&mut self, pattern: ast::Pattern) {
+        self.visit_pattern_exprs(pattern);
+        if let ast::Pattern::Constructor(constructor) = pattern {
+            for ident in constructor.fields().bindings() {
+                self.refer(ident.get());
+            }
+        }
     }
 
     /// Visits the type hints and constant paths in a pattern, which are
@@ -362,11 +388,22 @@ impl Resolver {
         }
     }
 
-    /// Visits a type definition. Its field hints and defaults are evaluated
-    /// before its body.
-    fn visit_type_def(&mut self, def: ast::TypeDef) {
-        self.visit_params(def.params());
-        self.visit_body(def.name(), def.body());
+    /// Visits a type or enum declaration. Its field hints and defaults are
+    /// evaluated before its body.
+    fn visit_declaration(&mut self, decl: ast::Expr) {
+        match decl {
+            ast::Expr::TypeDef(def) => {
+                self.visit_params(def.params());
+                self.visit_body(def.name(), def.body());
+            }
+            ast::Expr::EnumDef(def) => {
+                for params in def.variants().children().filter_map(|v| v.params()) {
+                    self.visit_params(params);
+                }
+                self.visit_body(def.name(), def.body());
+            }
+            _ => {}
+        }
     }
 
     /// Visits the field hints and defaults of a type or an enum variant.
@@ -414,6 +451,14 @@ impl Resolver {
         self.push(ident.get().clone(), ident.span(), kind);
     }
 
+    /// Defines a name that is private if it was declared with `private`.
+    fn define_private(&mut self, ident: ast::Ident, kind: Kind, private: bool) {
+        self.define(ident, kind);
+        if private && let Some(def) = self.scopes.last_mut().and_then(|s| s.last_mut()) {
+            def.private = true;
+        }
+    }
+
     fn push(&mut self, name: EcoString, span: Span, kind: Kind) {
         if let Some(scope) = self.scopes.last_mut() {
             scope.push(Definition { name, span, kind, private: false, used: false });
@@ -440,5 +485,15 @@ impl Resolver {
                 false
             }
         }
+    }
+}
+
+/// The name that a type or enum declaration defines and whether it is
+/// private.
+fn declared_name(expr: ast::Expr) -> Option<(ast::Ident, bool)> {
+    match expr {
+        ast::Expr::TypeDef(def) => Some((def.name(), def.private())),
+        ast::Expr::EnumDef(def) => Some((def.name(), def.private())),
+        _ => None,
     }
 }

@@ -1,7 +1,7 @@
-// Test enums defined with `let enum`.
+// Test enums declared with `enum`.
 
 --- enum-type-markup paged ---
-#let enum art(info, warnung, fehler) = {
+#enum art(info, warnung, fehler) {
   let label(a) = match a {
     art.info => [Info],
     art.warnung => [Warnung],
@@ -13,7 +13,7 @@
 #art.info, #art.fehler.label(), #art.warnung.name
 
 --- enum-type-basics eval ---
-#let enum art(info, warnung, fehler)
+#enum art(info, warnung, fehler)
 #test(repr(art), "art")
 #test(repr(art.info), "art.info")
 #test(type(art.info), art)
@@ -28,7 +28,7 @@
 #test((art.info, art.fehler).map(a => a.name), ("info", "fehler"))
 
 --- enum-type-is eval ---
-#let enum art(info, warnung)
+#enum art(info, warnung)
 #test(art.info is art, true)
 #test(art.info is art?, true)
 #test(none is art?, true)
@@ -39,23 +39,23 @@
 
 --- enum-type-identity eval ---
 // Two definitions are different enums, even with the same name.
-#let enum art(info)
+#enum art(info)
 #let first = art
-#let enum art(info)
+#enum art(info)
 #test(first.info == art.info, false)
 #test(first == art, false)
 #test(first.info is art, false)
 
 // Evaluating the same definition twice yields the same enum.
 #let make() = {
-  let enum level(low, high)
+  enum level(low, high)
   level
 }
 #test(make() == make(), true)
 #test(make().low == make().low, true)
 
 --- enum-type-methods eval ---
-#let enum art(info, warnung, fehler) = {
+#enum art(info, warnung, fehler) {
   let ernst(a) = a != art.info
   let standard = art.info
   let next(a) = match a {
@@ -72,29 +72,29 @@
 
 --- enum-type-captures eval ---
 #let threshold = 1
-#let enum level(low, high) = {
+#enum level(low, high) {
   let weight(l) = if l == level.low { threshold } else { threshold + 1 }
 }
 #test(level.high.weight(), 2)
 
 --- enum-type-unknown-variant eval ---
-#let enum art(info, warnung, fehler)
+#enum art(info, warnung, fehler)
 // Error: 6-9 enum art does not have a variant `foo`
 // Hint: 6-9 the variants of art are `info`, `warnung`, and `fehler`
 #art.foo
 
 --- enum-type-unknown-field eval ---
-#let enum art(info)
+#enum art(info)
 // Error: 11-14 enum variant art.info does not have field `foo`
 #art.info.foo
 
 --- enum-type-no-method eval ---
-#let enum art(info)
+#enum art(info)
 // Error: 2-15 type art has no method `nope`
 #art.info.nope()
 
 --- enum-type-constructor eval ---
-#let enum art(info)
+#enum art(info)
 // Error: 2-5 enum art does not have a constructor
 #art()
 
@@ -103,7 +103,7 @@
 #int.variants()
 
 --- enum-type-hints eval ---
-#let enum art(info, warnung, fehler)
+#enum art(info, warnung, fehler)
 #let severity(a: art) = a.name
 #let maybe(a: art? = none) = a
 #let either(a: art | str) = a
@@ -119,20 +119,20 @@
 #test(x, art.info)
 
 --- enum-type-hint-mismatch eval ---
-#let enum art(info)
+#enum art(info)
 #let severity(a: art) = a
 // Error: 11-17 expected art, found string
 #severity("info")
 
 --- enum-type-hint-other-enum eval ---
-#let enum art(info)
-#let enum other(info)
+#enum art(info)
+#enum other(info)
 #let severity(a: art) = a
 // Error: 11-21 expected art, found other
 #severity(other.info)
 
 --- enum-type-match eval ---
-#let enum art(info, warnung, fehler)
+#enum art(info, warnung, fehler)
 #let describe(a) = match a {
   art.info => "i",
   art.warnung | art.fehler => "w or f",
@@ -147,7 +147,7 @@
 #test(describe(1), none)
 
 --- enum-type-match-unhandled eval ---
-#let enum art(info, warnung, fehler)
+#enum art(info, warnung, fehler)
 // Error: 8-18 no arm matches art.fehler
 // Hint: 8-18 add arms for `art.warnung` and `art.fehler`, or a `_ => ..` arm
 #match art.fehler {
@@ -156,13 +156,13 @@
 }
 
 --- enum-type-match-unhandled-single eval ---
-#let enum art(info, warnung)
+#enum art(info, warnung)
 // Error: 8-19 no arm matches art.warnung
 // Hint: 8-19 add an arm for `art.warnung`, or a `_ => ..` arm
 #match art.warnung { art.info => 1 }
 
 --- enum-type-is-condition eval ---
-#let enum art(info, warnung)
+#enum art(info, warnung)
 #let note(a) = if a is art.info [Info] else [Other]
 #test(note(art.info), [Info])
 #test(note(art.warnung), [Other])
@@ -173,14 +173,14 @@
 #test(match types.level.high { types.level.low => 1, types.level.high => 2 }, 2)
 
 --- enum-type-import-variants eval ---
-#let enum art(info, warnung)
+#enum art(info, warnung)
 #import art: info, warnung
 #test(info, art.info)
 #test(warnung.name, "warnung")
 
 --- enum-type-let-type-field paged ---
-#let enum art(info, warnung, fehler)
-#let type meldung(body, art: art = art.info) = {
+#enum art(info, warnung, fehler)
+#type meldung(body, art: art = art.info) {
   show: it => [#it.art.name: #it.body]
 }
 
@@ -196,8 +196,8 @@
 #meldung(art: art.warnung)[E]
 
 --- enum-type-let-type-field-context paged empty ---
-#let enum art(info, fehler)
-#let type meldung(body, art: art = art.info)
+#enum art(info, fehler)
+#type meldung(body, art: art = art.info)
 #context test(meldung.art, art.info)
 #set meldung(art: art.fehler)
 #context test(meldung.art, art.fehler)
@@ -205,8 +205,8 @@
 #context test(meldung.art, art.info)
 
 --- enum-type-let-type-field-mismatch eval ---
-#let enum art(info)
-#let type meldung(body, art: art = art.info)
+#enum art(info)
+#type meldung(body, art: art = art.info)
 // Error: 19-25 expected art, found string
 #set meldung(art: "info")
 
@@ -227,37 +227,53 @@
 #test(f(3), 3)
 
 --- enum-type-empty eval ---
-// Error: 16-20 an enum must have at least one variant
-#let enum none_(  )
+// Error: 12-16 an enum must have at least one variant
+#enum none_(  )
 
---- enum-type-missing-variants eval ---
-// Error: 14 expected variants
-#let enum art
+--- enum-type-legacy-let eval ---
+// Error: 2-5 a type or enum is declared without `let`
+// Hint: 2-5 try removing `let` and the `=` before the body
+// Hint: 2-5 `typst migrate` does this for whole files
+// Error: 21-22 the body of a type or enum follows without `=`
+#let enum art(info) = {}
+
+--- enum-type-markup-not-declaration paged ---
+// `enum` only declares an enum when a name and parentheses follow.
+#enum art (info)
+#enum
+#enum[A][B]
+#enum.item[C]
+
+--- enum-type-hoisted eval ---
+// An enum can be used as a type before its declaration.
+#let f(s: signal) = s.name
+#test(f(signal.go), "go")
+#enum signal(stop, go)
 
 --- enum-type-duplicate-variant eval ---
-// Error: 21-25 duplicate variant: info
-#let enum art(info, info)
+// Error: 17-21 duplicate variant: info
+#enum art(info, info)
 
 --- enum-type-invalid-variant eval ---
-// Error: 15-17 unexpected integer
-#let enum art(12, info)
+// Error: 11-13 unexpected integer
+#enum art(12, info)
 
 --- enum-type-body-not-block eval ---
-// Error: 22 expected code block
-// Error: 22 expected semicolon or line break
-#let enum art(info) = 1
+// Error: 17-18 the body of a type or enum follows without `=`
+// Error: 18 expected semicolon or line break
+#enum art(info) = 1
 
 --- enum-type-body-show eval ---
-// Error: 25-39 an enum without variants with fields cannot have a default show rule
-// Hint: 25-39 only the instances of variants with fields are content
-#let enum art(info) = { show: it => it }
+// Error: 19-33 an enum without variants with fields cannot have a default show rule
+// Hint: 19-33 only the instances of variants with fields are content
+#enum art(info) { show: it => it }
 
 --- enum-type-body-variant-name eval ---
-// Error: 29-33 a binding in the body of an enum cannot have the name of a variant
-// Hint: 29-33 info is a variant of art
-#let enum art(info) = { let info = 1 }
+// Error: 23-27 a binding in the body of an enum cannot have the name of a variant
+// Hint: 23-27 info is a variant of art
+#enum art(info) { let info = 1 }
 
 --- enum-type-body-expression eval ---
-// Error: 25-26 the body of an enum can only define bindings
-// Hint: 25-26 this expression produces a value of type integer
-#let enum art(info) = { 1 }
+// Error: 19-20 the body of an enum can only define bindings
+// Hint: 19-20 this expression produces a value of type integer
+#enum art(info) { 1 }

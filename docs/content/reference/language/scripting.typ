@@ -192,7 +192,7 @@ After `{is}`, you can also write a pattern in parentheses, as in `{pair is (a, b
 What follows `{is}` decides what is tested:
 
 - Parentheses hold an array or dictionary pattern with the same parts as a match arm's pattern: identifiers, which bind, `{_}`, literals and paths, which are compared under `{==}`, `{..rest}`, typed patterns such as `{n is int}`, nested patterns, and alternatives joined with `|`. As in a match arm, `|` separates alternatives, so a typed union needs parentheses: `{x is (t is (int | float),)}`.
-- A path followed by parenthesized patterns, such as `{shape.circle(r)}`, fits an instance of that @reference:scripting:enums[variant] or @reference:scripting:custom-types[custom type] and destructures its fields.
+- A path followed by parentheses, such as `{shape.circle(r)}` or `{selector(heading)}`, is decided when the test runs. If the path is an @reference:scripting:enums[enum variant] with fields or a @reference:scripting:custom-types[custom type], the parentheses hold patterns that destructure the fields of an instance, as in a match arm. Otherwise, the path is called with the expressions in the parentheses, and the value is tested against the result, so `{h is heading.where(level: 1)}` checks a heading's level.
 - Anything else is a value to test against, as with a @reference:scripting:type-hints[type pattern]: a type, a union such as `{"a" | "b"}`, an optional type such as `{int?}`, or a constant such as `{art.info}`. A bare name is never a new binding here, so `{x is n}` tests `x` against the variable `n`. New names are bound only inside parentheses.
 
 The names are only bound when the test is the condition of an `{if}` or `{while}`, or an operand of `{and}` in that condition. They flow from left to right: in `{if p is (x, y) and x > 0}`, the operand after `{and}` can use `x`, and it only runs if the pattern fits. The names are visible in the body that runs when the whole condition holds. They are neither visible in the `{else}` branch nor after the conditional, and they shadow variables of the same name only inside the body. A pattern that binds names anywhere else is an error, including after `{or}`, under `{not}`, inside parentheses, after `{is not}`, and outside a condition. To test only the shape of a value there, use `{_}` instead of names, as in `{p is (_, _)}`.
@@ -257,13 +257,13 @@ The colon has a different meaning in upstream Typst, where the parameter `{x: 1}
 
 Files in @reference:scripting:packages[packages] use the `typst` edition, so that published packages keep working. All other files use the `fork` edition. A comment in the first line of a file overrides this: `// @edition typst` or `// @edition fork`. Everything else, including calls such as `{f(x: 1)}`, means the same in both editions.
 
-The command `typst migrate` rewrites files from the `typst` edition to the `fork` edition: every named parameter `x: d` becomes `x = d`. Run it only on files written for the `typst` edition, because it reads a file without an annotation in that edition.
+The command `typst migrate` rewrites files from the `typst` edition to the `fork` edition: every named parameter `x: d` becomes `x = d`. In every file, it also rewrites the old declarations `let type p(..) = { .. }` and `let enum e(..) = { .. }` to the current forms without `let` and `=`. Run it only on files written for the `typst` edition, because it reads a file without an annotation in that edition.
 
 = Custom types <custom-types>
-With `{let type}`, you can define your own type. Its parameter list declares the type's _fields._ Calling the type creates an _instance_ of it, which is content and can be placed in the document like any other element.
+With a `{type}` declaration, you can define your own type. It consists of the `{type}` keyword, the type's name, and a parameter list that declares the type's _fields._ Calling the type creates an _instance_ of it, which is content and can be placed in the document like any other element.
 
 ```example
-#let type point(x: int | float, y: int | float)
+#type point(x: int | float, y: int | float)
 
 #let p = point(1, 2)
 #p.x, #p.y \
@@ -273,10 +273,10 @@ With `{let type}`, you can define your own type. Its parameter list declares the
 
 A positional parameter is a required field. A named parameter is an optional field whose value is the default if a call doesn't set it. Fields can have @reference:scripting:type-hints[type hints], which are checked and applied when an instance is created. A type cannot have an argument sink or destructure its parameters. As with other content, `{p.fields()}` returns the fields that were set and `{p.has("x")}` checks for one.
 
-The optional body of a type, written as a code block after `{=}`, defines its scope. Every binding in it can be accessed on the type, and every function in it can be called as a method on an instance, which is then passed as the first argument. Within the body, the type is available under its name.
+The optional body of a type, written as a code block after the fields, defines its scope. Every binding in it can be accessed on the type, and every function in it can be called as a method on an instance, which is then passed as the first argument. Within the body, the type is available under its name.
 
 ```example
-#let type point(x, y) = {
+#type point(x, y) {
   let zero = point(0, 0)
   let add(a, b) = point(a.x + b.x, a.y + b.y)
 }
@@ -289,7 +289,7 @@ The optional body of a type, written as a code block after `{=}`, defines its sc
 A `{show}` rule without a selector in the body is the type's _default show rule._ It is a function that receives the instance and returns what it looks like in the document. It runs with @reference:context[context]. Without a default show rule, an instance shows its representation.
 
 ```example
-#let type badge(body, fill = aqua) = {
+#type badge(body, fill = aqua) {
   show: it => box(fill: it.fill, inset: 3pt, it.body)
 }
 
@@ -299,7 +299,7 @@ A `{show}` rule without a selector in the body is the type's _default show rule.
 Like the parameters of an element function, the named fields of a type can be configured with a @reference:styling:set-rules[set rule]. The value of a set rule is checked against the field's type hint. An instance that doesn't set a field takes the value of the innermost set rule or the field's default. Within @reference:context:style-context[context], `{badge.fill}` returns that value. An @reference:styling:unset-rules[unset rule] like `{unset badge(fill)}` switches the set rules for a field off again.
 
 ```example
-#let type badge(body, fill: color = aqua) = {
+#type badge(body, fill: color = aqua) {
   show: it => box(fill: it.fill, inset: 3pt, it.body)
 }
 
@@ -311,10 +311,10 @@ Like the parameters of an element function, the named fields of a type can be co
 A type can also be used in @reference:styling:show-rules[show rules] and as a selector, like an element function. A show rule on a type replaces its default show rule, and `{callout.where(kind: "warning")}` selects the instances whose fields have the given values, including fields that were set with a set rule. Instances can be labelled, queried, and counted.
 
 ```example
-#let type callout(
+#type callout(
   body,
   kind: "info" | "warning" = "info",
-) = {
+) {
   show: it => block(stroke: 0.5pt, inset: 4pt, it.body)
 }
 
@@ -327,23 +327,35 @@ A type can also be used in @reference:styling:show-rules[show rules] and as a se
 
 A binding in the body of a type cannot have the name of a field, so that `{badge.fill}` always means the same thing.
 
-Two types are equal if they come from the same definition with the same captured values. Evaluating a definition again, for example in a function that is called twice, yields the same type. Besides bindings and the default show rule, the body cannot produce a value.
+Two types are equal if they come from the same declaration with the same captured values. Evaluating a declaration again, for example in a function that is called twice, yields the same type. Besides bindings and the default show rule, the body cannot produce a value.
 
-= Enums <enums>
-With `{let enum}`, you can define a type with a fixed set of values, its _variants._ Each variant is written as a path through the enum, like `{art.info}`. A variant without fields is a plain value, not content: in markup, it shows its representation. Its `name` field holds the variant's name as a string.
+The word `type` only starts a declaration when a name and an opening parenthesis follow it on the same line. Otherwise, it keeps its meaning: `{type(x)}` is the @type[type function], and `type` can be the name of a variable or appear in markup text.
+
+Types and enums are _hoisted_: they are available in the whole block or file that declares them, also before the declaration. This lets declarations refer to each other in any order, for example in the type hints of their fields, and lets a function that is defined earlier use a type once it is called. Creating an instance or writing a set rule for a type before its declaration has run is an error, since its fields are not known yet.
 
 ```example
-#let enum art(info, warning, error)
+#type person(name, pet: animal? = none)
+#type animal(name, owner: person? = none)
+
+#let ada = person("Ada", pet: animal("Rex"))
+#ada.pet.name
+```
+
+= Enums <enums>
+With an `{enum}` declaration, you can define a type with a fixed set of values, its _variants._ It consists of the `{enum}` keyword, the enum's name, and its variants in parentheses. Each variant is written as a path through the enum, like `{art.info}`. A variant without fields is a plain value, not content: in markup, it shows its representation. Its `name` field holds the variant's name as a string.
+
+```example
+#enum art(info, warning, error)
 
 #art.info #art.error.name #type(art.info) #art.variants()
 ```
 
 A variant is only equal to itself: variants of two different enums are never equal, even if they have the same names. Enums can be used in @reference:scripting:type-hints[type hints] like any other type, for example as `{art}`, `{art?}`, or `{art | str}`, and `{x is art}` checks whether a value is one of the enum's variants. The enum itself has no constructor, and accessing a variant it does not have is an error.
 
-Like a @reference:scripting:custom-types[custom type], an enum can have a body after `{=}` that defines its scope. Every function in it can be called as a method on a variant, which is then passed as the first argument. Within the body, the enum and its variants are already available.
+Like a @reference:scripting:custom-types[custom type], an enum can have a body after its variants that defines its scope. Every function in it can be called as a method on a variant, which is then passed as the first argument. Within the body, the enum and its variants are already available.
 
 ```example
-#let enum art(info, warning, error) = {
+#enum art(info, warning, error) {
   let serious(a) = a != art.info
   let label(a) = match a {
     art.info => [Note],
@@ -360,8 +372,8 @@ Enums work well with @reference:scripting:matching[`{match}`]: a path like `{art
 Enums can type the fields of a @reference:scripting:custom-types[custom type], so that set rules, unset rules, and selectors like `{callout.where(kind: kind.warning)}` accept only its variants.
 
 ```example
-#let enum kind(info, warning)
-#let type callout(body, kind: kind = kind.info) = {
+#enum kind(info, warning)
+#type callout(body, kind: kind = kind.info) {
   show: it => block(stroke: 0.5pt, inset: 4pt)[*#it.kind.name:* #it.body]
 }
 
@@ -374,11 +386,11 @@ Enums can type the fields of a @reference:scripting:custom-types[custom type], s
 A variant can have fields, written as a parameter list after its name like the fields of a @reference:scripting:custom-types[custom type]. Calling such a variant creates an instance of it, which works like an instance of a custom type: it is content, has fields, and can be configured with set rules and styled with show rules. The type of an instance is the enum, so `{s is shape}` holds for every variant, while `{s is shape.circle}` checks for one. Variants with and without fields can be mixed.
 
 ```example
-#let enum shape(
+#enum shape(
   circle(radius: length),
   square(side: length, fill: color = aqua),
   dot,
-) = {
+) {
   let width(s) = match s {
     shape.circle(r) => 2 * r,
     shape.square(side, ..) => side,
@@ -399,7 +411,7 @@ A path followed by parenthesized patterns, like `{shape.square(side, fill: f)}`,
 
 Each variant with fields can be used in set, unset, and show rules, like `{set shape.square(fill: red)}`, `{unset shape.square}`, `{show shape.circle: ..}`, or `{show shape.square.where(fill: red): ..}`. As with custom types, only fields with a default can be set. A show rule on the enum itself, like `{show shape: ..}`, applies to the instances of all its variants, and the enum can also be revoked and queried. Set and unset rules on the whole enum and `{shape.where(..)}` are errors, because its variants don't share fields. A `{show}` rule without a selector in the body of an enum is the default show rule of all its variants with fields. An enum without such variants cannot have one.
 
-The word `enum` only starts an enum definition directly after `{let}` and before the enum's name, so the @enum[enum element] and bindings named `enum` keep working. Two enums are equal if they come from the same definition with the same captured values. A binding in the body cannot have the name of a variant or of a variant's field, and besides bindings and the default show rule, the body cannot produce a value.
+The word `enum` only starts a declaration when a name and an opening parenthesis follow it on the same line, so the @enum[enum element], as in `{enum[A][B]}` or `{enum.item}`, and bindings named `enum` keep working. Like types, enums are hoisted. Two enums are equal if they come from the same declaration with the same captured values. A binding in the body cannot have the name of a variant or of a variant's field, and besides bindings and the default show rule, the body cannot produce a value.
 
 = Loops <loops>
 With loops, you can repeat content or compute something iteratively. Typst supports two types of loops: `{for}` and `{while}` loops. The former iterate over a specified collection whereas the latter iterate as long as a condition stays fulfilled. Just like blocks, loops _join_ the results from each iteration into one value.
@@ -597,7 +609,7 @@ Instead of a string or @path[path], you can also use a @module[module value], as
 ```
 
 == Private bindings <private>
-Every top-level binding of a file is part of its module, so other files can import it. Writing `{private}` directly before `{let}` keeps a binding out of the module: the file that defines it can use it as usual, but a wildcard import skips it, and importing it by name or accessing it as a field of the module is an error. This works for all kinds of `{let}` bindings, including functions, destructuring, custom types, and enums. Bindings stay public unless they are marked.
+Every top-level binding of a file is part of its module, so other files can import it. Writing `{private}` directly before `{let}`, `{type}`, or `{enum}` keeps a binding out of the module: the file that defines it can use it as usual, but a wildcard import skips it, and importing it by name or accessing it as a field of the module is an error. This works for all kinds of `{let}` bindings, including functions and destructuring, and for custom types and enums. Bindings stay public unless they are marked.
 
 ```typ
 // In utils.typ
@@ -612,7 +624,7 @@ Every top-level binding of a file is part of its module, so other files can impo
 #scale // Error: unknown variable `scale`.
 ```
 
-Only top-level bindings can be private, since bindings in blocks and functions are never visible to other files. `{private}` is a keyword only before `{let}`, so it remains usable as a variable name. The documentation that `typst doc` generates for a module leaves private bindings out, and the linter reports private bindings that their file does not use.
+Only top-level bindings can be private, since bindings in blocks and functions are never visible to other files. `{private}` is a keyword only before `{let}`, `{type}`, or `{enum}`, so it remains usable as a variable name. The documentation that `typst doc` generates for a module leaves private bindings out, and the linter reports private bindings that their file does not use.
 
 = Packages <packages>
 To reuse building blocks across projects, you can also create and import Typst _packages._ A package import is specified as a triple of a namespace, a name, and a version.

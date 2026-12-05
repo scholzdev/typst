@@ -26,16 +26,6 @@ impl Eval for ast::LetBinding<'_> {
 
 /// Evaluates a let binding, defining its names in the current scope.
 fn eval_let(vm: &mut Vm, binding: ast::LetBinding) -> SourceResult<()> {
-    match binding.kind() {
-        ast::LetBindingKind::Type(def) => {
-            return crate::custom::eval_type_def(vm, binding, def);
-        }
-        ast::LetBindingKind::Enum(def) => {
-            return crate::custom::eval_enum_def(vm, binding, def);
-        }
-        _ => {}
-    }
-
     let value = match binding.init() {
         Some(expr) => expr.eval(vm)?,
         None => Value::None,
@@ -53,9 +43,6 @@ fn eval_let(vm: &mut Vm, binding: ast::LetBinding) -> SourceResult<()> {
         }
         ast::LetBindingKind::Normal(pattern) => destructure(vm, pattern, value)?,
         ast::LetBindingKind::Closure(ident) => vm.define(ident, value),
-        ast::LetBindingKind::Type(_) | ast::LetBindingKind::Enum(_) => {
-            unreachable!()
-        }
     }
 
     Ok(())
@@ -65,19 +52,28 @@ fn eval_let(vm: &mut Vm, binding: ast::LetBinding) -> SourceResult<()> {
 /// files that import the current one.
 #[inline(never)]
 fn eval_private_let(vm: &mut Vm, binding: ast::LetBinding) -> SourceResult<()> {
-    if vm.in_function || !vm.scopes.scopes.is_empty() {
-        let keyword = binding.to_untyped().children().next().unwrap();
-        bail!(
-            keyword.span(), "`private` is only allowed at the top level of a file";
-            hint: "bindings in blocks and functions are never visible to other files";
-        );
-    }
-
+    check_private(vm, binding.to_untyped())?;
     eval_let(vm, binding)?;
     for name in binding.kind().bindings() {
         if let Some(binding) = vm.scopes.top.get_mut(&name) {
             binding.make_private();
         }
+    }
+    Ok(())
+}
+
+/// Fails if a binding or declaration that starts with `private` is not at the
+/// top level of a file.
+pub(crate) fn check_private(
+    vm: &Vm,
+    node: &typst_syntax::SyntaxNode,
+) -> SourceResult<()> {
+    if vm.in_function || !vm.scopes.scopes.is_empty() {
+        let keyword = node.children().next().unwrap();
+        bail!(
+            keyword.span(), "`private` is only allowed at the top level of a file";
+            hint: "bindings in blocks and functions are never visible to other files";
+        );
     }
     Ok(())
 }
@@ -365,7 +361,7 @@ fn not_a_constructor(path: ast::Expr, value: &Value) -> EcoVec<SourceDiagnostic>
         ),
         _ => error!(
             path.span(), "expected a type with fields, found {}", value.ty();
-            hint: "only instances of types defined with `let type` and of \
+            hint: "only instances of types declared with `type` and of \
                    enum variants with fields can be destructured like this"
         ),
     };

@@ -164,7 +164,7 @@ fn complete_field_accesses(ctx: &mut CompletionContext) -> bool {
 }
 
 /// Add completions for the fields of the expression before a dot, from its
-/// traced value, else from the `let type`s it is an instance of by syntax, else
+/// traced value, else from the `type` declarations it is an instance of by syntax, else
 /// from an import or the standard library. The last two give results in dead
 /// code. Returns whether any of them applied.
 fn target_field_completions(ctx: &mut CompletionContext, target: &LinkedNode) -> bool {
@@ -195,8 +195,8 @@ fn target_field_completions(ctx: &mut CompletionContext, target: &LinkedNode) ->
     false
 }
 
-/// Add completions for an instance of a type defined with `let type` or a
-/// variant of an enum defined with `let enum`, read from the syntax of the
+/// Add completions for an instance of a type declared with `type` or a
+/// variant of an enum declared with `enum`, read from the syntax of the
 /// definition at `span`: the functions in its body and its fields, plus the
 /// methods of content for a type.
 fn type_def_instance_completions(ctx: &mut CompletionContext, span: Span) {
@@ -1303,6 +1303,18 @@ fn code_completions(ctx: &mut CompletionContext, hash: bool) {
     );
 
     ctx.snippet_completion(
+        "type declaration",
+        "type ${name}(${fields}) {\n\t${}\n}",
+        "Declares a type with fields and methods.",
+    );
+
+    ctx.snippet_completion(
+        "enum declaration",
+        "enum ${name}(${variants}) {\n\t${}\n}",
+        "Declares a type with a fixed set of variants.",
+    );
+
+    ctx.snippet_completion(
         "if conditional",
         "if ${1 < 2} {\n\t${}\n}",
         "Computes or inserts something conditionally.",
@@ -2140,23 +2152,22 @@ mod tests {
     /// of content, and their fields.
     #[test]
     fn test_autocomplete_custom_type() {
-        let text = "#let type point(x, y) = { let norm(p) = p.x }\n#point(1, 2).";
+        let text = "#type point(x, y) { let norm(p) = p.x }\n#point(1, 2).";
         test(text, -1).must_include(["norm", "fields", "func", "x", "y"]);
     }
 
     /// Set rules on custom types complete their settable fields.
     #[test]
     fn test_autocomplete_custom_type_set_rule() {
-        let text = "#let type callout(body, kind = \"info\")\n#set callout()";
+        let text = "#type callout(body, kind = \"info\")\n#set callout()";
         test(text, -2).must_include(["kind"]).must_exclude(["body"]);
-        test("#let type callout(body, kind = \"info\")\n#set ", -1)
-            .must_include(["callout"]);
+        test("#type callout(body, kind = \"info\")\n#set ", -1).must_include(["callout"]);
     }
 
     /// Unset rules on custom types complete the type and its settable fields.
     #[test]
     fn test_autocomplete_custom_type_unset_rule() {
-        let def = "#let type callout(body, kind = \"info\", size = 1pt)\n";
+        let def = "#type callout(body, kind = \"info\", size = 1pt)\n";
         test(format!("{def}#unset callout()").as_str(), -2)
             .must_include(["kind", "size"])
             .must_exclude(["body"]);
@@ -2174,7 +2185,7 @@ mod tests {
     /// Get rules on custom types complete their settable fields.
     #[test]
     fn test_autocomplete_custom_type_get_rule() {
-        let text = "#let type callout(body, kind = \"info\")\n#context callout.";
+        let text = "#type callout(body, kind = \"info\")\n#context callout.";
         test(text, -1).must_include(["kind"]).must_exclude(["body"]);
     }
 
@@ -2228,7 +2239,7 @@ mod tests {
         }
     }
 
-    const PUNKT: &str = "#let type punkt(x: int | float, y: int | float) = {
+    const PUNKT: &str = "#type punkt(x: int | float, y: int | float) {
   /// The distance to the origin.
   let length(p) = calc.sqrt(p.x * p.x + p.y * p.y)
   let origin = punkt(0, 0)
@@ -2361,7 +2372,7 @@ mod tests {
     #[test]
     fn test_autocomplete_type_def_instance_several() {
         let text = format!(
-            "{PUNKT}}}\n#let type kreis(x, r) = {{ let area(k) = k.r }}\n\
+            "{PUNKT}}}\n#type kreis(x, r) {{ let area(k) = k.r }}\n\
              #let f(q: punkt | kreis) = q."
         );
         let res = test_after(&text, "q.");
@@ -2930,8 +2941,8 @@ mod tests {
     }
 
     #[test]
-    fn test_autocomplete_let_type_constructor_from_hint() {
-        let source = "#let type punkt(x: int, y: int)\n#let f(p: punkt? = none) = p\n";
+    fn test_autocomplete_type_decl_constructor_from_hint() {
+        let source = "#type punkt(x: int, y: int)\n#let f(p: punkt? = none) = p\n";
         for (doc, at) in [
             (format!("{source}#f(p: )"), -2),
             (format!("{source}#if false {{ f(p: ) }}"), -4),
@@ -2943,9 +2954,8 @@ mod tests {
     }
 
     #[test]
-    fn test_autocomplete_let_type_fields() {
-        let source =
-            "#let type meldung(text: str, art: \"info\" | \"fehler\" = \"info\")\n";
+    fn test_autocomplete_type_decl_fields() {
+        let source = "#type meldung(text: str, art: \"info\" | \"fehler\" = \"info\")\n";
         for (doc, at) in [
             (format!("{source}#meldung(\"a\", art: )"), -2),
             (format!("{source}#if false {{ meldung(art: ) }}"), -4),
@@ -2969,8 +2979,27 @@ mod tests {
     }
 
     #[test]
-    fn test_autocomplete_let_type_method_params() {
-        let source = "#let type punkt(x: int, y: int) = {\n  \
+    fn test_autocomplete_type_decl_hoisted() {
+        // A type declared later in the file is known in a function before it.
+        let decl = "\n#type meldung(text: str, art: \"info\" | \"fehler\" = \"info\") {\n  let laut(m) = m\n}";
+        let doc = format!("#let f(m: meldung) = m.{decl}");
+        test(doc.as_str(), -(decl.len() as isize) - 1)
+            .must_include(["text", "art", "laut"]);
+        let doc = format!("#let g() = meldung(art: ){decl}");
+        test(doc.as_str(), -(decl.len() as isize) - 2).must_include(["\"fehler\""]);
+    }
+
+    #[test]
+    fn test_autocomplete_declaration_snippets() {
+        test("#{\n  \n}", -3)
+            .must_include(["type declaration", "enum declaration"])
+            .at("enum declaration")
+            .must_apply_as("enum ${name}(${variants}) {\n\t${}\n}");
+    }
+
+    #[test]
+    fn test_autocomplete_type_decl_method_params() {
+        let source = "#type punkt(x: int, y: int) {\n  \
                       let verschoben(p, dx: int, dy: int = 0) = p\n}\n";
         test(format!("{source}#let f(q: punkt) = q.verschoben(1, )").as_str(), -2)
             .must_include(["dy"])
@@ -2984,7 +3013,7 @@ mod tests {
             .at("area")
             .must_have_detail("area(b: length, h: float) -> length\n\nThe area.");
 
-        let source = "#let type punkt(x: int, y: int = 0)\n";
+        let source = "#type punkt(x: int, y: int = 0)\n";
         test(format!("{source}#pu").as_str(), -1)
             .at("punkt")
             .must_have_detail("punkt(x: int, y: int = 0) -> punkt");
@@ -3001,18 +3030,18 @@ mod tests {
             .must_have_detail("Doubles.");
     }
 
-    const ART: &str = "#let enum art(info, warnung, fehler) = {\n  \
+    const ART: &str = "#enum art(info, warnung, fehler) {\n  \
                        let ernst(a) = a != art.info\n  \
                        let stufe(a, n: int) = n\n}\n";
 
     #[test]
-    fn test_autocomplete_let_enum_variants() {
+    fn test_autocomplete_enum_decl_variants() {
         test(format!("{ART}#art.").as_str(), -1)
             .must_include(["info", "warnung", "fehler", "ernst", "variants"]);
     }
 
     #[test]
-    fn test_autocomplete_let_enum_variant_members() {
+    fn test_autocomplete_enum_decl_variant_members() {
         let res = test(format!("{ART}#art.info.").as_str(), -1);
         res.must_include(["ernst", "stufe", "name"])
             .must_exclude(["info", "fehler", "variants", "fields", "func"]);
@@ -3026,7 +3055,7 @@ mod tests {
     }
 
     #[test]
-    fn test_autocomplete_let_enum_from_hint() {
+    fn test_autocomplete_enum_decl_from_hint() {
         let source = format!("{ART}#let f(a: art? = none) = a\n");
         for (doc, at) in [
             (format!("{source}#f(a: )"), -2),
@@ -3037,8 +3066,8 @@ mod tests {
             res.at("art.fehler").must_have_detail("art?");
         }
 
-        // Fields of a type defined with `let type`, in set rules too.
-        let source = format!("{ART}#let type meldung(body, art: art = art.info)\n");
+        // Fields of a type declared with `type`, in set rules too.
+        let source = format!("{ART}#type meldung(body, art: art = art.info)\n");
         for (doc, at) in [
             (format!("{source}#set meldung(art: )"), -2),
             (format!("{source}#if false {{ set meldung(art: ) }}"), -4),
@@ -3052,13 +3081,13 @@ mod tests {
         test(&world, -2).must_include(["art.info", "art.fehler"]);
     }
 
-    const FORM: &str = "#let enum form(\n  kreis(r: length),\n  \
+    const FORM: &str = "#enum form(\n  kreis(r: length),\n  \
                         rechteck(b: length, h: length = 1cm, \
-                        farbe: \"rot\" | \"blau\" = \"rot\"),\n  leer,\n) = {\n  \
+                        farbe: \"rot\" | \"blau\" = \"rot\"),\n  leer,\n) {\n  \
                         let flaeche(f) = 0\n  let skaliert(f, faktor: float) = f\n}\n";
 
     #[test]
-    fn test_autocomplete_let_enum_payload_variants() {
+    fn test_autocomplete_enum_decl_payload_variants() {
         let res = test(format!("{FORM}#form.").as_str(), -1);
         res.must_include(["kreis", "rechteck", "leer", "flaeche"]);
         res.at("kreis").must_have_detail("form.kreis(r: length) -> form");
@@ -3068,7 +3097,7 @@ mod tests {
     }
 
     #[test]
-    fn test_autocomplete_let_enum_payload_args() {
+    fn test_autocomplete_enum_decl_payload_args() {
         for (doc, at) in [
             (format!("{FORM}#form.rechteck(1pt, )"), -2),
             (format!("{FORM}#let g(x) = form.rechteck(x, )"), -2),
@@ -3087,7 +3116,7 @@ mod tests {
     }
 
     #[test]
-    fn test_autocomplete_let_enum_payload_members() {
+    fn test_autocomplete_enum_decl_payload_members() {
         let res = test(format!("{FORM}#form.kreis(2pt).").as_str(), -1);
         res.must_include(["r", "flaeche", "skaliert", "func", "fields"])
             .must_exclude(["kreis", "leer", "variants", "name"]);
@@ -3103,7 +3132,7 @@ mod tests {
     }
 
     #[test]
-    fn test_autocomplete_let_enum_payload_from_hint() {
+    fn test_autocomplete_enum_decl_payload_from_hint() {
         let source = format!("{FORM}#let f(x: form) = x\n");
         for (doc, at) in
             [(format!("{source}#f()"), -2), (format!("{source}#if false {{ f() }}"), -4)]

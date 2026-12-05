@@ -365,6 +365,10 @@ pub enum Expr<'a> {
     Closure(Closure<'a>),
     /// A let binding: `let x = 1`.
     LetBinding(LetBinding<'a>),
+    /// A type declaration: `type point(x, y) { .. }`.
+    TypeDef(TypeDef<'a>),
+    /// An enum declaration: `enum art(info, warning) { .. }`.
+    EnumDef(EnumDef<'a>),
     /// A destructuring assignment: `(x, y) = (1, 2)`.
     DestructAssignment(DestructAssignment<'a>),
     /// A set rule: `set text(...)`.
@@ -471,6 +475,8 @@ impl<'a> AstNode<'a> for Expr<'a> {
             SyntaxKind::FuncCall => Some(Self::FuncCall(FuncCall(node))),
             SyntaxKind::Closure => Some(Self::Closure(Closure(node))),
             SyntaxKind::LetBinding => Some(Self::LetBinding(LetBinding(node))),
+            SyntaxKind::TypeDef => Some(Self::TypeDef(TypeDef(node))),
+            SyntaxKind::EnumDef => Some(Self::EnumDef(EnumDef(node))),
             SyntaxKind::DestructAssignment => {
                 Some(Self::DestructAssignment(DestructAssignment(node)))
             }
@@ -549,6 +555,8 @@ impl<'a> AstNode<'a> for Expr<'a> {
             Self::FuncCall(v) => v.to_untyped(),
             Self::Closure(v) => v.to_untyped(),
             Self::LetBinding(v) => v.to_untyped(),
+            Self::TypeDef(v) => v.to_untyped(),
+            Self::EnumDef(v) => v.to_untyped(),
             Self::DestructAssignment(v) => v.to_untyped(),
             Self::SetRule(v) => v.to_untyped(),
             Self::ShowRule(v) => v.to_untyped(),
@@ -594,6 +602,8 @@ impl Expr<'_> {
                 | Self::FieldAccess(_)
                 | Self::FuncCall(_)
                 | Self::LetBinding(_)
+                | Self::TypeDef(_)
+                | Self::EnumDef(_)
                 | Self::SetRule(_)
                 | Self::ShowRule(_)
                 | Self::RevokeRule(_)
@@ -2621,18 +2631,13 @@ node! {
     struct LetBinding
 }
 
-/// The kind of a let binding: a normal one, a closure, or a type or enum
-/// definition.
+/// The kind of a let binding: a normal one or a closure.
 #[derive(Debug)]
 pub enum LetBindingKind<'a> {
     /// A normal binding: `let x = 1`.
     Normal(Pattern<'a>),
     /// A closure binding: `let f(x) = 1`.
     Closure(Ident<'a>),
-    /// A type definition: `let type point(x, y) = { .. }`.
-    Type(TypeDef<'a>),
-    /// An enum definition: `let enum art(info, warning) = { .. }`.
-    Enum(EnumDef<'a>),
 }
 
 impl<'a> LetBindingKind<'a> {
@@ -2641,8 +2646,6 @@ impl<'a> LetBindingKind<'a> {
         match self {
             LetBindingKind::Normal(pattern) => pattern.bindings(),
             LetBindingKind::Closure(ident) => vec![ident],
-            LetBindingKind::Type(def) => vec![def.name()],
-            LetBindingKind::Enum(def) => vec![def.name()],
         }
     }
 }
@@ -2650,14 +2653,6 @@ impl<'a> LetBindingKind<'a> {
 impl<'a> LetBinding<'a> {
     /// The kind of the let binding.
     pub fn kind(self) -> LetBindingKind<'a> {
-        if let Some(def) = self.0.try_cast_first::<TypeDef>() {
-            return LetBindingKind::Type(def);
-        }
-
-        if let Some(def) = self.0.try_cast_first::<EnumDef>() {
-            return LetBindingKind::Enum(def);
-        }
-
         match self.0.cast_first() {
             Pattern::Normal(Expr::Closure(closure)) => {
                 LetBindingKind::Closure(closure.name().unwrap_or_else(Ident::placeholder))
@@ -2669,10 +2664,7 @@ impl<'a> LetBinding<'a> {
     /// Whether the binding is marked `private`, which keeps it out of the
     /// file's exports.
     pub fn private(self) -> bool {
-        self.0
-            .children()
-            .next()
-            .is_some_and(|node| node.kind() == SyntaxKind::Private)
+        starts_private(self.0)
     }
 
     /// The expression the binding is initialized with.
@@ -2683,9 +2675,15 @@ impl<'a> LetBinding<'a> {
             }
             LetBindingKind::Normal(_) => self.0.try_cast_first(),
             LetBindingKind::Closure(_) => self.0.try_cast_first(),
-            LetBindingKind::Type(_) | LetBindingKind::Enum(_) => Option::None,
         }
     }
+}
+
+/// Whether a binding or declaration starts with the `private` keyword.
+fn starts_private(node: &SyntaxNode) -> bool {
+    node.children()
+        .next()
+        .is_some_and(|node| node.kind() == SyntaxKind::Private)
 }
 
 /// Returns the names of the function definitions (`let f(..) = ..`) that open
@@ -2714,18 +2712,20 @@ pub fn function_group<'a>(exprs: impl IntoIterator<Item = Expr<'a>>) -> Vec<Iden
 }
 
 node! {
-    /// A type definition in a let binding: `type point(x, y) = { .. }`.
+    /// A type declaration: `type point(x, y) { .. }`.
     struct TypeDef
 }
 
 impl<'a> TypeDef<'a> {
     /// The name of the type.
     pub fn name(self) -> Ident<'a> {
-        self.0
-            .children()
-            .filter_map(SyntaxNode::cast)
-            .nth(1)
-            .unwrap_or_else(Ident::placeholder)
+        self.0.cast_first()
+    }
+
+    /// Whether the declaration is marked `private`, which keeps the type out
+    /// of the file's exports.
+    pub fn private(self) -> bool {
+        starts_private(self.0)
     }
 
     /// The fields of the type, written as parameters.
@@ -2740,18 +2740,20 @@ impl<'a> TypeDef<'a> {
 }
 
 node! {
-    /// An enum definition in a let binding: `enum art(info, warning) = { .. }`.
+    /// An enum declaration: `enum art(info, warning) { .. }`.
     struct EnumDef
 }
 
 impl<'a> EnumDef<'a> {
     /// The name of the enum.
     pub fn name(self) -> Ident<'a> {
-        self.0
-            .children()
-            .filter_map(SyntaxNode::cast)
-            .nth(1)
-            .unwrap_or_else(Ident::placeholder)
+        self.0.cast_first()
+    }
+
+    /// Whether the declaration is marked `private`, which keeps the enum out
+    /// of the file's exports.
+    pub fn private(self) -> bool {
+        starts_private(self.0)
     }
 
     /// The parenthesized list of variants.

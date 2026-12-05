@@ -291,7 +291,7 @@ https://example.com/?q=1&lang=de?
 #let g(x: str? = 1) = x
 
 --- none-ops-optional-type-custom eval ---
-#let type box(fill: color?, stroke: length? = none) = {
+#type box(fill: color?, stroke: length? = none) {
   let filled(b) = b.fill != none
 }
 #test(box(none).fill, none)
@@ -300,7 +300,7 @@ https://example.com/?q=1&lang=de?
 #test(box(red, stroke: 1pt).filled(), true)
 
 --- none-ops-optional-type-custom-error eval ---
-#let type box(fill: color?, stroke: length? = none)
+#type box(fill: color?, stroke: length? = none)
 // Error: 6-7 expected color or none, found integer
 #box(1)
 

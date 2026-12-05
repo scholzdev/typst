@@ -12,6 +12,7 @@ use typst_syntax::ast::{self, AstNode};
 use typst_syntax::{DiagSpan, Span, SubRange};
 use typst_utils::singleton;
 
+use crate::custom::Declared;
 use crate::hoist::{Hoister, hint_later_definition};
 use crate::{CapturesVisitor, Eval, FlowEvent, Vm};
 
@@ -19,7 +20,8 @@ impl Eval for ast::Code<'_> {
     type Output = Value;
 
     fn eval(self, vm: &mut Vm) -> SourceResult<Self::Output> {
-        eval_code(vm, &mut self.exprs())
+        let declared = Declared::new(vm, self.exprs());
+        eval_code(vm, &mut self.exprs(), &declared)
     }
 }
 
@@ -27,6 +29,7 @@ impl Eval for ast::Code<'_> {
 fn eval_code<'a>(
     vm: &mut Vm,
     exprs: &mut (impl Iterator<Item = ast::Expr<'a>> + Clone),
+    declared: &Declared,
 ) -> SourceResult<Value> {
     let flow = vm.flow.take();
     let mut output = Value::None;
@@ -41,7 +44,7 @@ fn eval_code<'a>(
                     break;
                 }
 
-                let tail = eval_code(vm, exprs)?.display();
+                let tail = eval_code(vm, exprs, declared)?.display();
                 Value::Content(tail.styled_with_map(styles))
             }
             ast::Expr::RevokeRule(revoke) => {
@@ -50,7 +53,7 @@ fn eval_code<'a>(
                     break;
                 }
 
-                let tail = eval_code(vm, exprs)?.display();
+                let tail = eval_code(vm, exprs, declared)?.display();
                 Value::Content(tail.styled_with_map(styles))
             }
             ast::Expr::UnsetRule(unset) => {
@@ -59,7 +62,7 @@ fn eval_code<'a>(
                     break;
                 }
 
-                let tail = eval_code(vm, exprs)?.display();
+                let tail = eval_code(vm, exprs, declared)?.display();
                 Value::Content(tail.styled_with_map(styles))
             }
             ast::Expr::ShowRule(show) => {
@@ -68,13 +71,14 @@ fn eval_code<'a>(
                     break;
                 }
 
-                let tail = eval_code(vm, exprs)?.display();
+                let tail = eval_code(vm, exprs, declared)?.display();
                 Value::Content(tail.styled_with_recipe(
                     &mut vm.engine,
                     vm.context,
                     recipe,
                 )?)
             }
+            ast::Expr::TypeDef(_) | ast::Expr::EnumDef(_) => declared.eval(vm, expr)?,
             _ => expr.eval(vm)?,
         };
 
@@ -158,6 +162,8 @@ impl Eval for ast::Expr<'_> {
             Self::Binary(v) => v.eval(vm),
             Self::OptionalType(v) => v.eval(vm),
             Self::LetBinding(v) => v.eval(vm),
+            Self::TypeDef(v) => v.eval(vm),
+            Self::EnumDef(v) => v.eval(vm),
             Self::DestructAssignment(v) => v.eval(vm),
             Self::SetRule(_) => bail!(forbidden("set")),
             Self::ShowRule(_) => bail!(forbidden("show")),

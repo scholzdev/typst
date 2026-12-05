@@ -26,7 +26,7 @@ pub struct Signature {
     pub func: Option<Func>,
     /// The parameters, in definition order.
     pub params: Vec<SignatureParam>,
-    /// The declared return type. For a type defined with `let type`, this is
+    /// The declared return type. For a type declared with `type`, this is
     /// the type itself.
     pub returns: Option<EcoString>,
     /// The function's documentation.
@@ -67,10 +67,10 @@ pub enum Accepted {
     Value(Value),
     /// Any value of a type.
     Type(Type),
-    /// An instance of a type defined with `let type`, created by calling the
+    /// An instance of a type declared with `type`, created by calling the
     /// type under this name.
     Constructor(EcoString),
-    /// A variant of an enum defined with `let enum`, written as a path like
+    /// A variant of an enum declared with `enum`, written as a path like
     /// `art.info`.
     Variant(EcoString),
 }
@@ -118,7 +118,7 @@ impl Signature {
 
     /// The signature of a method called on `target`, without the parameter
     /// that takes the target. Looks the method up in the scope of the type of
-    /// the target's traced value, else in the bodies of the `let type`s that
+    /// the target's traced value, else in the bodies of the `type` declarations that
     /// the target is an instance of by syntax.
     pub fn of_method(
         world: &dyn IdeWorld,
@@ -483,9 +483,12 @@ fn syntax_accepted(
                 }
                 Some(Value::Type(ty)) => match ty.to_enum() {
                     Some(enum_) => {
-                        accepted.extend(enum_.variants().iter().map(|v| {
-                            variant_accepted(&path, &v.name, v.fields.is_some())
-                        }));
+                        accepted.extend(
+                            enum_
+                                .variants()
+                                .iter()
+                                .map(|v| variant_accepted(&path, &v.name, v.has_fields)),
+                        );
                     }
                     None => accepted.push(Accepted::Type(ty)),
                 },

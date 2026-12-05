@@ -193,22 +193,29 @@ fn test_used_binding() {
     assert_eq!(lint("#let l = (1,)\n#while l is (h, ..t) { l = t; h }"), []);
     assert_eq!(lint("#{ let _x = 1 }"), []);
     assert_eq!(lint("#{ let x = (a: 1); x.a = 2 }"), []);
-    assert_eq!(lint("#let n = 1\n#let type p(x: int = n)\n#p()"), []);
+    assert_eq!(lint("#let n = 1\n#type p(x: int = n)\n#p()"), []);
     assert_eq!(lint("#let t = int\n#let f(x) -> t = x\n#f(1)"), []);
-    assert_eq!(lint("#let type p(x) = {}\n#let f(x) -> p? = none\n#f(1)"), []);
-    assert_eq!(lint("#let type p(x) = { let zero = p(0) }\n#p.zero"), []);
-    assert_eq!(lint("#let type p(x) = { let helper = 1 }\n#p(1)"), []);
-    assert_eq!(lint("#let enum e(a) = { let f(x) = x == e.a }\n#e.a"), []);
+    assert_eq!(lint("#type p(x) {}\n#let f(x) -> p? = none\n#f(1)"), []);
+    assert_eq!(lint("#type p(x) { let zero = p(0) }\n#p.zero"), []);
+    assert_eq!(lint("#type p(x) { let helper = 1 }\n#p(1)"), []);
+    assert_eq!(lint("#enum e(a) { let f(x) = x == e.a }\n#e.a"), []);
+    // Types are visible before their declaration.
+    assert_eq!(lint("#let f() = p(1)\n#type p(x)\n#f()"), []);
+    assert_eq!(lint("#{ let f(x: p) = x; f; type p(x) }"), []);
+    assert_eq!(lint("#type a(b: b?)\n#type b(a: a?)\n#a(none)"), []);
+    // After `is`, the names in a call are arguments.
+    assert_eq!(lint("#let l = 1\n#if 2 is heading.where(level: l) [no]"), []);
+    assert_eq!(lint("#type m(x)\n#if m(1) is m(y) [#y]"), []);
 }
 
 #[test]
 fn test_unused_type() {
     assert_eq!(
-        lint("#let type p(x) = { let zero = p(0) }"),
+        lint("#type p(x) { let zero = p(0) }"),
         [lint_found("unused-binding", "p")]
     );
     assert_eq!(
-        lint("#let enum e(a) = { let first = e.a }"),
+        lint("#enum e(a) { let first = e.a }"),
         [lint_found("unused-binding", "e")]
     );
 }
@@ -243,7 +250,7 @@ fn test_private_binding_outside_main() {
     let library = source(
         "lib.typ",
         "#private let helper = 1\n#private let used = 2\n#let public = used\n\
-         #private let (a, _b) = (3, 4)\n#private let type token(x)\n\
+         #private let (a, _b) = (3, 4)\n#private type token(x)\n\
          #private let f() = g()\n#private let g() = f()",
     );
     assert_eq!(
@@ -319,9 +326,9 @@ fn test_missing_default_arm() {
     assert_eq!(lint("#match 1 { 1 => \"one\", (_) => none }"), []);
     assert_eq!(lint("#match 1 { 1 | _ => none }"), []);
     assert_eq!(lint("#match true { true => 1, false => 0 }"), []);
-    assert_eq!(lint("#let enum e(a, b)\n#match e.a { e.a => 1, e.b | (e.a) => 2 }"), []);
+    assert_eq!(lint("#enum e(a, b)\n#match e.a { e.a => 1, e.b | (e.a) => 2 }"), []);
     assert_eq!(
-        lint("#let enum e(a, b)\n#match e.a { e.a => 1, 2 => 2 }"),
+        lint("#enum e(a, b)\n#match e.a { e.a => 1, 2 => 2 }"),
         [lint_found("missing-default-arm", "match")]
     );
 }

@@ -16,18 +16,18 @@ pub fn find_value_docs(world: &dyn IdeWorld, value: &Value) -> Option<Docs> {
             let variants: Vec<_> = enum_
                 .variants()
                 .iter()
-                .map(|v| match &v.fields {
-                    Some(fields) => {
+                .enumerate()
+                .map(|(i, v)| match enum_.variant_type(i) {
+                    Some(custom) => {
                         let names: Vec<_> =
-                            fields.iter().map(|f| f.name.as_str()).collect();
+                            custom.fields().iter().map(|f| f.name.as_str()).collect();
                         eco_format!("{}({})", v.name, names.join(", "))
                     }
                     None => v.name.clone(),
                 })
                 .collect();
             let signature = eco_format!("enum {}({})", enum_.name(), variants.join(", "));
-            // The comment belongs to the `let` binding around the definition.
-            let docs = comment_before(world, enum_.span(), true);
+            let docs = comment_before(world, enum_.span());
             return Docs::comment(docs, Some(signature));
         }
         // A variant with fields is documented like a function, by the comment
@@ -36,7 +36,7 @@ pub fn find_value_docs(world: &dyn IdeWorld, value: &Value) -> Option<Docs> {
             if let Some(custom) = ty.to_custom()
                 && custom.owner().is_some() =>
         {
-            let docs = comment_before(world, custom.span(), false);
+            let docs = comment_before(world, custom.span());
             let func = value.clone().cast::<Func>().ok()?;
             return Docs::comment(docs, Some(Signature::of_func(world, func).label()));
         }
@@ -44,13 +44,13 @@ pub fn find_value_docs(world: &dyn IdeWorld, value: &Value) -> Option<Docs> {
             if let Some(custom) = func.to_custom()
                 && custom.owner().is_some() =>
         {
-            return Docs::comment(comment_before(world, custom.span(), false), None);
+            return Docs::comment(comment_before(world, custom.span()), None);
         }
         Value::Variant(variant) => {
             let enum_ = variant.enum_type();
             let signature = eco_format!("{}: {}", variant.repr(), enum_.name());
             let span = enum_.variants()[variant.index()].span();
-            let docs = comment_before(world, span, false);
+            let docs = comment_before(world, span);
             return Docs::comment(docs, Some(signature));
         }
         _ => {}
@@ -67,11 +67,10 @@ pub fn find_value_docs(world: &dyn IdeWorld, value: &Value) -> Option<Docs> {
     Docs::comment(docs.docs, signature)
 }
 
-/// The doc comment before the node at `span`, or before its parent.
-fn comment_before(world: &dyn IdeWorld, span: Span, parent: bool) -> Option<DocComment> {
+/// The doc comment before the node at `span`.
+fn comment_before(world: &dyn IdeWorld, span: Span) -> Option<DocComment> {
     let source = world.source(span.id()?).ok()?;
     let node = LinkedNode::new(source.root()).find(span)?;
-    let node = if parent { node.parent()?.clone() } else { node };
     DocComment::collect(&node, CommentStyle::Any)
 }
 

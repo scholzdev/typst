@@ -423,7 +423,7 @@ mod tests {
 
     #[test]
     fn test_tooltip_unset_custom_type() {
-        let text = "#let type note(body, /// The kind.\nkind: str = \"info\")\n\
+        let text = "#type note(body, /// The kind.\nkind: str = \"info\")\n\
                     #unset note(kind)";
         test(text, -3, Side::After).must_be_text("The kind.\n\n`kind: str`");
     }
@@ -650,8 +650,9 @@ mod tests {
     }
 
     #[test]
-    fn test_tooltip_let_enum() {
-        let text = "/// The severity.\n#let enum art(\n  /// Just a note.\n  info,\n  fehler,\n)\n";
+    fn test_tooltip_enum_decl() {
+        let text =
+            "/// The severity.\n#enum art(\n  /// Just a note.\n  info,\n  fehler,\n)\n";
         test(format!("{text}#art.info").as_str(), -2, Side::After)
             .must_be_text("Just a note.\n\n`art.info: art`");
         test(format!("{text}#art.fehler").as_str(), -2, Side::After)
@@ -661,8 +662,8 @@ mod tests {
     }
 
     #[test]
-    fn test_tooltip_let_enum_payload() {
-        let text = "/// Shapes.\n#let enum form(\n  /// A circle.\n  kreis(r: length),\n  \
+    fn test_tooltip_enum_decl_payload() {
+        let text = "/// Shapes.\n#enum form(\n  /// A circle.\n  kreis(r: length),\n  \
                     rechteck(b, h = 1cm),\n  leer,\n)\n";
         test(format!("{text}#form.kreis").as_str(), -2, Side::After)
             .must_be_text("A circle.\n\n`form.kreis(r: length) -> form`");

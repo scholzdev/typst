@@ -311,6 +311,14 @@ Within code blocks and expressions, new expressions can start without a leading 
   [`{let f(x) = 2 * x}`],
   [@function[Function]],
 
+  [Type declaration],
+  [`{type point(x, y)}`],
+  [@reference:scripting:custom-types[Scripting]],
+
+  [Enum declaration],
+  [`{enum art(info, error)}`],
+  [@reference:scripting:enums[Scripting]],
+
   [Return type],
   [`{let f(x) -> int = 2 * x}`],
   [@function:return-types[Function]],

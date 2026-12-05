@@ -8,15 +8,16 @@ use typst_syntax::{Span, SyntaxNode};
 
 use crate::diag::{HintedStrResult, HintedString, StrResult, bail};
 use crate::foundations::{
-    Binding, CustomBody, CustomField, CustomType, CustomTypeDef, Func, Repr, Scope,
-    Selector, Str, Type, Value, repr,
+    Binding, CustomBody, CustomType, CustomTypeDef, Func, Repr, Scope, Selector, Str,
+    Type, Value, repr,
 };
 
-/// An enum defined in Typst code with `let enum`.
+/// An enum declared in Typst code with `enum`.
 ///
-/// Two enums are the same if they come from the same definition with the same
-/// captured values. Evaluating a definition twice thus yields the same enum,
-/// while two definitions with the same name and variants yield different ones.
+/// Two enums are the same if they come from the same declaration with the same
+/// captured values among the same neighboring declarations. Evaluating a
+/// declaration twice thus yields the same enum, while two declarations with
+/// the same name and variants yield different ones.
 #[derive(Clone)]
 pub struct EnumType(Arc<Inner>);
 
@@ -54,6 +55,9 @@ pub struct EnumTypeDef {
     pub node: SyntaxNode,
     /// Values captured from outer scopes.
     pub captured: Scope,
+    /// The hash of the declarations in the same block, which the variants'
+    /// fields and the body can refer to before they are evaluated.
+    pub group: u128,
 }
 
 /// A variant in the definition of an enum.
@@ -61,9 +65,9 @@ pub struct EnumTypeDef {
 pub struct EnumVariantDef {
     /// The variant's name.
     pub name: EcoString,
-    /// The variant's fields, if it has a parameter list. A variant with fields
-    /// behaves like a type defined with `let type`.
-    pub fields: Option<EcoVec<CustomField>>,
+    /// Whether the variant has a parameter list. A variant with fields behaves
+    /// like a type declared with `type`, whose fields are evaluated later.
+    pub has_fields: bool,
     /// The syntax node of the variant in the definition.
     pub node: SyntaxNode,
 }
@@ -103,12 +107,12 @@ impl EnumType {
             let mut scope = Scope::new();
             let mut types = Vec::with_capacity(ty.variants().len());
             for (index, variant) in ty.variants().iter().enumerate() {
-                let custom = variant.fields.as_ref().map(|fields| {
+                let custom = variant.has_fields.then(|| {
                     CustomType::new(CustomTypeDef {
                         name: eco_format!("{}.{}", ty.name(), variant.name),
-                        fields: fields.clone(),
                         node: variant.node.clone(),
                         captured: Scope::new(),
+                        group: 0,
                         owner: Some((ty.clone(), index)),
                     })
                 });
@@ -270,13 +274,13 @@ impl Hash for EnumType {
     }
 }
 
-/// A variant without fields of an enum defined with `let enum`, like
+/// A variant without fields of an enum declared with `enum`, like
 /// `art.info`.
 ///
 /// Such variants are plain values, not content. Two variants are equal if they
 /// are the same variant of the same enum. Variants with fields are types
-/// instead, whose instances are content like those of types defined with
-/// `let type`.
+/// instead, whose instances are content like those of types declared with
+/// `type`.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct EnumVariant {
     /// The enum the variant belongs to.

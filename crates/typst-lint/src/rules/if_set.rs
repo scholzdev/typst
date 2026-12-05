@@ -83,6 +83,8 @@ fn is_inert(expr: &ast::Expr) -> bool {
             | ast::Expr::RevokeRule(_)
             | ast::Expr::UnsetRule(_)
             | ast::Expr::LetBinding(_)
+            | ast::Expr::TypeDef(_)
+            | ast::Expr::EnumDef(_)
             | ast::Expr::ModuleImport(_)
     )
 }

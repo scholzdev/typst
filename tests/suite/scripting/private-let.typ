@@ -88,6 +88,20 @@ Hello #name!
 #let f() = (private let x = 1)
 #f()
 
+--- private-type-in-block eval ---
+#{
+  // Error: 3-10 `private` is only allowed at the top level of a file
+  // Hint: 3-10 bindings in blocks and functions are never visible to other files
+  private type point(x)
+}
+
+--- private-type-same-file eval ---
+#let make() = token("a")
+#private type token(text: str)
+#private enum color(red, green)
+#test(make().text, "a")
+#test(color.red is color, true)
+
 --- private-let-code-block eval ---
 #{
   let private = 1

@@ -215,10 +215,6 @@ impl<'a> PrettyPrinter<'a> {
         self.convert_flow_like(ctx, let_binding.to_untyped(), |ctx, child| {
             if child.kind() == SyntaxKind::Eq {
                 FlowItem::spaced(self.arena.text("="))
-            } else if let Some(def) = child.cast() {
-                FlowItem::spaced(self.convert_type_def(ctx, def))
-            } else if let Some(def) = child.cast() {
-                FlowItem::spaced(self.convert_enum_def(ctx, def))
             } else if let Some(pattern) = child.cast() {
                 // Must try pattern before expr
                 FlowItem::spaced(self.convert_pattern(ctx, pattern))
@@ -228,18 +224,15 @@ impl<'a> PrettyPrinter<'a> {
         })
     }
 
-    /// Converts a type definition, `type name(fields) = { body }`.
-    fn convert_type_def(&'a self, ctx: Context, def: TypeDef<'a>) -> ArenaDoc<'a> {
-        let mut seen_keyword = false;
+    /// Converts a type declaration, `type name(fields) { body }`.
+    pub(super) fn convert_type_def(
+        &'a self,
+        ctx: Context,
+        def: TypeDef<'a>,
+    ) -> ArenaDoc<'a> {
         self.convert_flow_like(ctx, def.to_untyped(), |ctx, child| {
-            if child.kind() == SyntaxKind::Eq {
-                FlowItem::spaced(self.arena.text("="))
-            } else if let Some(ident) = child.cast::<Ident>() {
-                if seen_keyword.replace(true) {
-                    FlowItem::spaced_tight(self.convert_ident(ident))
-                } else {
-                    FlowItem::spaced(self.arena.text("type"))
-                }
+            if let Some(ident) = child.cast::<Ident>() {
+                FlowItem::spaced_tight(self.convert_ident(ident))
             } else if let Some(params) = child.cast() {
                 FlowItem::tight_spaced(self.convert_params(ctx, params, false))
             } else if let Some(block) = child.cast() {
@@ -250,18 +243,15 @@ impl<'a> PrettyPrinter<'a> {
         })
     }
 
-    /// Converts an enum definition, `enum name(variants) = { body }`.
-    fn convert_enum_def(&'a self, ctx: Context, def: EnumDef<'a>) -> ArenaDoc<'a> {
-        let mut seen_keyword = false;
+    /// Converts an enum declaration, `enum name(variants) { body }`.
+    pub(super) fn convert_enum_def(
+        &'a self,
+        ctx: Context,
+        def: EnumDef<'a>,
+    ) -> ArenaDoc<'a> {
         self.convert_flow_like(ctx, def.to_untyped(), |ctx, child| {
-            if child.kind() == SyntaxKind::Eq {
-                FlowItem::spaced(self.arena.text("="))
-            } else if let Some(ident) = child.cast::<Ident>() {
-                if seen_keyword.replace(true) {
-                    FlowItem::spaced_tight(self.convert_ident(ident))
-                } else {
-                    FlowItem::spaced(self.arena.text("enum"))
-                }
+            if let Some(ident) = child.cast::<Ident>() {
+                FlowItem::spaced_tight(self.convert_ident(ident))
             } else if let Some(variants) = child.cast() {
                 FlowItem::tight_spaced(self.convert_enum_variants(ctx, variants))
             } else if let Some(block) = child.cast() {

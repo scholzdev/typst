@@ -13,14 +13,30 @@ use crate::{Edition, LinkedNode, SyntaxKind, parse_edition};
 /// `// @edition fork`, which a file in a package needs because packages use
 /// the `typst` edition by default.
 ///
+/// In both editions, the old declarations `let type p(..) = { .. }` and
+/// `let enum e(..) = { .. }` lose their `let` and `=`. A file annotated with
+/// `// @edition fork` only gets this rewrite.
+///
 /// A file without an annotation is read in the `typst` edition, so this must
 /// only run on files written for it: in a file that is already in the `fork`
 /// edition, the typed parameter `x: int` would become `x = int`.
 pub fn migrate(text: &str, annotate: bool) -> Result<Migration, MigrateError> {
-    match Edition::annotated(text) {
-        Some(Ok(Edition::Fork)) => return Ok(Migration::unchanged(text)),
+    let edition = match Edition::annotated(text) {
+        Some(Ok(edition)) => edition,
         Some(Err(name)) => return Err(MigrateError::UnknownEdition(name.into())),
-        Some(Ok(Edition::Typst)) | None => {}
+        None => Edition::Typst,
+    };
+
+    let mut edits = vec![];
+    let root = parse_edition(text, edition);
+    let declarations = collect_declarations(&LinkedNode::new(&root), text, &mut edits);
+    let text = &apply(text, edits);
+    if edition == Edition::Fork {
+        let root = parse_edition(text, edition);
+        if let Some(error) = first_error(&LinkedNode::new(&root)) {
+            return Err(error);
+        }
+        return Ok(Migration { text: text.clone(), params: 0, declarations });
     }
 
     let root = parse_edition(text, Edition::Typst);
@@ -48,22 +64,27 @@ pub fn migrate(text: &str, annotate: bool) -> Result<Migration, MigrateError> {
         edits.push((0..0, format!("{annotation}\n")));
     }
 
-    edits.sort_by_key(|(range, _)| range.start);
-    let mut migrated = String::with_capacity(text.len() + edits.len());
-    let mut cursor = 0;
-    for (range, replacement) in edits {
-        migrated.push_str(&text[cursor..range.start]);
-        migrated.push_str(&replacement);
-        cursor = range.end;
-    }
-    migrated.push_str(&text[cursor..]);
-
+    let migrated = apply(text, edits);
     let check = parse_edition(&migrated, Edition::Fork);
     if let Some(error) = first_error(&LinkedNode::new(&check)) {
         return Err(MigrateError::Invalid(Box::new(error)));
     }
 
-    Ok(Migration { text: migrated, params })
+    Ok(Migration { text: migrated, params, declarations })
+}
+
+/// Applies non-overlapping replacements to a text.
+fn apply(text: &str, mut edits: Vec<(Range<usize>, String)>) -> String {
+    edits.sort_by_key(|(range, _)| range.start);
+    let mut result = String::with_capacity(text.len());
+    let mut cursor = 0;
+    for (range, replacement) in edits {
+        result.push_str(&text[cursor..range.start]);
+        result.push_str(&replacement);
+        cursor = range.end;
+    }
+    result.push_str(&text[cursor..]);
+    result
 }
 
 /// The result of [`migrate`].
@@ -73,12 +94,8 @@ pub struct Migration {
     pub text: String,
     /// How many named parameters were rewritten.
     pub params: usize,
-}
-
-impl Migration {
-    fn unchanged(text: &str) -> Self {
-        Self { text: text.into(), params: 0 }
-    }
+    /// How many `let type` and `let enum` declarations were rewritten.
+    pub declarations: usize,
 }
 
 /// Why a file could not be migrated.
@@ -124,6 +141,40 @@ fn collect_defaults(
     }
 }
 
+/// Finds the removals of `let` and `=` in old `let type` and `let enum`
+/// declarations, which the parser keeps as errors. Returns how many
+/// declarations had a `let`.
+fn collect_declarations(
+    node: &LinkedNode,
+    text: &str,
+    edits: &mut Vec<(Range<usize>, String)>,
+) -> usize {
+    let mut count = 0;
+    if node.kind().is_error()
+        && matches!(node.parent_kind(), Some(SyntaxKind::TypeDef | SyntaxKind::EnumDef))
+    {
+        let range = node.range();
+        match &text[range.clone()] {
+            "let" => {
+                let spaces = text[range.end..].len()
+                    - text[range.end..].trim_start_matches([' ', '\t']).len();
+                edits.push((range.start..range.end + spaces, String::new()));
+                count += 1;
+            }
+            "=" => {
+                let spaces = text[..range.start].len()
+                    - text[..range.start].trim_end_matches([' ', '\t']).len();
+                edits.push((range.start - spaces..range.end, String::new()));
+            }
+            _ => {}
+        }
+    }
+    for child in node.children() {
+        count += collect_declarations(&child, text, edits);
+    }
+    count
+}
+
 /// The first syntax error in the tree, if any.
 fn first_error(node: &LinkedNode) -> Option<MigrateError> {
     if !node.get().diagnosis().errors {
@@ -145,6 +196,20 @@ mod tests {
         let migration = migrate(text, annotate).unwrap();
         assert_eq!(migration.text, expected);
         assert_eq!(migration.params, params);
+    }
+
+    #[test]
+    fn test_migrate_declarations() {
+        let migrate = |text| migrate(text, false).unwrap();
+        let migration = migrate("#let type p(x: 1) = { let f() = 1 }\n#p()");
+        assert_eq!(migration.text, "#type p(x = 1) { let f() = 1 }\n#p()");
+        assert_eq!((migration.params, migration.declarations), (1, 1));
+        let migration = migrate("#let enum e(a, b(y: 2))\n#private let type q()={}");
+        assert_eq!(migration.text, "#enum e(a, b(y = 2))\n#private type q(){}");
+        assert_eq!((migration.params, migration.declarations), (1, 2));
+        let migration = migrate("// @edition fork\n#let type p(x: int) = {}");
+        assert_eq!(migration.text, "// @edition fork\n#type p(x: int) {}");
+        assert_eq!((migration.params, migration.declarations), (0, 1));
     }
 
     #[test]

@@ -147,7 +147,10 @@ fn describe_item(
 
     let docs = with_node(world, span, |node| {
         let mut binding = node;
-        while binding.kind() != SyntaxKind::LetBinding {
+        while !matches!(
+            binding.kind(),
+            SyntaxKind::LetBinding | SyntaxKind::TypeDef | SyntaxKind::EnumDef
+        ) {
             binding = binding.parent()?;
         }
         DocComment::collect(binding, CommentStyle::Doc)

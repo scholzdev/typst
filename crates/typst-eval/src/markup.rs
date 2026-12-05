@@ -13,6 +13,7 @@ use typst_syntax::Spanned;
 use typst_syntax::ast::{self, AstNode};
 use typst_utils::PicoStr;
 
+use crate::custom::Declared;
 use crate::hoist::Hoister;
 use crate::{Eval, Vm};
 
@@ -20,7 +21,8 @@ impl Eval for ast::Markup<'_> {
     type Output = Content;
 
     fn eval(self, vm: &mut Vm) -> SourceResult<Self::Output> {
-        eval_markup(vm, &mut self.exprs())
+        let declared = Declared::new(vm, self.exprs());
+        eval_markup(vm, &mut self.exprs(), &declared)
     }
 }
 
@@ -28,6 +30,7 @@ impl Eval for ast::Markup<'_> {
 fn eval_markup<'a>(
     vm: &mut Vm,
     exprs: &mut (impl Iterator<Item = ast::Expr<'a>> + Clone),
+    declared: &Declared,
 ) -> SourceResult<Content> {
     let flow = vm.flow.take();
     let mut seq = Vec::with_capacity(exprs.size_hint().1.unwrap_or_default());
@@ -41,7 +44,7 @@ fn eval_markup<'a>(
                     break;
                 }
 
-                seq.push(eval_markup(vm, exprs)?.styled_with_map(styles));
+                seq.push(eval_markup(vm, exprs, declared)?.styled_with_map(styles));
             }
             ast::Expr::RevokeRule(revoke) => {
                 let styles = revoke.eval(vm)?;
@@ -49,7 +52,7 @@ fn eval_markup<'a>(
                     break;
                 }
 
-                seq.push(eval_markup(vm, exprs)?.styled_with_map(styles));
+                seq.push(eval_markup(vm, exprs, declared)?.styled_with_map(styles));
             }
             ast::Expr::UnsetRule(unset) => {
                 let styles = unset.eval(vm)?;
@@ -57,7 +60,7 @@ fn eval_markup<'a>(
                     break;
                 }
 
-                seq.push(eval_markup(vm, exprs)?.styled_with_map(styles));
+                seq.push(eval_markup(vm, exprs, declared)?.styled_with_map(styles));
             }
             ast::Expr::ShowRule(show) => {
                 let recipe = show.eval(vm)?;
@@ -65,8 +68,11 @@ fn eval_markup<'a>(
                     break;
                 }
 
-                let tail = eval_markup(vm, exprs)?;
+                let tail = eval_markup(vm, exprs, declared)?;
                 seq.push(tail.styled_with_recipe(&mut vm.engine, vm.context, recipe)?);
+            }
+            ast::Expr::TypeDef(_) | ast::Expr::EnumDef(_) => {
+                declared.eval(vm, expr)?;
             }
             expr => match expr.eval(vm)? {
                 Value::Label(label) => {

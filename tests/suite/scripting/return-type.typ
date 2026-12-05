@@ -44,7 +44,7 @@
 #test(parens(none), none)
 
 --- return-type-custom eval ---
-#let type point(x: int, y: int)
+#type point(x: int, y: int)
 #let origin() -> point = point(0, 0)
 #test(origin() is point, true)
 #let maybe-point(x) -> point? = if x { point(1, 2) }
@@ -133,7 +133,7 @@
 #f()
 
 --- return-type-mismatch-custom eval ---
-#let type point(x: int, y: int)
+#type point(x: int, y: int)
 // Error: 21-22 expected point, found integer
 // Hint: 21-22 `f` is declared to return `point`
 #let f() -> point = 1

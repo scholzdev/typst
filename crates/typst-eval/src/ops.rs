@@ -1,5 +1,4 @@
-use ecow::EcoVec;
-use ecow::eco_format;
+use ecow::{EcoVec, eco_format, eco_vec};
 use typst_library::diag::{
     At, HintedStrResult, SourceDiagnostic, SourceResult, bail, error,
 };
@@ -7,6 +6,7 @@ use typst_library::foundations::{IntoValue, NormalBindingGuard, Pattern, Value, 
 use typst_syntax::Span;
 use typst_syntax::ast::{self, AstNode};
 
+use crate::call::is_call;
 use crate::{Access, Eval, Leaves, Matched, Vm, access_dict, match_pattern};
 
 impl Eval for ast::Unary<'_> {
@@ -110,16 +110,49 @@ impl Eval for ast::OptionalType<'_> {
 fn apply_is(binary: ast::Binary, vm: &mut Vm, expected: bool) -> SourceResult<Value> {
     let lhs = binary.lhs().eval(vm)?;
 
-    // A pattern that destructures binds no names here, as the parser ensures.
-    if let Some(pattern) = binary.pattern() {
-        let matched = match_pattern(vm, pattern, lhs, Leaves::Literals)?;
-        return Ok(Value::Bool(matches!(matched, Matched::Yes(_)) == expected));
-    }
-
     let rhs = binary.rhs();
-    let value = rhs.eval(vm).map_err(|errors| unbound_is_name(vm, rhs, errors))?;
-    let pattern = Pattern::new(value).at(rhs.span())?;
+    let (value, span) = match binary.pattern() {
+        Some(pattern) => match is_call(vm, pattern)? {
+            Some(value) => (value, pattern.span()),
+            None => {
+                // Only a constructor pattern can bind names here, as the
+                // parser ensures for other patterns.
+                if !pattern.bindings().is_empty() {
+                    return Err(misplaced_bindings(pattern.span(), expected));
+                }
+                let matched = match_pattern(vm, pattern, lhs, Leaves::Literals)?;
+                return Ok(Value::Bool(matches!(matched, Matched::Yes(_)) == expected));
+            }
+        },
+        None => {
+            let value =
+                rhs.eval(vm).map_err(|errors| unbound_is_name(vm, rhs, errors))?;
+            (value, rhs.span())
+        }
+    };
+    let pattern = Pattern::new(value).at(span)?;
     Ok(Value::Bool(pattern.test(&lhs, vm.context.styles().ok()) == expected))
+}
+
+/// The error for a constructor pattern that destructures and binds names
+/// where they cannot be used, outside the condition of `if` or `while` or
+/// after `is not`.
+#[cold]
+pub(crate) fn misplaced_bindings(span: Span, positive: bool) -> EcoVec<SourceDiagnostic> {
+    let error = if positive {
+        error!(
+            span, "bindings from `is` are only available in `if` and `while` conditions";
+            hint: "a condition passes them on only through `and`, \
+                   as in `if p is (x, y) and x > 0`"
+        )
+    } else {
+        error!(span, "`is not` cannot bind names")
+    };
+    eco_vec![
+        error.with_hint(
+            "to only test the shape, use `_` instead of names, as in `(_, _)`"
+        )
+    ]
 }
 
 /// Explains that a name after `is` is a value to test against, not a new

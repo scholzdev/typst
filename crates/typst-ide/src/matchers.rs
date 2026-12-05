@@ -15,6 +15,12 @@ pub fn named_items<T>(
     while let Some(node) = &ancestor {
         let mut sibling = Some(node.clone());
         while let Some(node) = &sibling {
+            if let Some(name) = declared_name(node)
+                && let Some(res) = recv(NamedItem::Var(name))
+            {
+                return Some(res);
+            }
+
             if let Some(v) = node.cast::<ast::LetBinding>() {
                 let kind = if matches!(v.kind(), ast::LetBindingKind::Closure(..)) {
                     NamedItem::Fn
@@ -136,6 +142,18 @@ pub fn named_items<T>(
             sibling = node.prev_sibling();
         }
 
+        // Types and enums are visible before their declaration, unless an
+        // earlier binding shadows them.
+        let mut sibling = node.next_sibling();
+        while let Some(node) = &sibling {
+            if let Some(name) = declared_name(node)
+                && let Some(res) = recv(NamedItem::Var(name))
+            {
+                return Some(res);
+            }
+            sibling = node.next_sibling();
+        }
+
         if let Some(parent) = node.parent() {
             if let Some(v) = parent.cast::<ast::ForLoop>()
                 && node.prev_sibling_kind() != Some(SyntaxKind::In)
@@ -250,6 +268,15 @@ pub fn named_items<T>(
     }
 
     None
+}
+
+/// The name of a type or enum declaration.
+fn declared_name<'a>(node: &'a LinkedNode) -> Option<ast::Ident<'a>> {
+    match node.cast::<ast::Expr>()? {
+        ast::Expr::TypeDef(def) => Some(def.name()),
+        ast::Expr::EnumDef(def) => Some(def.name()),
+        _ => None,
+    }
 }
 
 /// An item that is named.

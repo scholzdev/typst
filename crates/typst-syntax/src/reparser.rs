@@ -625,6 +625,27 @@ mod tests {
         );
     }
 
+    /// Test that an edit that turns markup after `#type` into a declaration
+    /// and back matches a full parse.
+    #[test]
+    fn test_reparse_declaration() {
+        use Reparse::*;
+        let text = "a\n\n#type p and more\n\nb";
+        test(text, Edit::After("#type p"), "(x)", Incr("#type p(x) and more\n\n"));
+        test(
+            "a\n\n#type p(x) {}\n\nb",
+            Edit::Match("(x)"),
+            "",
+            Incr("a\n\n#type p {}\n\n"),
+        );
+        test(
+            "a\n\n#enum e(x)\n\nb",
+            Edit::Match("e("),
+            "e (",
+            Incr("a\n\n#enum e (x)\n\n"),
+        );
+    }
+
     /// Test incremental reparsing of markup expressions.
     #[test]
     fn test_reparse_markup() {

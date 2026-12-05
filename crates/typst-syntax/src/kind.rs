@@ -236,6 +236,12 @@ pub enum SyntaxKind {
     /// The contextual `private` keyword. The lexer produces an identifier for
     /// it, which the parser converts when a `let` binding directly follows.
     Private,
+    /// The contextual `type` keyword. The lexer produces an identifier for it,
+    /// which the parser converts when it starts a type declaration.
+    Type,
+    /// The contextual `enum` keyword. The lexer produces an identifier for it,
+    /// which the parser converts when it starts an enum declaration.
+    Enum,
     /// The contextual `try` keyword. The lexer produces an identifier for it,
     /// which the parser converts when it starts a `try` expression.
     Try,
@@ -371,9 +377,9 @@ pub enum SyntaxKind {
     ReturnType,
     /// A destructuring assignment expression: `(x, y) = (1, 2)`.
     DestructAssignment,
-    /// A type definition in a let binding: `type point(x, y) = { .. }`.
+    /// A type declaration: `type point(x, y) { .. }`.
     TypeDef,
-    /// An enum definition in a let binding: `enum art(info, warning) = { .. }`.
+    /// An enum declaration: `enum art(info, warning) { .. }`.
     EnumDef,
     /// The parenthesized variants of an enum definition: `(info, warning)`.
     EnumVariants,
@@ -421,6 +427,8 @@ impl SyntaxKind {
                 | Self::ShowRule
                 | Self::RevokeRule
                 | Self::UnsetRule
+                | Self::TypeDef
+                | Self::EnumDef
                 | Self::ModuleImport
                 | Self::ModuleInclude
         )
@@ -441,6 +449,8 @@ impl SyntaxKind {
                 | Self::Revoke
                 | Self::Unset
                 | Self::Private
+                | Self::Type
+                | Self::Enum
                 | Self::Try
                 | Self::Catch
                 | Self::Context
@@ -589,6 +599,8 @@ impl SyntaxKind {
             Self::Revoke => "keyword `revoke`",
             Self::Unset => "keyword `unset`",
             Self::Private => "keyword `private`",
+            Self::Type => "keyword `type`",
+            Self::Enum => "keyword `enum`",
             Self::Try => "keyword `try`",
             Self::Catch => "keyword `catch`",
             Self::Context => "keyword `context`",
@@ -819,6 +831,8 @@ impl SyntaxKind {
             Self::Revoke => Known(Code),
             Self::Unset => Known(Code),
             Self::Private => Known(Code),
+            Self::Type => Known(Code),
+            Self::Enum => Known(Code),
             Self::Try => Known(Code),
             Self::Catch => Known(Code),
             Self::Context => Known(Code),

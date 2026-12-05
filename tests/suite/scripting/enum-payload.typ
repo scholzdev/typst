@@ -1,7 +1,7 @@
 // Test enum variants with fields.
 
 --- enum-payload-markup paged ---
-#let enum form(kreis(r: length), rechteck(b: length, h: length = 1cm), leer) = {
+#enum form(kreis(r: length), rechteck(b: length, h: length = 1cm), leer) {
   let flaeche(f) = match f {
     form.kreis(r) => calc.round(calc.pi * r / 1pt * r / 1pt),
     form.rechteck(b, h) => calc.round(b / 1pt * h / 1pt),
@@ -25,7 +25,7 @@
 #form.kreis(2pt) #form.rechteck(3pt) #form.leer
 
 --- enum-payload-basics eval ---
-#let enum form(kreis(r: length), rechteck(b: length, h: length = 1cm), leer)
+#enum form(kreis(r: length), rechteck(b: length, h: length = 1cm), leer)
 #let k = form.kreis(2pt)
 #test(repr(k), "form.kreis(r: 2pt)")
 #test(repr(form.rechteck(3pt, h: 2pt)), "form.rechteck(b: 3pt, h: 2pt)")
@@ -45,7 +45,7 @@
 #test(k.fields(), (r: 2pt))
 
 --- enum-payload-is eval ---
-#let enum form(kreis(r), rechteck(b, h = 1cm), leer)
+#enum form(kreis(r), rechteck(b, h = 1cm), leer)
 #let k = form.kreis(2pt)
 #test(k is form, true)
 #test(k is form.kreis, true)
@@ -62,36 +62,36 @@
 #test(name(form.rechteck(1pt)), "form.rechteck")
 
 --- enum-payload-hint-mismatch eval ---
-#let enum form(kreis(r), rechteck(b))
+#enum form(kreis(r), rechteck(b))
 #let radius(k: form.kreis) = k.r
 // Error: 9-27 expected form.kreis, found form
 #radius(form.rechteck(1pt))
 
 --- enum-payload-identity eval ---
 #let make() = {
-  let enum form(kreis(r))
+  enum form(kreis(r))
   form
 }
 #test(make(), make())
 #test(make().kreis(1pt), make().kreis(1pt))
 
 --- enum-payload-construct-errors eval ---
-#let enum form(kreis(r: length), rechteck(b: length, h: length = 1cm))
+#enum form(kreis(r: length), rechteck(b: length, h: length = 1cm))
 // Error: 13-16 expected length, found string
 #form.kreis("a")
 
 --- enum-payload-construct-missing eval ---
-#let enum form(kreis(r: length))
+#enum form(kreis(r: length))
 // Error: 2-14 missing argument: r
 #form.kreis()
 
 --- enum-payload-construct-unknown eval ---
-#let enum form(rechteck(b, h = 1cm))
+#enum form(rechteck(b, h = 1cm))
 // Error: 21-27 unexpected argument: d
 #form.rechteck(1pt, d: 2pt)
 
 --- enum-payload-methods eval ---
-#let enum form(kreis(r), quadrat(a), leer) = {
+#enum form(kreis(r), quadrat(a), leer) {
   let groesse(f) = match f {
     form.kreis(r) => r * 2,
     form.quadrat(a) => a,
@@ -103,7 +103,7 @@
 #test(form.leer.groesse(), 0pt)
 
 --- enum-payload-match eval ---
-#let enum form(kreis(r), rechteck(b, h = 1cm), leer)
+#enum form(kreis(r), rechteck(b, h = 1cm), leer)
 #let r = form.rechteck(3pt, h: 2pt)
 
 // Positional patterns follow the order of the fields.
@@ -144,50 +144,50 @@
 #test(match [a] { form.kreis(r) => r }, none)
 
 --- enum-payload-match-context paged empty ---
-#let enum form(rechteck(b, h = 1cm))
+#enum form(rechteck(b, h = 1cm))
 #set form.rechteck(h: 2pt)
 
 // A field without a value comes from the set rules in context.
 #context test(match form.rechteck(1pt) { form.rechteck(b, h) => h }, 2pt)
 
 --- enum-payload-match-unknown-field eval ---
-#let enum form(rechteck(b, h = 1cm))
+#enum form(rechteck(b, h = 1cm))
 // Error: 46-47 field "h" in form.rechteck is not known at this point
 // Hint: 46-47 match within `context` to read the field from set rules
 #match form.rechteck(1pt) { form.rechteck(b, h) => h }
 
 --- enum-payload-match-too-many eval ---
-#let enum form(kreis(r))
+#enum form(kreis(r))
 // Error: 36-42 too many fields to destructure
 // Hint: 36-42 form.kreis has 1 field, but the pattern destructures 2
 #match form.kreis(1pt) { form.kreis(a, b) => a }
 
 --- enum-payload-match-not-enough eval ---
-#let enum form(rechteck(b, h = 1cm))
+#enum form(rechteck(b, h = 1cm))
 // Error: 42-45 not enough fields to destructure
 // Hint: 42-45 the pattern leaves out `h` of form.rechteck
 // Hint: 42-45 add `..` to ignore the remaining fields
 #match form.rechteck(1pt) { form.rechteck(b) => b }
 
 --- enum-payload-match-unknown-name eval ---
-#let enum form(kreis(r))
+#enum form(kreis(r))
 // Error: 37-38 form.kreis does not have field `d`
 // Hint: 37-38 the fields of form.kreis are `r`
 #match form.kreis(1pt) { form.kreis(d: x) => x }
 
 --- enum-payload-match-twice eval ---
-#let enum form(kreis(r))
+#enum form(kreis(r))
 // Error: 40-44 this field is already destructured
 #match form.kreis(1pt) { form.kreis(a, r: b) => a }
 
 --- enum-payload-match-unit-variant eval ---
-#let enum form(kreis(r), leer)
+#enum form(kreis(r), leer)
 // Error: 20-29 form.leer has no fields
 // Hint: 20-29 match it without parentheses: `form.leer`
 #match form.leer { form.leer() => 0 }
 
 --- enum-payload-match-enum eval ---
-#let enum form(kreis(r))
+#enum form(kreis(r))
 // Error: 26-30 enum form has no fields
 // Hint: 26-30 destructure one of its variants with fields instead
 #match form.kreis(1pt) { form(r) => r }
@@ -195,7 +195,7 @@
 --- enum-payload-match-not-type eval ---
 #let f(x) = x
 // Error: 12-13 expected a type with fields, found function
-// Hint: 12-13 only instances of types defined with `let type` and of enum variants with fields can be destructured like this
+// Hint: 12-13 only instances of types declared with `type` and of enum variants with fields can be destructured like this
 #match 1 { f(x) => x }
 
 --- enum-payload-match-unknown-path eval ---
@@ -203,7 +203,7 @@
 #match 1 { x.y() => 2 }
 
 --- enum-payload-match-unhandled eval ---
-#let enum form(kreis(r), rechteck(b, h = 1cm), leer)
+#enum form(kreis(r), rechteck(b, h = 1cm), leer)
 // Error: 8-26 no arm matches form.rechteck(b: 1pt)
 // Hint: 8-26 add arms for `form.rechteck(..)` and `form.leer`, or a `_ => ..` arm
 #match form.rechteck(1pt) {
@@ -212,7 +212,7 @@
 }
 
 --- enum-payload-match-unhandled-covered eval ---
-#let enum form(kreis(r), rechteck(b), leer)
+#enum form(kreis(r), rechteck(b), leer)
 // A destructuring arm whose patterns match anything handles its variant, and
 // so does a typed arm.
 // Error: 8-17 no arm matches form.leer
@@ -223,7 +223,7 @@
 }
 
 --- enum-payload-is-condition eval ---
-#let enum form(kreis(r), leer)
+#enum form(kreis(r), leer)
 #let radius(f) = if f is form.kreis(r) { r } else { none }
 #test(radius(form.kreis(2pt)), 2pt)
 #test(radius(form.leer), none)
@@ -238,20 +238,20 @@
 #test(sum, 3pt)
 
 --- enum-payload-let-type eval ---
-// Instances of types defined with `let type` can be destructured, too.
-#let type point(x, y = 0pt)
+// Instances of types declared with `type` can be destructured, too.
+#type point(x, y = 0pt)
 #test(match point(1pt, y: 2pt) { point(x, y) => x + y }, 3pt)
 #test(match point(1pt, y: 2pt) { point(y: b, ..) => b }, 2pt)
 
 --- enum-payload-captures eval ---
 #let (radius, k) = {
-  let enum form(kreis(r))
+  enum form(kreis(r))
   (f => match f { form.kreis(r) => r }, form.kreis(4pt))
 }
 #test(radius(k), 4pt)
 
 --- enum-payload-mixed eval ---
-#let enum ampel(rot, gelb, gruen, blinkend(farbe)) = {
+#enum ampel(rot, gelb, gruen, blinkend(farbe)) {
   let aktiv(a) = a != ampel.rot
 }
 #test(ampel.rot.aktiv(), false)
@@ -261,7 +261,7 @@
 #test(match ampel.blinkend(ampel.gelb) { ampel.blinkend(ampel.gelb) => true }, true)
 
 --- enum-payload-set-unset paged ---
-#let enum form(rechteck(b, h = 4pt)) = {
+#enum form(rechteck(b, h = 4pt)) {
   show: it => box(width: it.b, height: it.h, fill: blue)
 }
 #form.rechteck(10pt)
@@ -278,61 +278,61 @@
 #form.rechteck(10pt)
 
 --- enum-payload-revoke paged ---
-#let enum form(kreis(r)) = { show: it => [circle] }
+#enum form(kreis(r)) { show: it => [circle] }
 #show form: [any]
 #form.kreis(1pt)
 #revoke form
 #form.kreis(1pt)
 
 --- enum-payload-set-required eval ---
-#let enum form(kreis(r))
+#enum form(kreis(r))
 // Error: 17-23 cannot set required field `r` of form.kreis
 // Hint: 17-23 only fields with a default value can be set
 #set form.kreis(r: 1pt)
 
 --- enum-payload-set-enum eval ---
-#let enum form(kreis(r = 1pt), leer)
+#enum form(kreis(r = 1pt), leer)
 // Error: 6-10 enums cannot be used in set rules
 // Hint: 6-10 set the fields of a variant instead, like `set form.kreis(..)`
 #set form(r: 2pt)
 
 --- enum-payload-unset-enum eval ---
-#let enum form(kreis(r = 1pt), leer)
+#enum form(kreis(r = 1pt), leer)
 // Error: 8-12 enums cannot be used in unset rules
 // Hint: 8-12 unset the fields of a variant instead, like `unset form.kreis(..)`
 #unset form
 
 --- enum-payload-where-enum eval ---
-#let enum form(kreis(r = 1pt), leer)
+#enum form(kreis(r = 1pt), leer)
 // Error: 12-17 enum form does not have a variant `where`
 // Hint: 12-17 to select the instances of a variant with certain fields, call `where` on the variant, like `form.kreis.where(..)`
 #show form.where(r: 1pt): none
 
 --- enum-payload-show-unit-enum eval ---
-#let enum art(info, warnung)
+#enum art(info, warnung)
 // Error: 7-10 enum art has no variants with fields
 // Hint: 7-10 only the instances of variants with fields are content
 #show art: none
 
 --- enum-payload-query paged ---
-#let enum form(kreis(r), leer) = { show: it => [(#it.r)] }
+#enum form(kreis(r), leer) { show: it => [(#it.r)] }
 #form.kreis(1pt) #form.kreis(2pt)
 #context query(form).map(k => k.r).sum()
 
 --- enum-payload-empty-fields eval ---
-// Error: 21-23 a variant with fields must have at least one field
-// Hint: 21-23 write the variant without parentheses: `kreis`
-#let enum form(kreis())
+// Error: 17-19 a variant with fields must have at least one field
+// Hint: 17-19 write the variant without parentheses: `kreis`
+#enum form(kreis())
 
 --- enum-payload-sink-field eval ---
-// Error: 22-25 a type cannot have an argument sink
-#let enum form(kreis(..r))
+// Error: 18-21 a type cannot have an argument sink
+#enum form(kreis(..r))
 
 --- enum-payload-body-field-name eval ---
-// Error: 34-35 a binding in the body of an enum cannot have the name of a field
-// Hint: 34-35 r is a field of form.kreis
-#let enum form(kreis(r)) = { let r = 1 }
+// Error: 28-29 a binding in the body of an enum cannot have the name of a field
+// Hint: 28-29 r is a field of form.kreis
+#enum form(kreis(r)) { let r = 1 }
 
 --- enum-payload-body-two-shows eval ---
-// Error: 46-60 an enum can only have one default show rule
-#let enum form(kreis(r)) = { show: it => it; show: it => it }
+// Error: 40-54 an enum can only have one default show rule
+#enum form(kreis(r)) { show: it => it; show: it => it }

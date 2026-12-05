@@ -269,6 +269,8 @@ impl<'a> PrettyPrinter<'a> {
             Expr::FuncCall(fc) => self.convert_func_call(ctx, fc),
             Expr::Closure(c) => self.convert_closure(ctx, c),
             Expr::LetBinding(l) => self.convert_let_binding(ctx, l),
+            Expr::TypeDef(t) => self.convert_type_def(ctx, t),
+            Expr::EnumDef(e) => self.convert_enum_def(ctx, e),
             Expr::DestructAssignment(da) => self.convert_destruct_assignment(ctx, da),
             Expr::SetRule(s) => self.convert_set_rule(ctx, s),
             Expr::ShowRule(s) => self.convert_show_rule(ctx, s),

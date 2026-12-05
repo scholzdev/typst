@@ -4,8 +4,8 @@
 #private let secret = "hidden"
 #let shown = secret + "!"
 #private let (pa, pb) = (1, 2)
-#private let type token(text: str)
-#private let enum color(red, green)
+#private type token(text: str)
+#private enum color(red, green)
 #let make() = token("t")
 
 // Mutually recursive functions keep their visibility when grouped.

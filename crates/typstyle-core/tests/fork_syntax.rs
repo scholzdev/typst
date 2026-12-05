@@ -1,7 +1,7 @@
 //! Tests for the syntax this fork adds to Typst: `match` expressions,
 //! or-patterns, typed patterns, `is` type hints, the `is`, `is not`, and
-//! `|` operators, revoke and unset rules, `let type` and `let enum`
-//! definitions, constant path patterns, patterns after `is` in `if` and
+//! `|` operators, revoke and unset rules, `type` and `enum` declarations,
+//! constant path patterns, patterns after `is` in `if` and
 //! `while` conditions, `try` expressions, the none operators `??`, `?.`, and
 //! `T?`, return types, constructor patterns, and `private let`.
 
@@ -207,17 +207,25 @@ fn unset_rules() {
 
 #[test]
 fn type_definitions() {
-    check(80, "#let   type  point( x ,y )", "#let type point(x, y)\n");
+    check(80, "#type  point( x ,y )", "#type point(x, y)\n");
+    check(80, "#private  type  point( x ){}", "#private type point(x) {}\n");
     check(
         80,
-        "#let type point(x:int,y:int,label=none)",
-        "#let type point(x: int, y: int, label = none)\n",
+        "#{type  point(x)\nlet p=point(1)}",
+        "#{\n  type point(x)\n  let p = point(1)\n}\n",
+    );
+    // Without a name and parentheses, `type` stays a function.
+    check(80, "#type( 1 )", "#type(1)\n");
+    check(
+        80,
+        "#type point(x:int,y:int,label=none)",
+        "#type point(x: int, y: int, label = none)\n",
     );
     check(
         80,
-        "#let type point(x,y)={let zero=point(0,0)\nshow:it=>[(#it.x, #it.y)]}",
+        "#type point(x,y) {let zero=point(0,0)\nshow:it=>[(#it.x, #it.y)]}",
         "\
-#let type point(x, y) = {
+#type point(x, y) {
   let zero = point(0, 0)
   show: it => [(#it.x, #it.y)]
 }
@@ -225,9 +233,9 @@ fn type_definitions() {
     );
     check(
         30,
-        "#let type callout(body, kind: \"info\" | \"warning\" = \"info\")",
+        "#type callout(body, kind: \"info\" | \"warning\" = \"info\")",
         "\
-#let type callout(
+#type callout(
   body,
   kind: \"info\"
     | \"warning\" = \"info\",
@@ -240,19 +248,19 @@ fn type_definitions() {
 fn enum_definitions() {
     check(
         80,
-        "#let   enum  art( info ,warnung, fehler, )",
-        "#let enum art(info, warnung, fehler)\n",
+        "#enum  art( info ,warnung, fehler, )",
+        "#enum art(info, warnung, fehler)\n",
     );
     check(
         80,
-        "#let enum art(info,fehler)={let ernst(a)=a!=art.info}",
-        "#let enum art(info, fehler) = { let ernst(a) = a != art.info }\n",
+        "#enum art(info,fehler) {let ernst(a)=a!=art.info}",
+        "#enum art(info, fehler) { let ernst(a) = a != art.info }\n",
     );
     check(
         80,
-        "#let enum art(info,fehler)={let ernst(a)=a!=art.info\nlet standard=art.info}",
+        "#enum art(info,fehler) {let ernst(a)=a!=art.info\nlet standard=art.info}",
         "\
-#let enum art(info, fehler) = {
+#enum art(info, fehler) {
   let ernst(a) = a != art.info
   let standard = art.info
 }
@@ -260,9 +268,9 @@ fn enum_definitions() {
     );
     check(
         30,
-        "#let enum level(lowest, low, medium, high, highest)",
+        "#enum level(lowest, low, medium, high, highest)",
         "\
-#let enum level(
+#enum level(
   lowest,
   low,
   medium,
@@ -273,19 +281,21 @@ fn enum_definitions() {
     );
     check(
         80,
-        "#let enum form(circle( r : length ),dot)",
-        "#let enum form(circle(r: length), dot)\n",
+        "#enum form(circle( r : length ),dot)",
+        "#enum form(circle(r: length), dot)\n",
     );
     check(80, "#let enum = 1", "#let enum = 1\n");
+    check(80, "#private  enum  e(a)", "#private enum e(a)\n");
+    check(80, "#enum[ A ]", "#enum[ A ]\n");
 }
 
 #[test]
 fn enum_payload_variants() {
     check(
         50,
-        "#let enum form(kreis(r:length),rechteck(b:length,h:length=1cm),leer)",
+        "#enum form(kreis(r:length),rechteck(b:length,h:length=1cm),leer)",
         "\
-#let enum form(
+#enum form(
   kreis(r: length),
   rechteck(b: length, h: length = 1cm),
   leer,
@@ -294,9 +304,9 @@ fn enum_payload_variants() {
     );
     check(
         30,
-        "#let enum form(rechteck(breite: length, hoehe: length = 1cm))",
+        "#enum form(rechteck(breite: length, hoehe: length = 1cm))",
         "\
-#let enum form(
+#enum form(
   rechteck(
     breite: length,
     hoehe: length = 1cm,
@@ -397,8 +407,8 @@ fn none_operators() {
     );
     check(
         80,
-        "#let x:color?=none\n#let type box(fill:color?=none)\n#match v{n is int?=>n,_=>0}",
-        "#let x: color? = none\n#let type box(fill: color? = none)\n#match v { n is int? => n, _ => 0 }\n",
+        "#let x:color?=none\n#type box(fill:color?=none)\n#match v{n is int?=>n,_=>0}",
+        "#let x: color? = none\n#type box(fill: color? = none)\n#match v { n is int? => n, _ => 0 }\n",
     );
     check(
         30,
@@ -435,8 +445,8 @@ fn return_types() {
 fn private_let() {
     check(
         80,
-        "#private  let helper(x)=x*2\n#private let (a,b)=(1,2)\n#private let type t(x)\n#private let enum e(a,b)",
-        "#private let helper(x) = x * 2\n#private let (a, b) = (1, 2)\n#private let type t(x)\n#private let enum e(a, b)\n",
+        "#private  let helper(x)=x*2\n#private let (a,b)=(1,2)\n#private type t(x)\n#private enum e(a,b)",
+        "#private let helper(x) = x * 2\n#private let (a, b) = (1, 2)\n#private type t(x)\n#private enum e(a, b)\n",
     );
     check(80, "#private let x=1; text", "#private let x = 1; text\n");
     check(80, "#{private;let private=1}", "#{\n  private\n  let private = 1\n}\n");

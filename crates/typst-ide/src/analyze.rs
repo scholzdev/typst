@@ -97,7 +97,7 @@ pub fn analyze_static(world: &dyn IdeWorld, node: &LinkedNode) -> Option<Value> 
     }
 }
 
-/// Finds the `let type` and `let enum` definitions whose instance an
+/// Finds the `type` and `enum` declarations whose instance an
 /// identifier holds, judging by syntax alone, so that it works in dead code.
 ///
 /// That is the case for the first parameter of a function in the body of a
@@ -138,7 +138,7 @@ fn enclosing_type_def(param: &LinkedNode) -> Option<Span> {
     (definition_body(def.get())?.span() == block.span()).then(|| def.span())
 }
 
-/// The `let type` or `let enum` definition that `def` belongs to: the enum of
+/// The `type` or `enum` declaration that `def` belongs to: the enum of
 /// a variant, else `def` itself.
 pub fn owning_definition<'a>(def: &LinkedNode<'a>) -> LinkedNode<'a> {
     match def.parent().and_then(LinkedNode::parent) {
@@ -147,7 +147,7 @@ pub fn owning_definition<'a>(def: &LinkedNode<'a>) -> LinkedNode<'a> {
     }
 }
 
-/// The body of a `let type` or `let enum` definition.
+/// The body of a `type` or `enum` declaration.
 pub fn definition_body(def: &SyntaxNode) -> Option<ast::CodeBlock<'_>> {
     match def.cast::<ast::TypeDef>() {
         Some(def) => def.body(),
@@ -170,7 +170,7 @@ fn union_alternatives(expr: ast::Expr) -> Vec<ast::Expr> {
     }
 }
 
-/// The `let type` or `let enum` definition that a name or a module path like
+/// The `type` or `enum` declaration that a name or a module path like
 /// `typen.punkt` refers to, if it refers to one, or the variant with fields
 /// that a path like `form.kreis` refers to.
 pub fn definition(world: &dyn IdeWorld, node: &LinkedNode) -> Option<SyntaxNode> {

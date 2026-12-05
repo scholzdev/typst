@@ -178,7 +178,7 @@ Show-set rules that set properties of the element are switched off, too. Unset r
 Unset rules work the same way for custom types: `{unset badge}` resets all named fields of the type `badge` to their defaults and `{unset badge(fill)}` resets only its fill. Unsetting one type never affects another type or an element.
 
 ```example
-#let type badge(body, fill: color = aqua, inset: length = 3pt) = {
+#type badge(body, fill: color = aqua, inset: length = 3pt) {
   show: it => box(fill: it.fill, inset: it.inset, it.body)
 }
 

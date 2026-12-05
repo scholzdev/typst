@@ -618,10 +618,7 @@ fn embedded_code_expr(p: &mut Parser) {
         let m = p.marker();
         let stmt = p.at_set(set::STMT);
         code_expr_prec(p, true, 0);
-        let stmt = stmt
-            || p.nodes.get(m.0).is_some_and(|node| {
-                matches!(node.kind(), SyntaxKind::UnsetRule | SyntaxKind::LetBinding)
-            });
+        let stmt = stmt || p.nodes.get(m.0).is_some_and(|node| node.kind().is_stmt());
 
         // Note: 2d math arguments rely on the `directly_at` check.
         let semi = (stmt || p.directly_at(SyntaxKind::Semicolon))
@@ -770,34 +767,25 @@ fn code_expr_binding(p: &mut Parser, atomic: bool, min_prec: u8, binds: bool) ->
 }
 
 /// Parses the right-hand side of `is` or `is not`, after `is`. That is a
-/// pattern if it destructures, as in `(a, b)` or `form.circle(r)`, and an
-/// expression to test against otherwise, as in `int?`, `"a" | "b"`, or
-/// `art.info`. Returns whether the pattern binds names, which only counts if
-/// `binds` allows it and is an error otherwise.
+/// pattern if it destructures, as in `(a, b)`, and an expression to test
+/// against otherwise, as in `int?`, `"a" | "b"`, or `art.info`. Returns
+/// whether the pattern binds names, which only counts if `binds` allows it and
+/// is an error otherwise.
+///
+/// A path followed by parentheses, like `form.circle(r)` or
+/// `selector(heading)`, becomes a constructor pattern if it parses as one. It
+/// only destructures if the path names a type at runtime and is a call to test
+/// against otherwise, so it never counts as binding names here.
 fn is_rhs(p: &mut Parser, min_prec: u8, binds: bool) -> bool {
     let negated = p.eat_if(SyntaxKind::Not);
-    if p.at(SyntaxKind::LeftParen) || p.at(SyntaxKind::Ident) {
-        let checkpoint = p.checkpoint();
-        let m = p.marker();
-        let mut seen = FxHashSet::default();
+    let checkpoint = p.checkpoint();
+    let m = p.marker();
+    let mut seen = FxHashSet::default();
+    if p.at(SyntaxKind::LeftParen) {
         // Parentheses destructure if they hold a comma, a named item, or a
-        // sink, or nothing at all. A path followed by parentheses destructures
-        // only if it parses as a pattern that a call can't be, with a name, a
-        // `_`, or a sink, and nothing follows it. A function call remains an
-        // expression in cases like `is selector("a")`, `is f(int?)`, and
-        // `is selector(heading).before(<a>)`.
-        let destructures = if p.at(SyntaxKind::LeftParen) {
-            destructuring_or_parenthesized(p, PatternMode::Match, &mut seen, false)
-        } else {
-            constructor_pattern(p, &mut seen)
-                && !p[m].diagnosis().errors
-                && (!seen.is_empty() || has_placeholder(&p[m]))
-                && !(p.directly_at(SyntaxKind::Dot)
-                    || p.directly_at(SyntaxKind::LeftParen)
-                    || p.directly_at(SyntaxKind::LeftBracket))
-        };
-
-        if destructures {
+        // sink, or nothing at all. Anything else, like `(int | none)`, is an
+        // expression.
+        if destructuring_or_parenthesized(p, PatternMode::Match, &mut seen, false) {
             if seen.is_empty() {
                 return false;
             } else if negated {
@@ -812,21 +800,19 @@ fn is_rhs(p: &mut Parser, min_prec: u8, binds: bool) -> bool {
             }
             return true;
         }
-
-        // Anything else, like `(int | none)`, is an expression.
-        p.restore(checkpoint);
+    } else if p.at(SyntaxKind::Ident)
+        && constructor_pattern(p, &mut seen)
+        && !p[m].diagnosis().errors
+        && !(p.directly_at(SyntaxKind::Dot)
+            || p.directly_at(SyntaxKind::LeftParen)
+            || p.directly_at(SyntaxKind::LeftBracket))
+    {
+        return false;
     }
 
+    p.restore(checkpoint);
     type_expr(p, false, min_prec);
     false
-}
-
-/// Whether a pattern holds a `_` or a sink, which no expression can.
-fn has_placeholder(node: &SyntaxNode) -> bool {
-    node.children().any(|child| {
-        matches!(child.kind(), SyntaxKind::Underscore | SyntaxKind::Spread)
-            || has_placeholder(child)
-    })
 }
 
 /// Reports bindings of `is` in the expression starting at the marker, if it
@@ -862,9 +848,12 @@ fn code_primary(p: &mut Parser, atomic: bool) {
             p.eat();
             if text == "unset" && p.at(SyntaxKind::Ident) && !p.had_newline() {
                 unset_rule(p, m);
+            } else if matches!(text, "type" | "enum") && at_declaration_name(p) {
+                declaration(p, m, m);
             } else if text == "private" && p.at(SyntaxKind::Let) && !p.had_newline() {
                 p[m].convert_to_kind(SyntaxKind::Private);
                 let_binding(p, m);
+            } else if text == "private" && !p.had_newline() && private_declaration(p, m) {
             } else if text == "try" && at_try_body(p, atomic) {
                 try_expr(p, m);
             } else if !atomic && !p.arrow_ends_expr && p.at(SyntaxKind::Arrow) {
@@ -974,31 +963,26 @@ fn content_block(p: &mut Parser) {
 /// Parses a let binding: `let x = 1`. The marker precedes a `private` keyword
 /// if the binding has one.
 fn let_binding(p: &mut Parser, m: Marker) {
+    let keyword = p.marker();
     p.assert(SyntaxKind::Let);
+
+    // A declaration used to start with `let`, as in `let type point(x, y) =
+    // { .. }`. It still parses as one, so that `typst migrate` can rewrite it.
+    if at_declaration(p) {
+        p[keyword].convert_to_error("a type or enum is declared without `let`");
+        p[keyword].hint("try removing `let` and the `=` before the body");
+        p[keyword].hint("`typst migrate` does this for whole files");
+        let m2 = p.marker();
+        p.eat();
+        declaration(p, m, m2);
+        return;
+    }
 
     let m2 = p.marker();
     let mut closure = false;
     let mut other = false;
 
-    if p.at(SyntaxKind::Ident) && matches!(p.current_text(), "type" | "enum") {
-        let keyword = p.current_text();
-        p.eat();
-        if p.at(SyntaxKind::Ident) && !p.had_newline() {
-            if keyword == "type" {
-                type_def(p, m2);
-            } else {
-                enum_def(p, m2);
-            }
-            p.wrap(m, SyntaxKind::LetBinding);
-            return;
-        }
-        if p.directly_at(SyntaxKind::LeftParen) {
-            params(p);
-            closure = true;
-        } else if declared_type(p, m2) {
-            p.wrap(m2, SyntaxKind::TypedPattern);
-        }
-    } else if p.eat_if(SyntaxKind::Ident) {
+    if p.eat_if(SyntaxKind::Ident) {
         if p.directly_at(SyntaxKind::LeftParen) {
             params(p);
             closure = true;
@@ -1036,46 +1020,71 @@ fn let_binding(p: &mut Parser, m: Marker) {
     p.wrap(m, SyntaxKind::LetBinding);
 }
 
-/// Parses the rest of a type definition after `let type`:
-/// `point(x is int, y is int: 0) = { .. }`.
-fn type_def(p: &mut Parser, m: Marker) {
-    p.assert(SyntaxKind::Ident);
-    if p.directly_at(SyntaxKind::LeftParen) {
-        params(p);
-    } else {
-        p.expected("parameters");
-    }
-
-    if p.eat_if(SyntaxKind::Eq) {
-        if p.at(SyntaxKind::LeftBrace) {
-            code_block(p);
-        } else {
-            p.expected("code block");
-        }
-    }
-
-    p.wrap(m, SyntaxKind::TypeDef);
+/// Whether the parser is at the name of a declaration after a `type` or
+/// `enum` identifier: a name on the same line, directly followed by
+/// parentheses.
+///
+/// `type` and `enum` are no keywords, as they also name the `type` function and
+/// the numbered list element. With this, `type(x)`, `enum[..]`, `enum.item`,
+/// and `#type` followed by text in markup keep their meaning.
+fn at_declaration_name(p: &Parser) -> bool {
+    p.at(SyntaxKind::Ident)
+        && !p.had_newline()
+        && p.lexer.clone().next().0 == SyntaxKind::LeftParen
 }
 
-/// Parses the rest of an enum definition after `let enum`:
-/// `art(info, warning) = { .. }`.
-fn enum_def(p: &mut Parser, m: Marker) {
+/// Whether the parser is at a `type` or `enum` identifier that starts a
+/// declaration.
+fn at_declaration(p: &mut Parser) -> bool {
+    if !(p.at(SyntaxKind::Ident) && matches!(p.current_text(), "type" | "enum")) {
+        return false;
+    }
+    let checkpoint = p.checkpoint();
+    p.eat();
+    let at = at_declaration_name(p);
+    p.restore(checkpoint);
+    at
+}
+
+/// Parses a declaration after the `private` identifier, which the node at the
+/// marker holds, if one follows: `private type point(x, y)`. Returns whether
+/// it parsed one.
+fn private_declaration(p: &mut Parser, m: Marker) -> bool {
+    if !at_declaration(p) {
+        return false;
+    }
+    p[m].convert_to_kind(SyntaxKind::Private);
+    let keyword = p.marker();
+    p.eat();
+    declaration(p, m, keyword);
+    true
+}
+
+/// Parses the rest of a type or enum declaration after its keyword, which the
+/// node at `keyword` holds: `type point(x, y) { .. }` or
+/// `enum art(info, warning) { .. }`. The marker `m` precedes a `private`
+/// keyword if the declaration has one.
+fn declaration(p: &mut Parser, m: Marker, keyword: Marker) {
+    let is_enum = p[keyword].leaf_text() == "enum";
+    p[keyword].convert_to_kind(if is_enum { SyntaxKind::Enum } else { SyntaxKind::Type });
     p.assert(SyntaxKind::Ident);
-    if p.directly_at(SyntaxKind::LeftParen) {
+    if is_enum {
         enum_variants(p);
     } else {
-        p.expected("variants");
+        params(p);
     }
 
-    if p.eat_if(SyntaxKind::Eq) {
-        if p.at(SyntaxKind::LeftBrace) {
-            code_block(p);
-        } else {
-            p.expected("code block");
-        }
+    if p.at(SyntaxKind::Eq) {
+        let eq = p.marker();
+        p.eat();
+        p[eq].convert_to_error("the body of a type or enum follows without `=`");
     }
 
-    p.wrap(m, SyntaxKind::EnumDef);
+    if p.at(SyntaxKind::LeftBrace) && !p.had_newline() {
+        code_block(p);
+    }
+
+    p.wrap(m, if is_enum { SyntaxKind::EnumDef } else { SyntaxKind::TypeDef });
 }
 
 /// Parses the variants of an enum: `(info, circle(radius))`.

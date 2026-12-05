@@ -218,6 +218,7 @@ c59a5452654cbf2d94b40517b89951c8 custom-type-before-after
 79f34d0bce7eb58accc6f1ee4a198e50 custom-type-default-show
 9cbbf9b5ceb4ad383fcc721d4347efba custom-type-label
 f678208fcc9be253eee5810262f5b625 custom-type-location
+28b99cdbd01259b163afd48c2cd0a9ec custom-type-markup-not-declaration
 1773565386cde4b1435661f5b072c838 custom-type-query
 eaf92895b5f0cb351f05d7e5d2add79f custom-type-query-distinct-types
 05a3950ac3b214ce25e0c6aca092ddf9 custom-type-set-show
@@ -332,6 +333,7 @@ a85ccd31b4f97887fb396004153203f3 enum-resume-without-predecessor
 c75865a031620d8f0fb81774968b446b enum-type-let-type-field
 6cac68fae08e710997ff9e7f6b63ae7a enum-type-list-element
 7a0cfb6cab3a902c4591cda32dbdc775 enum-type-markup
+26aaf7c1865829ac3b0f2d8df076cac0 enum-type-markup-not-declaration
 369b7db63eca6e43efb5e97f1abc7069 escape
 65941c737d8fab1009d3268f64261a8d eval-in-show-rule
 b943ba176c6cf3075530805acba9a074 eval-mode

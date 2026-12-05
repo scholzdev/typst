@@ -83,7 +83,7 @@ pub enum Value {
     Type(Type),
     /// A module.
     Module(Module),
-    /// A variant of an enum defined with `let enum`: `art.info`.
+    /// A variant of an enum declared with `enum`: `art.info`.
     Variant(EnumVariant),
     /// A dynamic value.
     Dyn(Dynamic),

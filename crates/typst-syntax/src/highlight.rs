@@ -262,6 +262,8 @@ pub fn highlight(node: &LinkedNode) -> Option<Tag> {
         SyntaxKind::Revoke => Some(Tag::Keyword),
         SyntaxKind::Unset => Some(Tag::Keyword),
         SyntaxKind::Private => Some(Tag::Keyword),
+        SyntaxKind::Type => Some(Tag::Keyword),
+        SyntaxKind::Enum => Some(Tag::Keyword),
         SyntaxKind::Try => Some(Tag::Keyword),
         SyntaxKind::Catch => Some(Tag::Keyword),
         SyntaxKind::Context => Some(Tag::Keyword),
@@ -344,14 +346,6 @@ pub fn highlight(node: &LinkedNode) -> Option<Tag> {
 
 /// Highlight an identifier based on context.
 fn highlight_ident(node: &LinkedNode) -> Option<Tag> {
-    // Is this the `type` in `let type point(..)` or the `enum` in
-    // `let enum art(..)`?
-    if matches!(node.parent_kind(), Some(SyntaxKind::TypeDef | SyntaxKind::EnumDef))
-        && node.index() == 0
-    {
-        return Some(Tag::Keyword);
-    }
-
     // Are we directly before an argument list?
     let next_leaf = node.next_leaf();
     if let Some(next) = &next_leaf
@@ -553,15 +547,43 @@ mod tests {
         );
 
         test(
-            "#let enum art(info, ok)",
+            "#enum art(info, ok)",
             &[
                 (0..1, Keyword),
-                (1..4, Keyword),
-                (5..9, Keyword),
-                (10..13, Function),
-                (13..14, Punctuation),
+                (1..5, Keyword),
+                (6..9, Function),
+                (9..10, Punctuation),
+                (14..15, Punctuation),
                 (18..19, Punctuation),
-                (22..23, Punctuation),
+            ],
+        );
+
+        test(
+            "#private type p(x) { }",
+            &[
+                (0..1, Keyword),
+                (1..8, Keyword),
+                (9..13, Keyword),
+                (14..15, Function),
+                (15..16, Punctuation),
+                (17..18, Punctuation),
+                (19..20, Punctuation),
+                (21..22, Punctuation),
+            ],
+        );
+
+        test(
+            "#type(1) #enum[A]",
+            &[
+                (0..1, Function),
+                (1..5, Function),
+                (5..6, Punctuation),
+                (6..7, Number),
+                (7..8, Punctuation),
+                (9..10, Function),
+                (10..14, Function),
+                (14..15, Punctuation),
+                (16..17, Punctuation),
             ],
         );
 

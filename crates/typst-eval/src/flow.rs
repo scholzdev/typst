@@ -8,6 +8,7 @@ use typst_syntax::ast::{self, AstNode};
 use typst_syntax::{Span, SyntaxKind, SyntaxNode};
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::call::is_call;
 use crate::{Bindings, Eval, Leaves, Matched, Vm, define, destructure, match_pattern};
 
 /// The maximum number of loop iterations.
@@ -97,6 +98,10 @@ fn test_bound(vm: &mut Vm, condition: ast::Expr) -> SourceResult<bool> {
             }
             ast::BinOp::Is if let Some(pattern) = binary.pattern() => {
                 let value = binary.lhs().eval(vm)?;
+                if let Some(expected) = is_call(vm, pattern)? {
+                    let expected = Pattern::new(expected).at(pattern.span())?;
+                    return Ok(expected.test(&value, vm.context.styles().ok()));
+                }
                 let Matched::Yes(bindings) =
                     match_pattern(vm, pattern, value, Leaves::Literals)?
                 else {

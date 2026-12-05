@@ -563,25 +563,9 @@ impl Eval for ast::Args<'_> {
                         value: Spanned::new(expr.eval(vm)?, expr.span()),
                     });
                 }
-                ast::Arg::Spread(spread) => match spread.expr().eval(vm)? {
-                    Value::None => {}
-                    Value::Array(array) => {
-                        items.extend(array.into_iter().map(|value| Arg {
-                            span,
-                            name: None,
-                            value: Spanned::new(value, span),
-                        }));
-                    }
-                    Value::Dict(dict) => {
-                        items.extend(dict.into_iter().map(|(key, value)| Arg {
-                            span,
-                            name: Some(key),
-                            value: Spanned::new(value, span),
-                        }));
-                    }
-                    Value::Args(args) => items.extend(args.items),
-                    v => bail!(spread.span(), "cannot spread {}", v.ty()),
-                },
+                ast::Arg::Spread(spread) => {
+                    spread_into(&mut items, spread.expr().eval(vm)?, span)?;
+                }
             }
         }
 
@@ -589,6 +573,135 @@ impl Eval for ast::Args<'_> {
         // span to be one level higher (the whole function call).
         Ok(Args { span: Span::detached(), items })
     }
+}
+
+/// Adds the items of a spread value to arguments.
+fn spread_into(items: &mut EcoVec<Arg>, value: Value, span: Span) -> SourceResult<()> {
+    match value {
+        Value::None => {}
+        Value::Array(array) => {
+            items.extend(array.into_iter().map(|value| Arg {
+                span,
+                name: None,
+                value: Spanned::new(value, span),
+            }));
+        }
+        Value::Dict(dict) => {
+            items.extend(dict.into_iter().map(|(key, value)| Arg {
+                span,
+                name: Some(key),
+                value: Spanned::new(value, span),
+            }));
+        }
+        Value::Args(args) => items.extend(args.items),
+        v => bail!(span, "cannot spread {}", v.ty()),
+    }
+    Ok(())
+}
+
+/// The value that the right-hand side of `is` tests against if it looks like
+/// a constructor pattern but is a call, like `selector(heading)`. A
+/// constructor pattern whose path names a type or enum variant with fields,
+/// like `form.circle(r)`, destructures instead, for which this yields `None`.
+pub(crate) fn is_call(vm: &mut Vm, pattern: ast::Pattern) -> SourceResult<Option<Value>> {
+    let ast::Pattern::Constructor(constructor) = pattern else { return Ok(None) };
+    if let Ok(Value::Type(ty)) = constructor.path().eval(vm)
+        && ty.to_custom().is_some()
+    {
+        return Ok(None);
+    }
+    call_pattern(vm, constructor).map(Some)
+}
+
+/// Calls the path of a constructor pattern with the patterns in its
+/// parentheses as arguments, which must be expressions.
+fn call_pattern(vm: &mut Vm, pattern: ast::ConstructorPattern) -> SourceResult<Value> {
+    let span = pattern.span();
+    let path = pattern.path();
+    vm.engine.route.check_call_depth(span)?;
+
+    let ast::Expr::FieldAccess(access) = path else {
+        let func = path.eval(vm)?.cast::<Func>().at(path.span())?;
+        let args = pattern_args(vm, pattern.fields())?.spanned(span);
+        return call_func(vm, func, args, span);
+    };
+
+    let target = access.target().eval(vm)?;
+    let field = access.field();
+    match eval_field_callee(
+        vm,
+        access.to_untyped(),
+        field.as_str(),
+        field.span(),
+        target,
+        false,
+    )? {
+        FieldCallee::Func(func) => {
+            let args = pattern_args(vm, pattern.fields())?.spanned(span);
+            call_func(vm, func, args, span)
+        }
+        FieldCallee::Method(func, target) => {
+            let mut args = pattern_args(vm, pattern.fields())?.spanned(span);
+            args.insert(0, access.target().span(), target);
+            call_func(vm, func, args, span)
+        }
+        FieldCallee::NonFunc(_, err) => Err(err).at(path.span()),
+    }
+}
+
+/// Evaluates the patterns in the parentheses of a constructor pattern as the
+/// arguments of a call.
+fn pattern_args(vm: &mut Vm, fields: ast::Destructuring) -> SourceResult<Args> {
+    let mut items = EcoVec::new();
+    for item in fields.items() {
+        let span = item.span();
+        match item {
+            ast::DestructuringItem::Pattern(pattern) => items.push(Arg {
+                span,
+                name: None,
+                value: Spanned::new(pattern_value(vm, pattern)?, pattern.span()),
+            }),
+            ast::DestructuringItem::Named(named) => {
+                let pattern = named.pattern();
+                items.push(Arg {
+                    span,
+                    name: Some(named.name().get().clone().into()),
+                    value: Spanned::new(pattern_value(vm, pattern)?, pattern.span()),
+                });
+            }
+            ast::DestructuringItem::Spread(spread) => match spread.sink_expr() {
+                Some(expr) => spread_into(&mut items, expr.eval(vm)?, span)?,
+                None => return Err(not_an_argument(span)),
+            },
+        }
+    }
+    Ok(Args { span: Span::detached(), items })
+}
+
+/// Evaluates a pattern in the parentheses of a constructor pattern as the
+/// expression it reads as in a call.
+fn pattern_value(vm: &mut Vm, pattern: ast::Pattern) -> SourceResult<Value> {
+    match pattern {
+        ast::Pattern::Normal(expr) => expr.eval(vm),
+        ast::Pattern::Parenthesized(parenthesized) => {
+            pattern_value(vm, parenthesized.pattern())
+        }
+        ast::Pattern::Constructor(constructor) => call_pattern(vm, constructor),
+        _ => Err(not_an_argument(pattern.span())),
+    }
+}
+
+/// The error for a pattern in the parentheses of a call after `is` that no
+/// expression can be.
+#[cold]
+fn not_an_argument(span: Span) -> EcoVec<SourceDiagnostic> {
+    ecow::eco_vec![error!(
+        span, "this pattern cannot be an argument";
+        hint: "parentheses after `is` only destructure if the path before them \
+               is a type or an enum variant with fields";
+        hint: "otherwise, the path is called with the expressions in the \
+               parentheses"
+    )]
 }
 
 impl Eval for ast::MathArgs<'_> {
@@ -1091,33 +1204,30 @@ impl<'a> CapturesVisitor<'a> {
                 self.internal.exit();
             }
 
+            // The fields of a type are not variables. The type's body sees the
+            // type under its name.
+            Some(ast::Expr::TypeDef(def)) => {
+                self.visit_fields(def.params());
+                self.bind(def.name());
+                if let Some(body) = def.body() {
+                    self.visit(body.to_untyped());
+                }
+            }
+
+            // The same holds for the fields of an enum's variants and its body.
+            Some(ast::Expr::EnumDef(def)) => {
+                for params in def.variants().children().filter_map(|v| v.params()) {
+                    self.visit_fields(params);
+                }
+                self.bind(def.name());
+                if let Some(body) = def.body() {
+                    self.visit(body.to_untyped());
+                }
+            }
+
             // A let expression contains a binding, but that binding is only
             // active after the body is evaluated.
             Some(ast::Expr::LetBinding(expr)) => {
-                // The fields of a type are not variables. The type's body sees
-                // the type under its name.
-                if let ast::LetBindingKind::Type(def) = expr.kind() {
-                    self.visit_fields(def.params());
-                    self.bind(def.name());
-                    if let Some(body) = def.body() {
-                        self.visit(body.to_untyped());
-                    }
-                    return;
-                }
-
-                // The same holds for the fields of an enum's variants and its
-                // body.
-                if let ast::LetBindingKind::Enum(def) = expr.kind() {
-                    for params in def.variants().children().filter_map(|v| v.params()) {
-                        self.visit_fields(params);
-                    }
-                    self.bind(def.name());
-                    if let Some(body) = def.body() {
-                        self.visit(body.to_untyped());
-                    }
-                    return;
-                }
-
                 if let Some(init) = expr.init() {
                     self.visit(init.to_untyped());
                 }
@@ -1163,7 +1273,7 @@ impl<'a> CapturesVisitor<'a> {
             // Elsewhere, the pattern of an `is` binds nothing.
             Some(ast::Expr::Binary(expr)) if let Some(pattern) = expr.pattern() => {
                 self.visit(expr.lhs().to_untyped());
-                self.visit_pattern_exprs(pattern);
+                self.visit_is_pattern(pattern);
             }
 
             // Each match arm binds the names in its pattern. These are active in
@@ -1242,7 +1352,7 @@ impl<'a> CapturesVisitor<'a> {
                 }
                 ast::BinOp::Is if let Some(pattern) = binary.pattern() => {
                     self.visit(binary.lhs().to_untyped());
-                    self.visit_pattern_exprs(pattern);
+                    self.visit_is_pattern(pattern);
                     for ident in pattern.bindings() {
                         self.bind(ident);
                     }
@@ -1266,8 +1376,20 @@ impl<'a> CapturesVisitor<'a> {
         }
     }
 
-    /// Visit the type hints and constant paths in a pattern, which are
-    /// evaluated before its bindings are defined.
+    /// Visit the pattern after `is`, whose names might also be arguments.
+    fn visit_is_pattern(&mut self, pattern: ast::Pattern) {
+        self.visit_pattern_exprs(pattern);
+        // A constructor pattern whose path is no type is a call with the
+        // names in its parentheses as arguments.
+        if let ast::Pattern::Constructor(constructor) = pattern {
+            for ident in constructor.fields().bindings() {
+                self.visit(ident.to_untyped());
+            }
+        }
+    }
+
+    /// Visit the type hints and paths in a pattern, which are evaluated before
+    /// its bindings are defined.
     fn visit_pattern_exprs(&mut self, pattern: ast::Pattern) {
         match pattern {
             ast::Pattern::Typed(typed) => {

@@ -18,11 +18,11 @@ use crate::foundations::{
 };
 use crate::text::TextElem;
 
-/// A type defined in Typst code with `let type`.
+/// A type declared in Typst code with `type`.
 ///
-/// Two types are the same if they come from the same definition with the same
-/// captured values and the same evaluated defaults and hints. Evaluating a
-/// definition twice thus yields the same type.
+/// Two types are the same if they come from the same declaration with the same
+/// captured values among the same neighboring declarations. Evaluating a
+/// declaration twice thus yields the same type.
 #[derive(Clone)]
 pub struct CustomType(Arc<Inner>);
 
@@ -32,6 +32,9 @@ struct Inner {
     hash: u128,
     /// The definition.
     def: CustomTypeDef,
+    /// The fields. Set once they are evaluated, which happens after the type
+    /// exists so that their type hints can refer to it.
+    fields: OnceLock<EcoVec<CustomField>>,
     /// What the definition's body defines. Set once the body is evaluated,
     /// which happens after the type exists so that the body can refer to it.
     body: OnceLock<CustomBody>,
@@ -42,12 +45,13 @@ struct Inner {
 pub struct CustomTypeDef {
     /// The type's name.
     pub name: EcoString,
-    /// The type's fields, in definition order.
-    pub fields: EcoVec<CustomField>,
     /// The syntax node of the definition.
     pub node: SyntaxNode,
     /// Values captured from outer scopes.
     pub captured: Scope,
+    /// The hash of the declarations in the same block, which the fields and
+    /// body can refer to before they are evaluated.
+    pub group: u128,
     /// The enum the type is a variant of and the variant's index, if the type
     /// is a variant with fields.
     pub owner: Option<(EnumType, usize)>,
@@ -93,7 +97,14 @@ impl CustomType {
             .lock()
             .unwrap()
             .entry(hash)
-            .or_insert_with(|| Self(Arc::new(Inner { hash, def, body: OnceLock::new() })))
+            .or_insert_with(|| {
+                Self(Arc::new(Inner {
+                    hash,
+                    def,
+                    fields: OnceLock::new(),
+                    body: OnceLock::new(),
+                }))
+            })
             .clone()
     }
 
@@ -102,9 +113,31 @@ impl CustomType {
         &self.0.def.name
     }
 
-    /// The type's fields, in definition order.
+    /// The type's fields, in definition order. Empty until they are
+    /// evaluated.
     pub fn fields(&self) -> &[CustomField] {
-        &self.0.def.fields
+        self.0.fields.get().map_or(&[], |fields| fields)
+    }
+
+    /// Stores the evaluated fields.
+    ///
+    /// Like the body, the fields follow from the definition, so fields from an
+    /// earlier evaluation of the same definition are kept.
+    pub fn set_fields(&self, fields: EcoVec<CustomField>) {
+        self.0.fields.get_or_init(|| fields);
+    }
+
+    /// Fails if the type's fields are not evaluated yet, because its
+    /// declaration further down was not reached yet.
+    fn check_declared(&self) -> HintedStrResult<()> {
+        if self.0.fields.get().is_none() {
+            bail!(
+                "{} is used before its declaration", self.name();
+                hint: "before its declaration, a type can only be referred to, \
+                       as in a type hint or a function that runs later"
+            );
+        }
+        Ok(())
     }
 
     /// The span of the type's definition.
@@ -200,6 +233,7 @@ impl CustomType {
         args: &mut Args,
         styles: Option<StyleChain>,
     ) -> SourceResult<Content> {
+        self.check_declared().at(args.span)?;
         let mut values = EcoVec::with_capacity(self.fields().len());
         for field in self.fields() {
             let arg = match field.default {
@@ -223,6 +257,7 @@ impl CustomType {
         mut args: Args,
         styles: Option<StyleChain>,
     ) -> SourceResult<Styles> {
+        self.check_declared().at(args.span)?;
         let mut set = Styles::new();
         for (index, field) in self.fields().iter().enumerate() {
             if field.default.is_none() {

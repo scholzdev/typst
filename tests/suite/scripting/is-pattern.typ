@@ -138,10 +138,42 @@
 #test(first-sum(()), none)
 
 --- is-pattern-constructor eval ---
-#let enum form(kreis(r), leer)
+#enum form(kreis(r), leer)
 #test(form.kreis(1pt) is form.kreis(_), true)
 #test(form.leer is form.kreis(_), false)
 #test(if form.kreis(2pt) is form.kreis(r) { r }, 2pt)
+
+--- is-pattern-constructor-type eval ---
+// The fields of a declared type destructure like the fields of a variant.
+#type meldung(inhalt, art = "info")
+#let m = meldung[Hallo]
+#test(if m is meldung(inhalt: i, ..) { i }, [Hallo])
+#test(m is meldung(_, ..), true)
+#test(5 is meldung(_, ..), false)
+#test(meldung([B], art: "fehler") is meldung(_, "fehler"), true)
+
+--- is-pattern-constructor-call eval ---
+// When the path is no type, the same shape is a call whose result the value
+// is tested against.
+#let h = heading(level: 1)[A]
+#test(h is selector(heading), true)
+#test(h is heading.where(level: 1), true)
+#test(h is heading.where(level: 2), false)
+#let level = 2
+#test(heading(level: 2)[B] is heading.where(level: level), true)
+
+--- is-pattern-constructor-call-not-argument eval ---
+// Error: 21-27 this pattern cannot be an argument
+// Hint: 21-27 parentheses after `is` only destructure if the path before them is a type or an enum variant with fields
+// Hint: 21-27 otherwise, the path is called with the expressions in the parentheses
+#test(5 is calc.abs((a, b)), false)
+
+--- is-pattern-constructor-bindings-outside-condition eval ---
+#type meldung(inhalt)
+// Error: 25-35 bindings from `is` are only available in `if` and `while` conditions
+// Hint: 25-35 a condition passes them on only through `and`, as in `if p is (x, y) and x > 0`
+// Hint: 25-35 to only test the shape, use `_` instead of names, as in `(_, _)`
+#let ok = meldung[A] is meldung(i)
 
 --- is-pattern-call-value eval ---
 // A call without names, `_`, or sinks stays an expression to test against.

@@ -70,9 +70,9 @@ pub struct Type(TypeInner);
 enum TypeInner {
     /// A type defined in Rust.
     Native(Static<NativeTypeData>),
-    /// A type defined in Typst code with `let type`.
+    /// A type declared in Typst code with `type`.
     Custom(CustomType),
-    /// An enum defined in Typst code with `let enum`.
+    /// An enum declared in Typst code with `enum`.
     Enum(EnumType),
 }
 
@@ -149,8 +149,7 @@ impl Type {
         }
     }
 
-    /// The enum's definition, if this type is an enum defined with
-    /// `let enum`.
+    /// The enum's definition, if this type is an enum declared with `enum`.
     pub fn to_enum(&self) -> Option<&EnumType> {
         match &self.0 {
             TypeInner::Enum(enum_) => Some(enum_),
@@ -224,12 +223,12 @@ impl Type {
         value.ty()
     }
 
-    /// The variants of an enum defined with @reference:scripting:enums[`let
-    /// enum`], in definition order. A variant with fields is listed as the
-    /// type of its instances.
+    /// The variants of an enum declared with
+    /// @reference:scripting:enums[`enum`], in declaration order. A variant
+    /// with fields is listed as the type of its instances.
     ///
     /// ```example
-    /// #let enum level(low, high)
+    /// #enum level(low, high)
     /// #level.variants()
     /// ```
     #[func(since = "unreleased")]
