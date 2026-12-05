@@ -496,4 +496,19 @@ mod tests {
         assert_eq!(help.label, "verschoben(dx: int, dy: int) -> punkt");
         assert_eq!(help.active, Some(1));
     }
+
+    #[test]
+    fn test_signature_help_let_enum() {
+        let art = "#let enum art(info, fehler) = {\n  \
+                   let ernst(a, stufe is int: 0) -> bool = a != art.info\n}\n";
+        let help = test(&format!("{art}#let f(a is art?, n is int) = a\n#f(‸)")).unwrap();
+        assert_eq!(help.label, "f(a: art?, n: int)");
+
+        let help = test(&format!("{art}#art.fehler.ernst(‸)")).unwrap();
+        assert_eq!(help.label, "ernst(stufe: int) -> bool");
+
+        // A variant by its type hint, in a function that is never called.
+        let text = format!("{art}#let g(a is art) = a.ernst(‸)");
+        assert_eq!(test(&text).unwrap().label, "ernst(stufe: int) -> bool");
+    }
 }

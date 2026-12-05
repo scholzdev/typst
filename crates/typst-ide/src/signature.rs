@@ -1,4 +1,4 @@
-use ecow::EcoString;
+use ecow::{EcoString, eco_format};
 use typst::foundations::{
     CastInfo, ClosureNode, ClosureParamInfo, Func, ParamInfo, Pattern, Repr, Styles,
     Type, Value, WorldBindingExt,
@@ -10,7 +10,7 @@ use typst_doc::comment::{CommentStyle, DocComment};
 use crate::IdeWorld;
 use crate::analyze::{
     analyze_expr, analyze_expr_with_fallback, analyze_instance_types, analyze_static,
-    declaration, type_def,
+    declaration, definition, definition_body,
 };
 use crate::docs::{Docs, find_param_docs, find_value_docs};
 
@@ -70,6 +70,9 @@ pub enum Accepted {
     /// An instance of a type defined with `let type`, created by calling the
     /// type under this name.
     Constructor(EcoString),
+    /// A variant of an enum defined with `let enum`, written as a path like
+    /// `art.info`.
+    Variant(EcoString),
 }
 
 impl Signature {
@@ -310,12 +313,12 @@ impl SignatureParam {
     }
 }
 
-/// The signature of the function bound to `name` in the body of the type
-/// definition at `span`.
+/// The signature of the function bound to `name` in the body of the type or
+/// enum definition at `span`.
 fn type_def_method(world: &dyn IdeWorld, span: Span, name: &str) -> Option<Signature> {
     let source = world.source(span.id()?).ok()?;
     let def = LinkedNode::new(source.root()).find(span)?;
-    let body = def.cast::<ast::TypeDef>()?.body()?;
+    let body = definition_body(def.get())?;
     body.body().exprs().find_map(|expr| {
         let ast::Expr::LetBinding(binding) = expr else { return None };
         let ast::Expr::Closure(closure) = binding.init()? else { return None };
@@ -386,10 +389,17 @@ fn closure_hint(info: &ClosureParamInfo) -> Option<&Pattern> {
 fn pattern_accepted(pattern: &Pattern, accepted: &mut Vec<Accepted>) {
     match pattern {
         Pattern::Value(value) => accepted.push(Accepted::Value(value.clone())),
-        Pattern::Type(ty) => accepted.push(match ty.to_custom() {
-            Some(custom) => Accepted::Constructor(custom.name().into()),
-            None => Accepted::Type(ty.clone()),
-        }),
+        Pattern::Type(ty) => match (ty.to_custom(), ty.to_enum()) {
+            (Some(custom), _) => {
+                accepted.push(Accepted::Constructor(custom.name().into()));
+            }
+            (_, Some(enum_)) => accepted.extend(
+                enum_
+                    .variant_values()
+                    .map(|variant| Accepted::Variant(variant.repr())),
+            ),
+            _ => accepted.push(Accepted::Type(ty.clone())),
+        },
         Pattern::Selector(_) => {}
         Pattern::Union(alternatives) => {
             for alternative in alternatives {
@@ -424,15 +434,29 @@ fn syntax_accepted(
             recurse(accepted, binary.rhs());
         }
         Some(ast::Expr::Ident(_) | ast::Expr::FieldAccess(_)) => {
-            if type_def(world, hint).is_some() {
-                accepted.push(Accepted::Constructor(hint.get().full_text()));
+            let path = hint.get().full_text();
+            if let Some(def) = definition(world, hint) {
+                match def.cast::<ast::EnumDef>() {
+                    Some(def) => accepted.extend(def.variants().children().map(|v| {
+                        Accepted::Variant(eco_format!("{path}.{}", v.name().get()))
+                    })),
+                    None => accepted.push(Accepted::Constructor(path)),
+                }
                 return;
             }
             match analyze_static(world, hint) {
                 Some(Value::Type(ty)) if ty.to_custom().is_some() => {
-                    accepted.push(Accepted::Constructor(hint.get().full_text()));
+                    accepted.push(Accepted::Constructor(path));
                 }
-                Some(Value::Type(ty)) => accepted.push(Accepted::Type(ty)),
+                Some(Value::Type(ty)) => match ty.to_enum() {
+                    Some(enum_) => accepted.extend(
+                        enum_
+                            .variants()
+                            .iter()
+                            .map(|v| Accepted::Variant(eco_format!("{path}.{}", v.name))),
+                    ),
+                    None => accepted.push(Accepted::Type(ty)),
+                },
                 _ => {}
             }
         }

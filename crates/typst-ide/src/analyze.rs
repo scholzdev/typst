@@ -4,7 +4,7 @@ use rustc_hash::FxHashSet;
 use typst::foundations::{AsOutput, Label, Styles, Value, WorldBindingExt};
 use typst::model::{BibliographyElem, FigureElem};
 use typst::syntax::ast::AstNode;
-use typst::syntax::{LinkedNode, Span, SyntaxKind, ast};
+use typst::syntax::{LinkedNode, Span, SyntaxKind, SyntaxNode, ast};
 use typst_layout::PagedDocument;
 
 use crate::{IdeWorld, named_items};
@@ -97,13 +97,13 @@ pub fn analyze_static(world: &dyn IdeWorld, node: &LinkedNode) -> Option<Value> 
     }
 }
 
-/// Finds the `let type` definitions whose instance an identifier holds, judging
-/// by syntax alone, so that it works in dead code.
+/// Finds the `let type` and `let enum` definitions whose instance an
+/// identifier holds, judging by syntax alone, so that it works in dead code.
 ///
 /// That is the case for the first parameter of a function in the body of a
-/// type definition and for a parameter whose type hint names type definitions,
-/// alone or in a union, from this file or an imported one. Returns the spans of
-/// the definitions.
+/// definition and for a parameter whose type hint names definitions, alone or
+/// in a union, from this file or an imported one. Returns the spans of the
+/// definitions.
 pub fn analyze_instance_types(world: &dyn IdeWorld, node: &LinkedNode) -> Vec<Span> {
     let Some(param) = node
         .cast::<ast::Ident>()
@@ -116,14 +116,15 @@ pub fn analyze_instance_types(world: &dyn IdeWorld, node: &LinkedNode) -> Vec<Sp
     match param.cast::<ast::Param>().and_then(ast::Param::hint) {
         Some(hint) => union_alternatives(hint)
             .into_iter()
-            .filter_map(|alt| type_def(world, &param.find(alt.span())?))
+            .filter_map(|alt| definition(world, &param.find(alt.span())?))
+            .map(|def| def.span())
             .collect(),
         None => enclosing_type_def(&param).into_iter().collect(),
     }
 }
 
-/// The type definition in whose body a function takes `param` as its first
-/// parameter.
+/// The type or enum definition in whose body a function takes `param` as its
+/// first parameter.
 fn enclosing_type_def(param: &LinkedNode) -> Option<Span> {
     let params = param.parent()?;
     if params.cast::<ast::Params>()?.children().next()?.span() != param.span() {
@@ -134,7 +135,15 @@ fn enclosing_type_def(param: &LinkedNode) -> Option<Span> {
     let binding = closure.parent().filter(|node| node.is::<ast::LetBinding>())?;
     let block = binding.parent()?.parent()?;
     let def = block.parent()?;
-    (def.cast::<ast::TypeDef>()?.body()?.span() == block.span()).then(|| def.span())
+    (definition_body(def.get())?.span() == block.span()).then(|| def.span())
+}
+
+/// The body of a `let type` or `let enum` definition.
+pub fn definition_body(def: &SyntaxNode) -> Option<ast::CodeBlock<'_>> {
+    match def.cast::<ast::TypeDef>() {
+        Some(def) => def.body(),
+        None => def.cast::<ast::EnumDef>()?.body(),
+    }
 }
 
 /// The alternatives of a type hint that may be a union, like `(a | none) | b`
@@ -152,9 +161,9 @@ fn union_alternatives(expr: ast::Expr) -> Vec<ast::Expr> {
     }
 }
 
-/// The span of the type definition that a name or a module path like
+/// The `let type` or `let enum` definition that a name or a module path like
 /// `typen.punkt` refers to, if it refers to one.
-pub fn type_def(world: &dyn IdeWorld, node: &LinkedNode) -> Option<Span> {
+pub fn definition(world: &dyn IdeWorld, node: &LinkedNode) -> Option<SyntaxNode> {
     let name = match node.cast::<ast::Expr>()? {
         ast::Expr::Ident(ident) => named_items(world, node.clone(), |item| {
             (item.name() == ident.get()).then(|| item.span())
@@ -170,7 +179,11 @@ pub fn type_def(world: &dyn IdeWorld, node: &LinkedNode) -> Option<Span> {
     let source = world.source(name.id()?).ok()?;
     let name = LinkedNode::new(source.root()).find(name)?;
     let def = name.parent()?;
-    (def.cast::<ast::TypeDef>()?.name().span() == name.span()).then(|| def.span())
+    let def_name = match def.cast::<ast::TypeDef>() {
+        Some(def) => def.name(),
+        None => def.cast::<ast::EnumDef>()?.name(),
+    };
+    (def_name.span() == name.span()).then(|| def.get().clone())
 }
 
 /// The value of the binding that a name or a module path refers to, which is

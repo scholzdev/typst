@@ -1,6 +1,6 @@
 use ecow::{EcoString, eco_format};
-use typst::foundations::{ParamInfo, Value};
-use typst::syntax::LinkedNode;
+use typst::foundations::{ParamInfo, Repr, Value};
+use typst::syntax::{LinkedNode, Span};
 use typst_doc::comment::{CommentStyle, DocComment};
 use typst_doc::model::{describe_func, describe_param};
 
@@ -8,6 +8,27 @@ use crate::IdeWorld;
 
 /// Tries to find documentation for an arbitrary value.
 pub fn find_value_docs(world: &dyn IdeWorld, value: &Value) -> Option<Docs> {
+    // An enum and its variants are documented by the comments before their
+    // definitions.
+    match value {
+        Value::Type(ty) if let Some(enum_) = ty.to_enum() => {
+            let variants: Vec<_> =
+                enum_.variants().iter().map(|v| v.name.as_str()).collect();
+            let signature = eco_format!("enum {}({})", enum_.name(), variants.join(", "));
+            // The comment belongs to the `let` binding around the definition.
+            let docs = comment_before(world, enum_.span(), true);
+            return Docs::comment(docs, Some(signature));
+        }
+        Value::Variant(variant) => {
+            let enum_ = variant.enum_type();
+            let signature = eco_format!("{}: {}", variant.repr(), enum_.name());
+            let span = enum_.variants()[variant.index()].span;
+            let docs = comment_before(world, span, false);
+            return Docs::comment(docs, Some(signature));
+        }
+        _ => {}
+    }
+
     if let Some(docs) = value.docs() {
         return Some(Docs::Native(docs));
     }
@@ -17,6 +38,14 @@ pub fn find_value_docs(world: &dyn IdeWorld, value: &Value) -> Option<Docs> {
     let docs = describe_func(world.upcast(), func, CommentStyle::Any)?;
     let signature = func.name().and_then(|name| docs.signature(name));
     Docs::comment(docs.docs, signature)
+}
+
+/// The doc comment before the node at `span`, or before its parent.
+fn comment_before(world: &dyn IdeWorld, span: Span, parent: bool) -> Option<DocComment> {
+    let source = world.source(span.id()?).ok()?;
+    let node = LinkedNode::new(source.root()).find(span)?;
+    let node = if parent { node.parent()?.clone() } else { node };
+    DocComment::collect(&node, CommentStyle::Any)
 }
 
 /// Tries to find the doc comment before a `let` binding.

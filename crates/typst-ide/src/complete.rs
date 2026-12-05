@@ -19,7 +19,9 @@ use typst::text::{FontFlags, RawElem};
 use typst::visualize::Color;
 use unscanny::Scanner;
 
-use crate::analyze::{analyze_expr_with_fallback, analyze_instance_types};
+use crate::analyze::{
+    analyze_expr_with_fallback, analyze_instance_types, definition_body,
+};
 use crate::docs::{find_binding_docs, find_param_docs, find_value_docs};
 use crate::signature::{Accepted, Signature, SignatureParam};
 use crate::utils::{check_value_recursively, globals, summarize_font_family};
@@ -192,17 +194,18 @@ fn target_field_completions(ctx: &mut CompletionContext, target: &LinkedNode) ->
     false
 }
 
-/// Add completions for an instance of a type defined with `let type`, read from
-/// the syntax of the definition at `span`: the functions in its body, the
-/// methods of content, and its fields.
+/// Add completions for an instance of a type defined with `let type` or a
+/// variant of an enum defined with `let enum`, read from the syntax of the
+/// definition at `span`: the functions in its body and its fields, plus the
+/// methods of content for a type.
 fn type_def_instance_completions(ctx: &mut CompletionContext, span: Span) {
     let Some(source) = span.id().and_then(|id| ctx.world.source(id).ok()) else {
         return;
     };
     let Some(def) = LinkedNode::new(source.root()).find(span) else { return };
-    let Some(type_def) = def.cast::<ast::TypeDef>() else { return };
 
-    let bindings = type_def.body().into_iter().flat_map(|body| body.body().exprs());
+    let body = definition_body(def.get());
+    let bindings = body.into_iter().flat_map(|body| body.body().exprs());
     let bindings = bindings.filter_map(|expr| match expr {
         ast::Expr::LetBinding(binding) => Some(binding),
         _ => None,
@@ -217,6 +220,17 @@ fn type_def_instance_completions(ctx: &mut CompletionContext, span: Span) {
         let takes_args = closure.params().children().nth(1).is_some();
         ctx.custom_method_completion(name.get().clone(), takes_args, detail);
     }
+
+    let Some(type_def) = def.cast::<ast::TypeDef>() else {
+        // A variant's only field is its name.
+        ctx.completions.push(Completion {
+            kind: CompletionKind::Constant,
+            label: "name".into(),
+            apply: None,
+            detail: Some("str".into()),
+        });
+        return;
+    };
 
     method_completions(ctx, Type::of::<Content>().scope());
 
@@ -259,19 +273,28 @@ fn field_access_completions(
     let value_ty = value.ty();
     let content_ty = Type::of::<Content>();
     let custom = value_ty.to_custom().is_some();
+    let variant = matches!(value, Value::Variant(_));
     let scopes = {
-        // Instances of custom types have the methods of content. The functions
-        // in their type's scope are completed below.
-        let ty = if custom { content_ty.scope() } else { value_ty.scope() };
+        // Instances of custom types have the methods of content and enum
+        // variants have no native methods. The functions in their type's scope
+        // are completed below.
+        let ty = if custom {
+            Some(content_ty.scope())
+        } else if variant {
+            None
+        } else {
+            Some(value_ty.scope())
+        };
         let elem = match value {
             Value::Content(content) if !custom => Some(content.elem().scope()),
             _ => None,
         };
-        elem.into_iter().chain(Some(ty))
+        elem.into_iter().chain(ty)
     };
 
-    // Every function in the scope of a custom type can be called as a method.
-    if custom {
+    // Every function in the scope of a custom type or an enum can be called as
+    // a method.
+    if custom || variant {
         for (name, binding) in value_ty.scope().iter() {
             if let Ok(value) = binding.read(ctx.binding_guard())
                 && let Value::Func(func) = value
@@ -309,6 +332,11 @@ fn field_access_completions(
     }
 
     match value {
+        Value::Variant(variant) => {
+            if let Ok(name) = variant.field("name") {
+                ctx.value_completion("name", &name);
+            }
+        }
         Value::Symbol(symbol) => {
             for modifier in symbol.modifiers() {
                 if let Ok(modified) = symbol.clone().modified((), modifier) {
@@ -875,6 +903,12 @@ fn accepted_completions(
                 }
             }
             Accepted::Type(ty) => ctx.cast_completions(&CastInfo::Type(ty.clone())),
+            Accepted::Variant(path) => ctx.completions.push(Completion {
+                kind: CompletionKind::Constant,
+                label: path.clone(),
+                apply: None,
+                detail: declared.map(Into::into),
+            }),
             Accepted::Constructor(name) => ctx.completions.push(Completion {
                 kind: CompletionKind::Func,
                 label: name.clone(),
@@ -2924,5 +2958,56 @@ mod tests {
         test("// Doubles.\n#let double(x) = 2 * x\n#dou", -1)
             .at("double")
             .must_have_detail("Doubles.");
+    }
+
+    const ART: &str = "#let enum art(info, warnung, fehler) = {\n  \
+                       let ernst(a) = a != art.info\n  \
+                       let stufe(a, n is int) = n\n}\n";
+
+    #[test]
+    fn test_autocomplete_let_enum_variants() {
+        test(format!("{ART}#art.").as_str(), -1)
+            .must_include(["info", "warnung", "fehler", "ernst", "variants"]);
+    }
+
+    #[test]
+    fn test_autocomplete_let_enum_variant_members() {
+        let res = test(format!("{ART}#art.info.").as_str(), -1);
+        res.must_include(["ernst", "stufe", "name"])
+            .must_exclude(["info", "fehler", "variants", "fields", "func"]);
+        res.at("ernst").must_apply_as("ernst()${}");
+        res.at("stufe").must_apply_as("stufe(${})");
+
+        // A variant by its type hint, in a function that is never called.
+        test(format!("{ART}#let f(a is art) = a.").as_str(), -1)
+            .must_include(["ernst", "stufe", "name"])
+            .must_exclude(["fields", "func"]);
+    }
+
+    #[test]
+    fn test_autocomplete_let_enum_from_hint() {
+        let source = format!("{ART}#let f(a is art?: none) = a\n");
+        for (doc, at) in [
+            (format!("{source}#f(a: )"), -2),
+            (format!("{source}#if false {{ f(a: ) }}"), -4),
+        ] {
+            let res = test(doc.as_str(), at);
+            res.must_include(["art.info", "art.warnung", "art.fehler", "none"]);
+            res.at("art.fehler").must_have_detail("art?");
+        }
+
+        // Fields of a type defined with `let type`, in set rules too.
+        let source = format!("{ART}#let type meldung(body, art is art: art.info)\n");
+        for (doc, at) in [
+            (format!("{source}#set meldung(art: )"), -2),
+            (format!("{source}#if false {{ set meldung(art: ) }}"), -4),
+        ] {
+            test(doc.as_str(), at).must_include(["art.info", "art.fehler"]);
+        }
+
+        // An enum from another file.
+        let world = TestWorld::new("#import \"lib.typ\": *\n#let f(a is art) = a\n#f()")
+            .with_source("lib.typ", ART);
+        test(&world, -2).must_include(["art.info", "art.fehler"]);
     }
 }

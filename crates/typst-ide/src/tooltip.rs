@@ -630,4 +630,15 @@ mod tests {
         );
         test(&world, -5, Side::After).must_be_text("`twice(x: float) -> float`");
     }
+
+    #[test]
+    fn test_tooltip_let_enum() {
+        let text = "/// The severity.\n#let enum art(\n  /// Just a note.\n  info,\n  fehler,\n)\n";
+        test(format!("{text}#art.info").as_str(), -2, Side::After)
+            .must_be_text("Just a note.\n\n`art.info: art`");
+        test(format!("{text}#art.fehler").as_str(), -2, Side::After)
+            .must_be_text("`art.fehler: art`");
+        test(format!("{text}#art").as_str(), -2, Side::After)
+            .must_be_text("The severity.\n\n`enum art(info, fehler)`");
+    }
 }
