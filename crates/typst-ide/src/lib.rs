@@ -8,6 +8,7 @@ mod jump;
 mod lint;
 mod matchers;
 mod signature;
+mod signature_help;
 mod tooltip;
 mod utils;
 
@@ -17,6 +18,7 @@ pub use self::definition::{Definition, definition};
 pub use self::jump::{Jump, jump_from_click, jump_from_click_in_frame, jump_from_cursor};
 pub use self::lint::lint;
 pub use self::matchers::{DerefTarget, NamedItem, deref_target, named_items};
+pub use self::signature_help::{SignatureHelp, SignatureHelpParam, signature_help};
 pub use self::tooltip::{Tooltip, tooltip};
 pub use typst_lint::{Level, Lint, Rule};
 

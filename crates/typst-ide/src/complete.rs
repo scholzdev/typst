@@ -2893,6 +2893,15 @@ mod tests {
     }
 
     #[test]
+    fn test_autocomplete_let_type_method_params() {
+        let source = "#let type punkt(x is int, y is int) = {\n  \
+                      let verschoben(p, dx is int, dy is int: 0) = p\n}\n";
+        test(format!("{source}#let f(q is punkt) = q.verschoben(1, )").as_str(), -2)
+            .must_include(["dy"])
+            .must_exclude(["dx", "p", "integer"]);
+    }
+
+    #[test]
     fn test_autocomplete_user_function_signature_detail() {
         let source =
             "// The area.\n#let area(b is length, h is float) -> length = b * h\n";

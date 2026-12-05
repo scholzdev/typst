@@ -1,7 +1,7 @@
 use ecow::EcoString;
 use typst::foundations::{
     CastInfo, ClosureNode, ClosureParamInfo, Func, ParamInfo, Pattern, Repr, Styles,
-    Type, Value,
+    Type, Value, WorldBindingExt,
 };
 use typst::syntax::ast::AstNode;
 use typst::syntax::{LinkedNode, Span, ast};
@@ -9,7 +9,8 @@ use typst_doc::comment::{CommentStyle, DocComment};
 
 use crate::IdeWorld;
 use crate::analyze::{
-    analyze_expr, analyze_expr_with_fallback, analyze_static, declaration, type_def,
+    analyze_expr, analyze_expr_with_fallback, analyze_instance_types, analyze_static,
+    declaration, type_def,
 };
 use crate::docs::{Docs, find_param_docs, find_value_docs};
 
@@ -43,11 +44,15 @@ pub struct SignatureParam {
     pub named: bool,
     /// Whether the parameter collects the remaining arguments.
     pub variadic: bool,
+    /// Whether the parameter must be given.
+    pub required: bool,
     /// Whether a set rule can set the parameter.
     pub settable: bool,
     /// The declared type, as written in the type hint or doc comment, or the
     /// types a built-in function accepts.
     pub ty: Option<EcoString>,
+    /// The default value, as written or as its representation.
+    pub default: Option<EcoString>,
     /// The parameter's documentation.
     pub docs: Option<Docs>,
     /// How the function value describes the parameter, if it is known.
@@ -69,17 +74,63 @@ pub enum Accepted {
 
 impl Signature {
     /// The signature of the function that `callee` evaluates to, from its
-    /// value or else from its definition in the same file.
+    /// value or else from its definition in the same file. For a method call,
+    /// the parameter that takes the target is left out.
     pub fn of_callee(world: &dyn IdeWorld, callee: &LinkedNode) -> Option<Self> {
-        match analyze_expr_with_fallback(world, callee) {
-            Some(value) => Some(Self::of_func(world, value.cast::<Func>().ok()?)),
-            None => {
-                let ast::Expr::Ident(ident) = callee.cast::<ast::Expr>()? else {
-                    return None;
-                };
-                Self::of_declaration(world, &declaration(world, callee, ident.get())?)
+        // A field that is not in the scope of its target, like `split` of a
+        // string or `with` of a function, is a method.
+        if let Some(ast::Expr::FieldAccess(access)) = callee.cast::<ast::Expr>() {
+            let target = callee.find(access.target().span())?;
+            let field = access.field();
+            let scoped =
+                analyze_expr_with_fallback(world, &target).is_some_and(|value| {
+                    value.scope().is_some_and(|scope| scope.get(&field).is_some())
+                });
+            if !scoped {
+                return Self::of_method(world, &target, field.get());
             }
         }
+
+        if let Some(value) = analyze_expr_with_fallback(world, callee) {
+            return Some(Self::of_func(world, value.cast::<Func>().ok()?));
+        }
+
+        let ast::Expr::Ident(ident) = callee.cast::<ast::Expr>()? else { return None };
+        Self::of_declaration(world, &declaration(world, callee, ident.get())?)
+    }
+
+    /// The signature of a method called on `target`, without the parameter
+    /// that takes the target. Looks the method up in the scope of the type of
+    /// the target's traced value, else in the bodies of the `let type`s that
+    /// the target is an instance of by syntax.
+    pub fn of_method(
+        world: &dyn IdeWorld,
+        target: &LinkedNode,
+        name: &str,
+    ) -> Option<Self> {
+        let mut signature = match analyze_expr(world, target).into_iter().next() {
+            Some((value, _)) => {
+                let elem = match &value {
+                    Value::Content(content) => Some(content.elem().scope()),
+                    _ => None,
+                };
+                let func = elem
+                    .into_iter()
+                    .chain([value.ty().scope()])
+                    .find_map(|scope| scope.get(name))?
+                    .read(world.silent_binding_guard())
+                    .ok()?
+                    .clone()
+                    .cast::<Func>()
+                    .ok()?;
+                Self::of_func(world, func)
+            }
+            None => analyze_instance_types(world, target)
+                .into_iter()
+                .find_map(|span| type_def_method(world, span, name))?,
+        };
+        (!signature.params.is_empty()).then(|| signature.params.remove(0))?;
+        Some(signature)
     }
 
     /// The signature of a function value.
@@ -163,6 +214,7 @@ impl Signature {
                 positional: info.positional(),
                 named: info.named(),
                 variadic: info.variadic(),
+                required: info.required(),
                 settable: info.settable() || (func.to_custom().is_some() && info.named()),
                 ty: match &info {
                     ParamInfo::Native(native) => Some(cast_text(&native.input)),
@@ -171,6 +223,7 @@ impl Signature {
                     }
                     ParamInfo::Plugin => None,
                 },
+                default: info.default().map(|value| value.repr()),
                 docs: find_param_docs(world, &info),
                 info: Some(info),
                 hint: None,
@@ -257,6 +310,22 @@ impl SignatureParam {
     }
 }
 
+/// The signature of the function bound to `name` in the body of the type
+/// definition at `span`.
+fn type_def_method(world: &dyn IdeWorld, span: Span, name: &str) -> Option<Signature> {
+    let source = world.source(span.id()?).ok()?;
+    let def = LinkedNode::new(source.root()).find(span)?;
+    let body = def.cast::<ast::TypeDef>()?.body()?;
+    body.body().exprs().find_map(|expr| {
+        let ast::Expr::LetBinding(binding) = expr else { return None };
+        let ast::Expr::Closure(closure) = binding.init()? else { return None };
+        if closure.name()?.get() != name {
+            return None;
+        }
+        Signature::of_definition(world, &def.find(closure.span())?, None)
+    })
+}
+
 /// A parameter read from syntax.
 fn syntax_param(
     param: ast::Param,
@@ -264,7 +333,7 @@ fn syntax_param(
     settable: bool,
     info: Option<ParamInfo>,
 ) -> SignatureParam {
-    let (name, named, variadic) = match param {
+    let (name, named, variadic, default) = match param {
         ast::Param::Pos(mut pattern) => {
             if let ast::Pattern::Typed(typed) = pattern {
                 pattern = typed.pattern();
@@ -275,11 +344,13 @@ fn syntax_param(
                 }
                 _ => None,
             };
-            (name, false, false)
+            (name, false, false, None)
         }
-        ast::Param::Named(named) => (Some(named.name().get().clone()), true, false),
+        ast::Param::Named(named) => {
+            (Some(named.name().get().clone()), true, false, Some(text(named.expr())))
+        }
         ast::Param::Spread(spread) => {
-            (spread.sink_ident().map(|ident| ident.get().clone()), false, true)
+            (spread.sink_ident().map(|ident| ident.get().clone()), false, true, None)
         }
     };
 
@@ -290,8 +361,10 @@ fn syntax_param(
         positional: !named,
         named,
         variadic,
+        required: !named && !variadic,
         settable: settable && named,
         ty: hint.map(text).or_else(|| comment.as_ref()?.ty.clone()),
+        default,
         docs: comment
             .map(|comment| Docs::Comment { body: comment.body, signature: None }),
         info,
