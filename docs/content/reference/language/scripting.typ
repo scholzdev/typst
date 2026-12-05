@@ -567,7 +567,7 @@ A dot followed by a field name, without a value in front, is a _field accessor_:
 #((a: (b: 1)), (a: none)).map(.a?.b)
 ```
 
-An accessor only reads fields. It cannot call a method: write `{it => it.len()}` instead of `{.len()}`. Accessing a field whose name is a method of the value's type is an error with the same hint.
+An accessor can also call methods on any value in the chain, like `{.name.trim().len()}` or `{.split(sep)}`. The arguments are evaluated on each call and can use the variables in scope. Naming a method without calling it, as in `{.len}`, is an error.
 
 = Methods <methods>
 A _method call_ is a convenient way to call a function that is scoped to a value's @type[type]. For example, we can call the @str.len function in the following two equivalent ways:

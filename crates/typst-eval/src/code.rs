@@ -5,16 +5,19 @@ use typst_library::diag::{At, SourceDiagnostic, SourceResult, bail, error, warni
 use typst_library::engine::Engine;
 use typst_library::foundations::{
     Array, Capturer, Closure, ClosureNode, Content, ContextElem, Dict, Func,
-    NativeElement, Scope, Selector, Str, Value, ops,
+    NativeElement, Selector, Str, Value, ops,
 };
 use typst_library::introspection::{Counter, State};
 use typst_syntax::ast::{self, AstNode};
 use typst_syntax::{DiagSpan, Span, SubRange};
 use typst_utils::singleton;
 
+use crate::call::{FieldCallee, call_func, eval_field_callee};
 use crate::custom::Declared;
 use crate::hoist::{Hoister, hint_later_definition};
-use crate::{CapturesVisitor, Eval, FlowEvent, Vm};
+use crate::{
+    CapturesVisitor, Eval, FlowEvent, Vm, is_dict_mutating_method, is_mutating_method,
+};
 
 impl Eval for ast::Code<'_> {
     type Output = Value;
@@ -448,7 +451,12 @@ impl Eval for ast::Accessor<'_> {
             defaults: vec![],
             hints: vec![],
             returns: None,
-            captured: Scope::new(),
+            captured: {
+                let mut visitor =
+                    CapturesVisitor::new(Some(&vm.scopes), Capturer::Function);
+                visitor.visit(self.to_untyped());
+                visitor.finish()
+            },
             num_pos_params: 1,
             edition: vm.edition,
             params_span: self.span(),
@@ -458,22 +466,59 @@ impl Eval for ast::Accessor<'_> {
     }
 }
 
-/// Applies a field accessor like `.a?.b` to the value it is called with.
+/// Applies a field accessor like `.a?.b.c()` to the value it is called with.
 pub(crate) fn apply_accessor(
     vm: &mut Vm,
     accessor: ast::Accessor,
     mut value: Value,
 ) -> SourceResult<Value> {
-    for (field, optional) in accessor.fields() {
-        let ty = value.ty();
-        match access_field_link(vm, value, field, optional) {
-            Ok(Some(next)) => value = next,
-            Ok(None) => return Ok(Value::None),
-            Err(_) if ty.scope().get(field.as_str()).is_some() => {
-                return Err(method_not_field(field));
+    for (field, optional, args) in accessor.segments() {
+        let Some(args) = args else {
+            let ty = value.ty();
+            match access_field_link(vm, value, field, optional) {
+                Ok(Some(next)) => value = next,
+                Ok(None) => return Ok(Value::None),
+                Err(_) if ty.scope().get(field.as_str()).is_some() => {
+                    return Err(method_not_field(field));
+                }
+                Err(err) => return Err(err),
             }
-            Err(err) => return Err(err),
+            continue;
+        };
+
+        if optional && matches!(value, Value::None) {
+            return Ok(Value::None);
         }
+        let name = field.as_str();
+        if is_mutating_method(name)
+            && match &value {
+                Value::Array(_) => true,
+                Value::Dict(_) => is_dict_mutating_method(name),
+                _ => false,
+            }
+        {
+            bail!(field.span(), "cannot mutate a temporary value");
+        }
+        let span = args.span();
+        value = match eval_field_callee(
+            vm,
+            accessor.to_untyped(),
+            name,
+            field.span(),
+            value,
+            false,
+        )? {
+            FieldCallee::Func(func) => {
+                let args = args.eval(vm)?.spanned(span);
+                call_func(vm, func, args, span)?
+            }
+            FieldCallee::Method(func, target) => {
+                let mut args = args.eval(vm)?.spanned(span);
+                args.insert(0, field.span(), target);
+                call_func(vm, func, args, span)?
+            }
+            FieldCallee::NonFunc(_, err) => return Err(err).at(field.span()),
+        };
     }
     Ok(value)
 }
@@ -485,8 +530,7 @@ fn method_not_field(field: ast::Ident) -> EcoVec<SourceDiagnostic> {
     let name = field.as_str();
     eco_vec![error!(
         field.span(), "`{name}` is a method, not a field";
-        hint: "a field accessor only reads fields";
-        hint: "use a function instead, as in `it => it.{name}()`";
+        hint: "call it with `.{name}()`";
     )]
 }
 

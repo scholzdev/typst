@@ -2267,26 +2267,33 @@ impl<'a> FieldAccess<'a> {
 }
 
 node! {
-    /// A function that accesses a field of its argument: `.name`, `.a?.b`.
-    /// It is short for `it => it.name`, but only reads fields.
+    /// A function that accesses fields of its argument or calls methods on
+    /// it: `.name`, `.a?.b`, `.name.trim().len()`. It is short for
+    /// `it => it.name`.
     struct Accessor
 }
 
 impl<'a> Accessor<'a> {
-    /// The fields to access in order, each with whether its access is
-    /// optional, as in `?.b`.
-    pub fn fields(self) -> impl Iterator<Item = (Ident<'a>, bool)> {
+    /// The segments to apply in order. Each has the name, whether its access
+    /// is optional (as in `?.b`), and the arguments if it is called.
+    pub fn segments(self) -> impl Iterator<Item = (Ident<'a>, bool, Option<Args<'a>>)> {
         let mut optional = false;
-        self.0.children().filter_map(move |child| match child.kind() {
-            SyntaxKind::QuestionDot => {
-                optional = true;
-                Option::None
+        let mut children = self.0.children().peekable();
+        std::iter::from_fn(move || {
+            loop {
+                let child = children.next()?;
+                match child.kind() {
+                    SyntaxKind::QuestionDot => optional = true,
+                    SyntaxKind::Dot => optional = false,
+                    _ => {
+                        let ident = child.cast::<Ident>()?;
+                        let args = children
+                            .next_if(|c| c.kind() == SyntaxKind::Args)
+                            .and_then(|c| c.cast());
+                        return Some((ident, optional, args));
+                    }
+                }
             }
-            SyntaxKind::Dot => {
-                optional = false;
-                Option::None
-            }
-            _ => child.cast().map(|ident| (ident, optional)),
         })
     }
 }

@@ -258,7 +258,12 @@ fn is_after_comma(args: ast::MathArgs, span: DiagSpan) -> bool {
 }
 
 /// Call a function.
-fn call_func(vm: &mut Vm, func: Func, args: Args, span: Span) -> SourceResult<Value> {
+pub(crate) fn call_func(
+    vm: &mut Vm,
+    func: Func,
+    args: Args,
+    span: Span,
+) -> SourceResult<Value> {
     let func = func.spanned(span);
     let f = || func.call(&mut vm.engine, vm.context, args, span);
 
@@ -321,7 +326,7 @@ fn maybe_resolve_mutating(
 }
 
 /// The kind of callee in a field-access function call.
-enum FieldCallee {
+pub(crate) enum FieldCallee {
     /// A method on a type or on content, with the target value to be added as
     /// the first argument of the call.
     Method(Func, Value),
@@ -345,7 +350,7 @@ enum FieldCallee {
 /// - Prioritizing methods would make all new method additions breaking changes.
 /// - Prioritizing field functions would break methods for certain dictionaries,
 ///   e.g. `(at: x => ...).at(key)`.
-fn eval_field_callee(
+pub(crate) fn eval_field_callee(
     vm: &mut Vm,
     access: &SyntaxNode,
     field: &str,
@@ -1284,6 +1289,15 @@ impl<'a> CapturesVisitor<'a> {
                     self.visit(child);
                 }
                 self.internal.exit();
+            }
+
+            // Only the arguments of an accessor's method calls can capture.
+            Some(ast::Expr::Accessor(accessor)) => {
+                for (_, _, args) in accessor.segments() {
+                    if let Some(args) = args {
+                        self.visit(args.to_untyped());
+                    }
+                }
             }
 
             // Don't capture the field of a field access.

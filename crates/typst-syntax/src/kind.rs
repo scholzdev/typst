@@ -310,7 +310,8 @@ pub enum SyntaxKind {
     Binary,
     /// A field access: `properties.age`.
     FieldAccess,
-    /// A function that accesses a field of its argument: `.name`, `.a?.b`.
+    /// A function that accesses fields of its argument or calls methods on
+    /// it: `.name`, `.a?.b`, `.name.trim()`.
     Accessor,
     /// An invocation of a function or method: `f(x, y)`.
     FuncCall,

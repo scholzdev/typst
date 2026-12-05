@@ -954,26 +954,26 @@ fn at_accessor(p: &Parser) -> bool {
     p.at(SyntaxKind::Dot) && p.lexer.clone().next().0 == SyntaxKind::Ident
 }
 
-/// Parses a field accessor: `.name`, `.a.b`, `.a?.b`. It only reads fields,
-/// so a call right after it is an error.
+/// Parses a field accessor: `.name`, `.a.b`, `.a?.b`, `.name.trim().len()`.
+/// Every segment may be followed by an argument list that calls it as a method.
 fn accessor(p: &mut Parser, m: Marker) {
     p.assert(SyntaxKind::Dot);
     p.assert(SyntaxKind::Ident);
-    while (p.directly_at(SyntaxKind::Dot) || p.directly_at(SyntaxKind::QuestionDot))
-        && p.lexer.clone().next().0 == SyntaxKind::Ident
-    {
-        p.eat();
-        p.eat();
+    loop {
+        if p.directly_at(SyntaxKind::LeftParen) || p.directly_at(SyntaxKind::LeftBracket)
+        {
+            args(p);
+        }
+        if (p.directly_at(SyntaxKind::Dot) || p.directly_at(SyntaxKind::QuestionDot))
+            && p.lexer.clone().next().0 == SyntaxKind::Ident
+        {
+            p.eat();
+            p.eat();
+        } else {
+            break;
+        }
     }
     p.wrap(m, SyntaxKind::Accessor);
-    if p.directly_at(SyntaxKind::LeftParen) || p.directly_at(SyntaxKind::LeftBracket) {
-        let field = p[m].children().last().map(|node| node.leaf_text().clone());
-        p[m].convert_to_error("a field accessor cannot call a method");
-        p[m].hint(eco_format!(
-            "use a function instead, as in `it => it.{}(..)`",
-            field.unwrap_or_default()
-        ));
-    }
 }
 
 /// Parses a content or code block.

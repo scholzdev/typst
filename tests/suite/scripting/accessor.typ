@@ -41,8 +41,7 @@
 
 --- accessor-method eval ---
 // Error: 19-22 `len` is a method, not a field
-// Hint: 19-22 a field accessor only reads fields
-// Hint: 19-22 use a function instead, as in `it => it.len()`
+// Hint: 19-22 call it with `.len()`
 #("a", "bc").map(.len)
 
 --- accessor-custom-method eval ---
@@ -50,14 +49,48 @@
   let length(p) = calc.sqrt(p.x * p.x + p.y * p.y)
 }
 // Error: 25-31 `length` is a method, not a field
-// Hint: 25-31 a field accessor only reads fields
-// Hint: 25-31 use a function instead, as in `it => it.length()`
+// Hint: 25-31 call it with `.length()`
 #(point(3, y: 4),).map(.length)
 
 --- accessor-call eval ---
-// Error: 11-15 a field accessor cannot call a method
-// Hint: 11-15 use a function instead, as in `it => it.len(..)`
-#(1,).map(.len())
+#test(("a", "bc").map(.len()), (1, 2))
+
+--- accessor-method-call eval ---
+#let people = ((name: "flo"), (name: "peter"))
+#test(people.map(.name.capitalize()), ("Flo", "Peter"))
+#test(people.map(.name.upper()), ("FLO", "PETER"))
+#test(("ab", "c").map(.upper()), ("AB", "C"))
+
+--- accessor-method-args eval ---
+#test(("a,b", "c").map(.split(",")), (("a", "b"), ("c",)))
+#test(("ab",).map(.at(1)), ("b",))
+
+--- accessor-method-capture eval ---
+#let sep = ","
+#test(("a,b",).map(.split(sep)), (("a", "b"),))
+#let f(xs) = xs.map(.split(sep))
+#test(f(("a,b",)), (("a", "b"),))
+#let g(sep, xs) = xs.map(.split(sep))
+#test(g(";", ("a;b",)), (("a", "b"),))
+
+--- accessor-method-middle eval ---
+#test((" ab ",).map(.trim().len()), (2,))
+#test(((name: " ab "),).map(.name.trim().len()), (2,))
+
+--- accessor-method-optional eval ---
+#test(((boss: "x"), (boss: none)).map(.boss?.upper()), ("X", none))
+
+--- accessor-field-shadow eval ---
+#let name = 1
+#test(((name: "a"),).map(.name), ("a",))
+
+--- accessor-method-arity eval ---
+// Error: 20-21 expected string, regex, or none, found integer
+#("a",).map(.split(1, 2))
+
+--- accessor-method-mutating eval ---
+// Error: 15-19 cannot mutate a temporary value
+#((1,),).map(.push(2))
 
 --- accessor-missing-field eval ---
 // Error: 17-18 dictionary does not contain key "b"

@@ -199,6 +199,15 @@ fn complete_field_accesses(ctx: &mut CompletionContext) -> bool {
         _ => (false, false),
     };
 
+    // A field accessor in the arguments of a method on a collection:
+    // "people.map(.|)", "people.sorted(key: .na|)", "people.map(.name.|)".
+    if let Some((accessor_start, path, call_target)) = accessor_context(ctx)
+        && accessor_field_completions(ctx, &path, &call_target)
+    {
+        ctx.from = accessor_start;
+        return true;
+    }
+
     // After an expression plus a dot: "emoji.|".
     if after_dot
         && let Some(prev) = ctx.leaf.prev_sibling()
@@ -212,15 +221,6 @@ fn complete_field_accesses(ctx: &mut CompletionContext) -> bool {
         && target_field_completions(ctx, &prev)
     {
         ctx.from = ctx.cursor;
-        return true;
-    }
-
-    // A field accessor in the arguments of a method on a collection:
-    // "people.map(.|)", "people.sorted(key: .na|)".
-    if let Some((accessor_start, call_target)) = accessor_context(ctx)
-        && accessor_field_completions(ctx, &call_target)
-    {
-        ctx.from = accessor_start;
         return true;
     }
 
@@ -261,11 +261,18 @@ fn complete_field_accesses(ctx: &mut CompletionContext) -> bool {
     false
 }
 
-/// If the cursor is at the first name of a field accessor (or at a lone dot
-/// that starts one) inside the arguments of a method call, returns where the
-/// name starts and the value the method is called on.
-fn accessor_context<'a>(ctx: &CompletionContext<'a>) -> Option<(usize, LinkedNode<'a>)> {
+/// The field names of an accessor that precede the cursor.
+type AccessorPath = Vec<EcoString>;
+
+/// If the cursor is at a name of a field accessor (or at a lone dot that starts
+/// or continues one) inside the arguments of a method call, returns where the
+/// name starts, the segments of the accessor before it and the value the method
+/// is called on. Gives up if one of those segments is called.
+fn accessor_context<'a>(
+    ctx: &CompletionContext<'a>,
+) -> Option<(usize, AccessorPath, LinkedNode<'a>)> {
     let leaf = &ctx.leaf;
+    let mut path = AccessorPath::new();
     let (start, inner) = match leaf.kind() {
         // "map(.|)": the dot alone is not an accessor yet, but an error.
         SyntaxKind::Error if leaf.leaf_text() == "." => {
@@ -279,13 +286,27 @@ fn accessor_context<'a>(ctx: &CompletionContext<'a>) -> Option<(usize, LinkedNod
         {
             (ctx.cursor, leaf.parent()?.clone())
         }
-        // "map(.na|)": the first name of an accessor.
+        // "map(.name.|)": a complete accessor followed by a dot is a field
+        // access on it.
+        SyntaxKind::Dot | SyntaxKind::QuestionDot
+            if leaf.parent_kind() == Some(SyntaxKind::FieldAccess)
+                && leaf.prev_sibling_kind() == Some(SyntaxKind::Accessor) =>
+        {
+            let accessor = leaf.prev_sibling()?;
+            path = accessor_path(accessor.cast()?, None)?;
+            (ctx.cursor, leaf.parent()?.clone())
+        }
+        // "map(.na|)", "map(.name.na|)": a name of an accessor.
         SyntaxKind::Ident
             if leaf.parent_kind() == Some(SyntaxKind::Accessor)
-                && leaf.prev_sibling_kind() == Some(SyntaxKind::Dot)
-                && leaf.prev_sibling()?.prev_sibling().is_none() =>
+                && matches!(
+                    leaf.prev_sibling_kind(),
+                    Some(SyntaxKind::Dot | SyntaxKind::QuestionDot)
+                ) =>
         {
-            (leaf.offset(), leaf.parent()?.clone())
+            let accessor = leaf.parent()?;
+            path = accessor_path(accessor.cast()?, Some(leaf.span()))?;
+            (leaf.offset(), accessor.clone())
         }
         _ => return None,
     };
@@ -300,13 +321,36 @@ fn accessor_context<'a>(ctx: &CompletionContext<'a>) -> Option<(usize, LinkedNod
     let call_ast = call.cast::<ast::FuncCall>()?;
     let ast::Expr::FieldAccess(access) = call_ast.callee() else { return None };
     let target = call.find(access.target().span())?;
-    Some((start, target))
+    Some((start, path, target))
 }
 
-/// Completes the fields of the elements of the collection `target` evaluates
-/// to: the names an accessor like `.name` can read from each of them.
-fn accessor_field_completions(ctx: &mut CompletionContext, target: &LinkedNode) -> bool {
-    let Some((value, _)) = analyze_expr(ctx.world, target).into_iter().next() else {
+/// The segments of an accessor up to (excluding) the one at `stop`, or all of
+/// them. `None` if one of them is called.
+fn accessor_path(accessor: ast::Accessor, stop: Option<Span>) -> Option<AccessorPath> {
+    let mut path = AccessorPath::new();
+    for (field, _, args) in accessor.segments() {
+        if stop == Some(field.span()) {
+            break;
+        }
+        // shortcut: we do not evaluate calls in the middle of the path, so
+        // no completions after e.g. `.name.trim().`.
+        if args.is_some() {
+            return None;
+        }
+        path.push(field.get().clone());
+    }
+    Some(path)
+}
+
+/// Completes the fields and methods of the values reached by following `path`
+/// from the elements of the collection `target` evaluates to: the names an
+/// accessor like `.name` can use on each of them.
+fn accessor_field_completions(
+    ctx: &mut CompletionContext,
+    path: &AccessorPath,
+    target: &LinkedNode,
+) -> bool {
+    let Some((value, styles)) = analyze_expr(ctx.world, target).into_iter().next() else {
         return false;
     };
     let items: Vec<Value> = match value {
@@ -316,36 +360,17 @@ fn accessor_field_completions(ctx: &mut CompletionContext, target: &LinkedNode) 
     };
 
     let start = ctx.completions.len();
-    for item in &items {
-        match item {
-            Value::Dict(dict) => {
-                for (name, value) in dict {
-                    ctx.value_completion(name.clone(), value);
-                }
-            }
-            Value::Content(content) => {
-                for (name, value) in content.fields() {
-                    ctx.value_completion(name, &value);
-                }
-                if let Some(custom) = item.ty().to_custom() {
-                    for field in custom.fields() {
-                        if let Some(default) = &field.default {
-                            ctx.value_completion(field.name.clone(), default);
-                        }
-                    }
-                }
-            }
-            _ => {
-                for &field in fields_on(&item.ty()) {
-                    if let Ok(value) = item.field(field, ctx.binding_guard()) {
-                        ctx.value_completion(field, &value);
-                    }
-                }
+    'items: for mut item in items {
+        for name in path {
+            match item.field(name, ctx.binding_guard()) {
+                Ok(next) => item = next,
+                Err(_) => continue 'items,
             }
         }
+        field_access_completions(ctx, &item, &styles);
     }
 
-    // Every element lists its fields: keep the first of each name.
+    // Every element lists its names: keep the first of each.
     let added = ctx.completions.split_off(start);
     let mut seen = FxHashSet::default();
     ctx.completions
@@ -2415,14 +2440,30 @@ mod tests {
     fn test_autocomplete_accessor_fields() {
         let people = "#let people = ((name: \"a\", age: 1), (name: \"b\", boss: none))\n";
         test(format!("{people}#repr(people.map(.))").as_str(), -3)
-            .must_include(["name", "age", "boss"])
-            .must_exclude(["len", "map"]);
+            .must_include(["name", "age", "boss", "len"])
+            .must_exclude(["push", "first"]);
         test(format!("{people}#repr(people.map(.na))").as_str(), -3)
             .must_include(["name", "age"]);
         test(format!("{people}#repr(people.sorted(key: .))").as_str(), -3)
             .must_include(["age"]);
         test(format!("{people}#repr(people.map(.name.))").as_str(), -3)
+            .must_include(["capitalize", "upper", "len"])
             .must_exclude(["age"]);
+        test(format!("{people}#repr(people.map(.name.cap))").as_str(), -3)
+            .must_include(["capitalize"])
+            .must_exclude(["age"]);
+        test(format!("{people}#repr(people.map(.name?.))").as_str(), -3)
+            .must_include(["upper"]);
+        // Calls in the path are not evaluated.
+        test(format!("{people}#repr(people.map(.name.trim().))").as_str(), -3)
+            .must_exclude(["capitalize"]);
+    }
+
+    #[test]
+    fn test_autocomplete_accessor_chain() {
+        let code = "#let people = ((name: \"flo\"), (name: \"peter\"))\n\
+                    #repr(people.map(.name).map(.))";
+        test(code, -3).must_include(["capitalize", "upper", "len"]);
     }
 
     #[test]
