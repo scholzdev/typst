@@ -54,7 +54,18 @@ impl DocComment {
     pub fn collect(node: &LinkedNode, style: CommentStyle) -> Option<Self> {
         let mut lines = Vec::new();
         let mut current = node.clone();
-        while let Some(prev) = current.prev_sibling_with_trivia() {
+        loop {
+            let Some(prev) = current.prev_sibling_with_trivia() else {
+                // The trivia before the first expression of a code block
+                // belongs to the block, not to its code.
+                match current.parent() {
+                    Some(code) if code.kind() == SyntaxKind::Code => {
+                        current = code.clone();
+                        continue;
+                    }
+                    _ => break,
+                }
+            };
             match prev.kind() {
                 SyntaxKind::LineComment => {
                     let comment = prev.get().cast::<ast::LineComment>()?;
@@ -321,6 +332,13 @@ mod tests {
         let text = "/* Block\n   comment. */\n#let f(x) = x";
         let docs = collect(text, SyntaxKind::LetBinding, CommentStyle::Any).unwrap();
         assert_eq!(docs.body, "Block\n  comment. ");
+    }
+
+    #[test]
+    fn test_first_in_code_block() {
+        let text = "#{\n  /// First.\n  let f(x) = x\n}";
+        let docs = collect(text, SyntaxKind::LetBinding, CommentStyle::Doc).unwrap();
+        assert_eq!(docs.body, "First.");
     }
 
     #[test]
