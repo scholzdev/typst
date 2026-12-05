@@ -159,6 +159,8 @@ An identifier in a pattern always introduces a new binding, even if a variable o
 
 Bindings from an arm are only visible in that arm's guard and body.
 
+When the value is a variant of an @reference:scripting:enums[enum], a match must handle it: if no arm fits, the match fails with an error that lists the variants without an arm, instead of yielding `{none}`.
+
 = Conditional matching <if-let>
 When you only care about one pattern, `{if let}` is shorter than a full `{match}`. It evaluates the value after `{=}` and tests it against the pattern before it, exactly like a match arm. If the pattern fits, the body runs with the pattern's bindings. Otherwise, the `{else}` branch runs, if there is one.
 
@@ -322,6 +324,50 @@ A type can also be used in @reference:styling:show-rules[show rules] and as a se
 A binding in the body of a type cannot have the name of a field, so that `{badge.fill}` always means the same thing.
 
 Two types are equal if they come from the same definition with the same captured values. Evaluating a definition again, for example in a function that is called twice, yields the same type. Besides bindings and the default show rule, the body cannot produce a value.
+
+= Enums <enums>
+With `{let enum}`, you can define a type with a fixed set of values, its _variants._ Each variant is written as a path through the enum, like `{art.info}`. A variant is a plain value, not content: in markup, it shows its representation. Its `name` field holds the variant's name as a string.
+
+```example
+#let enum art(info, warning, error)
+
+#art.info #art.error.name #type(art.info) #art.variants()
+```
+
+A variant is only equal to itself: variants of two different enums are never equal, even if they have the same names. Enums can be used in @reference:scripting:type-hints[type hints] like any other type, for example as `{art}`, `{art?}`, or `{art | str}`, and `{x is art}` checks whether a value is one of the enum's variants. An enum has no constructor, and accessing a variant it does not have is an error.
+
+Like a @reference:scripting:custom-types[custom type], an enum can have a body after `{=}` that defines its scope. Every function in it can be called as a method on a variant, which is then passed as the first argument. Within the body, the enum and its variants are already available.
+
+```example
+#let enum art(info, warning, error) = {
+  let serious(a) = a != art.info
+  let label(a) = match a {
+    art.info => [Note],
+    art.warning => [Warning],
+    art.error => [Error],
+  }
+}
+
+#art.warning.label() #art.info.serious()
+```
+
+Enums work well with @reference:scripting:matching[`{match}`]: a path like `{art.info}` is a pattern that fits that variant. If no arm fits a variant, the match fails and names the variants without an arm. This makes it easy to update all matches when you add a variant. An arm with `{_}` or a type pattern like `{a is art}` handles all variants.
+
+Enums can type the fields of a @reference:scripting:custom-types[custom type], so that set rules, unset rules, and selectors like `{callout.where(kind: kind.warning)}` accept only its variants.
+
+```example
+#let enum kind(info, warning)
+#let type callout(body, kind is kind: kind.info) = {
+  show: it => block(stroke: 0.5pt, inset: 4pt)[*#it.kind.name:* #it.body]
+}
+
+#show callout.where(kind: kind.warning): set text(red)
+#callout[Check the units.]
+#set callout(kind: kind.warning)
+#callout[Don't divide by zero.]
+```
+
+The word `enum` only starts an enum definition directly after `{let}` and before the enum's name, so the @enum[enum element] and bindings named `enum` keep working. Two enums are equal if they come from the same definition with the same captured values. A binding in the body cannot have the name of a variant, and the body cannot produce a value or contain a show rule. Variants with fields are not supported yet.
 
 = Loops <loops>
 With loops, you can repeat content or compute something iteratively. Typst supports two types of loops: `{for}` and `{while}` loops. The former iterate over a specified collection whereas the latter iterate as long as a condition stays fulfilled. Just like blocks, loops _join_ the results from each iteration into one value.

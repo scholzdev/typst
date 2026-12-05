@@ -325,6 +325,9 @@ a85ccd31b4f97887fb396004153203f3 enum-resume-without-predecessor
 4adbb684b2bb65f07ccc2f5779d8bfd9 enum-syntax-at-start
 21fabb1948df0695b1a7479c63c1a672 enum-syntax-edge-cases
 8434aa91c97fd4b394c739101999f55b enum-syntax-number-length
+c75865a031620d8f0fb81774968b446b enum-type-let-type-field
+6cac68fae08e710997ff9e7f6b63ae7a enum-type-list-element
+7a0cfb6cab3a902c4591cda32dbdc775 enum-type-markup
 369b7db63eca6e43efb5e97f1abc7069 escape
 65941c737d8fab1009d3268f64261a8d eval-in-show-rule
 b943ba176c6cf3075530805acba9a074 eval-mode

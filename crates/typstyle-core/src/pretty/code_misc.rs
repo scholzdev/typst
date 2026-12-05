@@ -77,6 +77,10 @@ impl<'a> PrettyPrinter<'a> {
             return res;
         }
         match pattern {
+            // A path like `art.info` must stay on one line to remain a pattern.
+            Pattern::Normal(n) if is_ident_path(n) => {
+                self.convert_expr(ctx.suppress_breaks(), n)
+            }
             Pattern::Normal(n) => self.convert_expr(ctx, n),
             Pattern::Placeholder(_) => self.convert_literal("_"),
             Pattern::Destructuring(d) => self.convert_destructuring(ctx, d),
@@ -99,6 +103,19 @@ impl<'a> PrettyPrinter<'a> {
             DestructuringItem::Spread(s) => self.convert_spread(ctx, s),
             DestructuringItem::Named(n) => self.convert_named(ctx, n),
             DestructuringItem::Pattern(p) => self.convert_pattern(ctx, p),
+        }
+    }
+}
+
+/// Whether the expression is a field access path of identifiers, like
+/// `art.info`.
+fn is_ident_path(expr: Expr) -> bool {
+    let Expr::FieldAccess(mut access) = expr else { return false };
+    loop {
+        match access.target() {
+            Expr::Ident(_) => return true,
+            Expr::FieldAccess(inner) => access = inner,
+            _ => return false,
         }
     }
 }

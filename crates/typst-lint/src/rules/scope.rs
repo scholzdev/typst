@@ -133,8 +133,12 @@ impl Resolver {
             }
 
             Some(ast::Expr::LetBinding(binding)) => {
-                if let ast::LetBindingKind::Type(def) = binding.kind() {
-                    self.visit_type_def(def);
+                match binding.kind() {
+                    ast::LetBindingKind::Type(def) => self.visit_type_def(def),
+                    ast::LetBindingKind::Enum(def) => {
+                        self.visit_body(def.name(), def.body());
+                    }
+                    _ => {}
                 }
                 if let Some(init) = binding.init() {
                     self.visit(init.to_untyped());
@@ -324,8 +328,7 @@ impl Resolver {
     }
 
     /// Visits a type definition. Its field hints and defaults are evaluated
-    /// first. The body sees the type under its name, and its bindings are
-    /// members of the type, so they are never reported as unused.
+    /// before its body.
     fn visit_type_def(&mut self, def: ast::TypeDef) {
         for param in def.params().children() {
             if let Some(hint) = param.hint() {
@@ -336,9 +339,16 @@ impl Resolver {
             }
         }
 
-        let Some(body) = def.body() else { return };
+        self.visit_body(def.name(), def.body());
+    }
+
+    /// Visits the body of a type or enum definition. It sees the type under
+    /// its name, and its bindings are members of the type, so they are never
+    /// reported as unused.
+    fn visit_body(&mut self, name: ast::Ident, body: Option<ast::CodeBlock>) {
+        let Some(body) = body else { return };
         self.enter();
-        self.define(def.name(), Kind::Other);
+        self.define(name, Kind::Other);
         self.visit(body.body().to_untyped());
         self.scopes.pop();
     }

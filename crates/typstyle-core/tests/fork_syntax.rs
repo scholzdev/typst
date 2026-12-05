@@ -1,8 +1,9 @@
 //! Tests for the syntax this fork adds to Typst: `match` expressions,
 //! or-patterns, typed patterns, `is` type hints, the `is`, `is not`, and
-//! `|` operators, revoke and unset rules, `let type` definitions, and
-//! `if let` and `while let` with their shorthand `if let a.b`, `try`
-//! expressions, the none operators `??`, `?.`, and `T?`, and return types.
+//! `|` operators, revoke and unset rules, `let type` and `let enum`
+//! definitions, constant path patterns, `if let` and `while let` with their
+//! shorthand `if let a.b`, `try` expressions, the none operators `??`, `?.`,
+//! and `T?`, and return types.
 
 use typstyle_core::{Config, Typstyle};
 
@@ -226,6 +227,49 @@ fn type_definitions() {
 )
 ",
     );
+}
+
+#[test]
+fn enum_definitions() {
+    check(
+        80,
+        "#let   enum  art( info ,warnung, fehler, )",
+        "#let enum art(info, warnung, fehler)\n",
+    );
+    check(
+        80,
+        "#let enum art(info,fehler)={let ernst(a)=a!=art.info}",
+        "#let enum art(info, fehler) = { let ernst(a) = a != art.info }\n",
+    );
+    check(
+        80,
+        "#let enum art(info,fehler)={let ernst(a)=a!=art.info\nlet standard=art.info}",
+        "\
+#let enum art(info, fehler) = {
+  let ernst(a) = a != art.info
+  let standard = art.info
+}
+",
+    );
+    check(
+        30,
+        "#let enum level(lowest, low, medium, high, highest)",
+        "\
+#let enum level(
+  lowest,
+  low,
+  medium,
+  high,
+  highest,
+)
+",
+    );
+    check(
+        80,
+        "#let enum form(circle( r is length ),dot)",
+        "#let enum form(circle(r is length), dot)\n",
+    );
+    check(80, "#let enum = 1", "#let enum = 1\n");
 }
 
 #[test]

@@ -198,6 +198,7 @@ fn test_used_binding() {
     assert_eq!(lint("#let type p(x) = {}\n#let f(x) -> p? = none\n#f(1)"), []);
     assert_eq!(lint("#let type p(x) = { let zero = p(0) }\n#p.zero"), []);
     assert_eq!(lint("#let type p(x) = { let helper = 1 }\n#p(1)"), []);
+    assert_eq!(lint("#let enum e(a) = { let f(x) = x == e.a }\n#e.a"), []);
 }
 
 #[test]
@@ -205,6 +206,10 @@ fn test_unused_type() {
     assert_eq!(
         lint("#let type p(x) = { let zero = p(0) }"),
         [lint_found("unused-binding", "p")]
+    );
+    assert_eq!(
+        lint("#let enum e(a) = { let first = e.a }"),
+        [lint_found("unused-binding", "e")]
     );
 }
 
@@ -296,6 +301,11 @@ fn test_missing_default_arm() {
     assert_eq!(lint("#match 1 { 1 => \"one\", (_) => none }"), []);
     assert_eq!(lint("#match 1 { 1 | _ => none }"), []);
     assert_eq!(lint("#match true { true => 1, false => 0 }"), []);
+    assert_eq!(lint("#let enum e(a, b)\n#match e.a { e.a => 1, e.b | (e.a) => 2 }"), []);
+    assert_eq!(
+        lint("#let enum e(a, b)\n#match e.a { e.a => 1, 2 => 2 }"),
+        [lint_found("missing-default-arm", "match")]
+    );
 }
 
 #[test]

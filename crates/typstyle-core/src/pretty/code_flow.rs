@@ -6,6 +6,7 @@ use typst_syntax::{SyntaxKind, SyntaxNode, ast::*};
 use super::{
     Context, Mode, PrettyPrinter,
     layout::flow::{FlowItem, FlowStylist},
+    layout::list::{ListStyle, ListStylist},
     prelude::*,
 };
 use crate::ext::{BoolExt, StrExt};
@@ -211,6 +212,8 @@ impl<'a> PrettyPrinter<'a> {
                 FlowItem::spaced(self.arena.text("="))
             } else if let Some(def) = child.cast() {
                 FlowItem::spaced(self.convert_type_def(ctx, def))
+            } else if let Some(def) = child.cast() {
+                FlowItem::spaced(self.convert_enum_def(ctx, def))
             } else if let Some(pattern) = child.cast() {
                 // Must try pattern before expr
                 FlowItem::spaced(self.convert_pattern(ctx, pattern))
@@ -240,6 +243,48 @@ impl<'a> PrettyPrinter<'a> {
                 FlowItem::none()
             }
         })
+    }
+
+    /// Converts an enum definition, `enum name(variants) = { body }`.
+    fn convert_enum_def(&'a self, ctx: Context, def: EnumDef<'a>) -> ArenaDoc<'a> {
+        let mut seen_keyword = false;
+        self.convert_flow_like(ctx, def.to_untyped(), |ctx, child| {
+            if child.kind() == SyntaxKind::Eq {
+                FlowItem::spaced(self.arena.text("="))
+            } else if let Some(ident) = child.cast::<Ident>() {
+                if seen_keyword.replace(true) {
+                    FlowItem::spaced_tight(self.convert_ident(ident))
+                } else {
+                    FlowItem::spaced(self.arena.text("enum"))
+                }
+            } else if let Some(variants) = child.cast() {
+                FlowItem::tight_spaced(self.convert_enum_variants(ctx, variants))
+            } else if let Some(block) = child.cast() {
+                FlowItem::spaced(self.convert_code_block(ctx, block))
+            } else {
+                FlowItem::none()
+            }
+        })
+    }
+
+    /// Converts the variants of an enum, `(info, circle(radius))`.
+    fn convert_enum_variants(
+        &'a self,
+        ctx: Context,
+        variants: EnumVariants<'a>,
+    ) -> ArenaDoc<'a> {
+        let ctx = ctx.with_mode(Mode::CodeCont);
+        ListStylist::new(self)
+            .with_fold_style(self.get_fold_style(ctx, variants))
+            .keep_linebreak(self.config.blank_lines_upper_bound)
+            .process_list(ctx, variants.to_untyped(), |ctx, variant: EnumVariant<'a>| {
+                let name = self.convert_ident(variant.name());
+                match variant.params() {
+                    Some(params) => name + self.convert_params(ctx, params, false),
+                    None => name,
+                }
+            })
+            .print_doc(ListStyle::default())
     }
 
     /// Converts a destructuring assignment, `pattern = value`.

@@ -15,7 +15,10 @@ pub fn check(file: &File, sink: &mut Vec<SourceDiagnostic>) {
         let Some(expr) = node.cast::<ast::MatchExpr>() else { return };
         let arms: Vec<ast::MatchArm> =
             expr.arms().filter(|arm| arm.guard().is_none()).collect();
-        if arms.iter().any(|arm| catches_all(arm.pattern())) || covers_bools(&arms) {
+        if arms.iter().any(|arm| catches_all(arm.pattern()))
+            || covers_bools(&arms)
+            || compares_paths(&arms)
+        {
             return;
         }
         let span = node
@@ -38,6 +41,22 @@ fn catches_all(pattern: ast::Pattern) -> bool {
             catches_all(parenthesized.pattern())
         }
         ast::Pattern::Or(or) => or.alternatives().any(catches_all),
+        _ => false,
+    }
+}
+
+/// Whether all unguarded arms compare with paths like `art.info`. Such a match
+/// usually handles the variants of an enum, and a variant that no arm handles
+/// is an error instead of `none`.
+fn compares_paths(arms: &[ast::MatchArm]) -> bool {
+    !arms.is_empty() && arms.iter().all(|arm| is_path(arm.pattern()))
+}
+
+fn is_path(pattern: ast::Pattern) -> bool {
+    match pattern {
+        ast::Pattern::Normal(ast::Expr::FieldAccess(_)) => true,
+        ast::Pattern::Parenthesized(parenthesized) => is_path(parenthesized.pattern()),
+        ast::Pattern::Or(or) => or.alternatives().all(is_path),
         _ => false,
     }
 }

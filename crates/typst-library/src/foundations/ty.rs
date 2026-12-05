@@ -10,8 +10,8 @@ use typst_utils::{DefSite, Static};
 
 use crate::diag::{HintedStrResult, StrResult, bail};
 use crate::foundations::{
-    AutoValue, BindingAccess, BindingGuard, CustomType, Func, NativeFuncData, NoneValue,
-    Repr, Scope, Since, Value, cast, func,
+    Array, AutoValue, BindingAccess, BindingGuard, CustomType, EnumType, Func,
+    NativeFuncData, NoneValue, Repr, Scope, Since, Value, cast, func,
 };
 
 /// Describes a kind of value.
@@ -72,6 +72,8 @@ enum TypeInner {
     Native(Static<NativeTypeData>),
     /// A type defined in Typst code with `let type`.
     Custom(CustomType),
+    /// An enum defined in Typst code with `let enum`.
+    Enum(EnumType),
 }
 
 impl Type {
@@ -85,6 +87,7 @@ impl Type {
         match &self.0 {
             TypeInner::Native(native) => native.name,
             TypeInner::Custom(custom) => custom.name(),
+            TypeInner::Enum(enum_) => enum_.name(),
         }
     }
 
@@ -93,6 +96,7 @@ impl Type {
         match &self.0 {
             TypeInner::Native(native) => native.long_name,
             TypeInner::Custom(custom) => custom.name(),
+            TypeInner::Enum(enum_) => enum_.name(),
         }
     }
 
@@ -101,6 +105,7 @@ impl Type {
         match &self.0 {
             TypeInner::Native(native) => native.title,
             TypeInner::Custom(custom) => custom.name(),
+            TypeInner::Enum(enum_) => enum_.name(),
         }
     }
 
@@ -108,7 +113,7 @@ impl Type {
     pub fn since(&self) -> Option<Since> {
         match &self.0 {
             TypeInner::Native(native) => native.since,
-            TypeInner::Custom(_) => None,
+            TypeInner::Custom(_) | TypeInner::Enum(_) => None,
         }
     }
 
@@ -116,7 +121,7 @@ impl Type {
     pub fn docs(&self) -> &'static str {
         match &self.0 {
             TypeInner::Native(native) => native.docs,
-            TypeInner::Custom(_) => "",
+            TypeInner::Custom(_) | TypeInner::Enum(_) => "",
         }
     }
 
@@ -124,7 +129,7 @@ impl Type {
     pub fn def_site(&self) -> Option<DefSite> {
         match &self.0 {
             TypeInner::Native(native) => Some(native.def_site),
-            TypeInner::Custom(_) => None,
+            TypeInner::Custom(_) | TypeInner::Enum(_) => None,
         }
     }
 
@@ -132,15 +137,24 @@ impl Type {
     pub fn keywords(&self) -> &'static [&'static str] {
         match &self.0 {
             TypeInner::Native(native) => native.keywords,
-            TypeInner::Custom(_) => &[],
+            TypeInner::Custom(_) | TypeInner::Enum(_) => &[],
         }
     }
 
     /// The type's definition, if it was defined in Typst code.
     pub fn to_custom(&self) -> Option<&CustomType> {
         match &self.0 {
-            TypeInner::Native(_) => None,
             TypeInner::Custom(custom) => Some(custom),
+            _ => None,
+        }
+    }
+
+    /// The enum's definition, if this type is an enum defined with
+    /// `let enum`.
+    pub fn to_enum(&self) -> Option<&EnumType> {
+        match &self.0 {
+            TypeInner::Enum(enum_) => Some(enum_),
+            _ => None,
         }
     }
 
@@ -153,6 +167,7 @@ impl Type {
                 .map(|lazy| Func::from(*lazy))
                 .ok_or_else(|| eco_format!("type {self} does not have a constructor")),
             TypeInner::Custom(custom) => Ok(Func::from(custom.clone())),
+            TypeInner::Enum(_) => bail!("enum {self} does not have a constructor"),
         }
     }
 
@@ -161,6 +176,7 @@ impl Type {
         match &self.0 {
             TypeInner::Native(native) => &native.0.scope,
             TypeInner::Custom(custom) => custom.scope(),
+            TypeInner::Enum(enum_) => enum_.scope(),
         }
     }
 
@@ -174,7 +190,14 @@ impl Type {
             Some(binding) => binding
                 .read(guard)
                 .or_cannot(format_args!("access field `{field}` on type {self}")),
-            None => bail!("type {self} does not contain field `{field}`"),
+            None => match &self.0 {
+                TypeInner::Enum(enum_) => bail!(
+                    "enum {self} does not have a variant `{field}`";
+                    hint: "the variants of {self} are {}",
+                    enum_.variant_list()
+                ),
+                _ => bail!("type {self} does not contain field `{field}`"),
+            },
         }
     }
 }
@@ -198,6 +221,21 @@ impl Type {
         value: Value,
     ) -> Type {
         value.ty()
+    }
+
+    /// The variants of an enum defined with @reference:scripting:enums[`let
+    /// enum`], in definition order.
+    ///
+    /// ```example
+    /// #let enum level(low, high)
+    /// #level.variants()
+    /// ```
+    #[func(since = "unreleased")]
+    pub fn variants(&self) -> StrResult<Array> {
+        let Some(enum_) = self.to_enum() else {
+            bail!("type {self} is not an enum");
+        };
+        Ok(enum_.variant_values().map(Value::Variant).collect())
     }
 }
 
@@ -286,6 +324,12 @@ impl From<&'static NativeTypeData> for Type {
 impl From<CustomType> for Type {
     fn from(custom: CustomType) -> Self {
         Self(TypeInner::Custom(custom))
+    }
+}
+
+impl From<EnumType> for Type {
+    fn from(enum_: EnumType) -> Self {
+        Self(TypeInner::Enum(enum_))
     }
 }
 

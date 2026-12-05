@@ -370,6 +370,12 @@ pub enum SyntaxKind {
     DestructAssignment,
     /// A type definition in a let binding: `type point(x, y) = { .. }`.
     TypeDef,
+    /// An enum definition in a let binding: `enum art(info, warning) = { .. }`.
+    EnumDef,
+    /// The parenthesized variants of an enum definition: `(info, warning)`.
+    EnumVariants,
+    /// A variant in an enum definition: `info`.
+    EnumVariant,
 }
 
 impl SyntaxKind {
@@ -645,6 +651,9 @@ impl SyntaxKind {
             Self::ReturnType => "return type",
             Self::DestructAssignment => "destructuring assignment expression",
             Self::TypeDef => "type definition",
+            Self::EnumDef => "enum definition",
+            Self::EnumVariants => "enum variants",
+            Self::EnumVariant => "enum variant",
         }
     }
 }
@@ -872,6 +881,9 @@ impl SyntaxKind {
             Self::ReturnType => Known(Code),
             Self::DestructAssignment => Known(Code),
             Self::TypeDef => Known(Code),
+            Self::EnumDef => Known(Code),
+            Self::EnumVariants => Known(Code),
+            Self::EnumVariant => Known(Code),
         }
     }
 }

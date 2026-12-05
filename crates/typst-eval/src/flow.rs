@@ -1,5 +1,8 @@
+use ecow::{EcoVec, eco_format, eco_vec};
 use typst_library::diag::{At, SourceDiagnostic, SourceResult, bail, error};
-use typst_library::foundations::{Array, Dict, IntoValue, Str, Value, dict, ops};
+use typst_library::foundations::{
+    Array, Dict, EnumVariant, IntoValue, Repr, Str, Value, dict, ops, repr,
+};
 use typst_syntax::ast::{self, AstNode};
 use typst_syntax::{Span, SyntaxKind, SyntaxNode};
 use unicode_segmentation::UnicodeSegmentation;
@@ -147,7 +150,7 @@ impl Eval for ast::MatchExpr<'_> {
 
     fn eval(self, vm: &mut Vm) -> SourceResult<Self::Output> {
         let value = self.scrutinee().eval(vm)?;
-        let mut output = Value::None;
+        let mut output = None;
 
         for arm in self.arms() {
             let Matched::Yes(bindings) =
@@ -161,7 +164,7 @@ impl Eval for ast::MatchExpr<'_> {
             vm.scopes.exit();
 
             if let Some(value) = applied? {
-                output = value;
+                output = Some(value);
                 break;
             }
         }
@@ -171,8 +174,76 @@ impl Eval for ast::MatchExpr<'_> {
             *conditional = true;
         }
 
-        Ok(output)
+        // An enum variant that no arm handles is a mistake, unlike other
+        // values, for which the match yields `none`.
+        match (output, value) {
+            (Some(output), _) => Ok(output),
+            (None, Value::Variant(variant)) => {
+                Err(unmatched_variant(vm, self, &variant)?)
+            }
+            (None, _) => Ok(Value::None),
+        }
     }
+}
+
+/// The error for an enum variant that no arm of a match handles. It lists the
+/// variants that no unguarded arm compares with.
+#[cold]
+#[inline(never)]
+fn unmatched_variant(
+    vm: &mut Vm,
+    expr: ast::MatchExpr,
+    variant: &EnumVariant,
+) -> SourceResult<EcoVec<SourceDiagnostic>> {
+    let enum_ = variant.enum_type();
+    let mut handled = vec![false; enum_.variants().len()];
+    for arm in expr.arms().filter(|arm| arm.guard().is_none()) {
+        mark_handled(vm, arm.pattern(), variant, &mut handled)?;
+    }
+
+    let missing: Vec<_> = enum_
+        .variant_values()
+        .filter(|v| !handled[v.index()])
+        .map(|v| eco_format!("`{}`", v.repr()))
+        .collect();
+    let arms = if missing.len() == 1 { "an arm" } else { "arms" };
+    Ok(eco_vec![
+        error!(expr.scrutinee().span(), "no arm matches {}", variant.repr()).with_hint(
+            eco_format!(
+                "add {arms} for {}, or a `_ => ..` arm",
+                repr::separated_list(&missing, "and"),
+            )
+        )
+    ])
+}
+
+/// Marks the variants of the enum of `variant` that a pattern compares with.
+fn mark_handled(
+    vm: &mut Vm,
+    pattern: ast::Pattern,
+    variant: &EnumVariant,
+    handled: &mut [bool],
+) -> SourceResult<()> {
+    match pattern {
+        ast::Pattern::Normal(ast::Expr::Ident(_)) => {}
+        ast::Pattern::Normal(expr) => {
+            if let Value::Variant(other) = expr.eval(vm)?
+                && other.enum_type() == variant.enum_type()
+            {
+                handled[other.index()] = true;
+            }
+        }
+        ast::Pattern::Parenthesized(parenthesized) => {
+            mark_handled(vm, parenthesized.pattern(), variant, handled)?;
+        }
+        ast::Pattern::Or(or) => {
+            for alternative in or.alternatives() {
+                mark_handled(vm, alternative, variant, handled)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 /// Defines an arm's bindings and evaluates its body, unless its guard fails.

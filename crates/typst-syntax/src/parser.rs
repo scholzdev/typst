@@ -855,10 +855,15 @@ fn let_binding(p: &mut Parser) {
     let mut closure = false;
     let mut other = false;
 
-    if p.at(SyntaxKind::Ident) && p.current_text() == "type" {
+    if p.at(SyntaxKind::Ident) && matches!(p.current_text(), "type" | "enum") {
+        let keyword = p.current_text();
         p.eat();
         if p.at(SyntaxKind::Ident) && !p.had_newline() {
-            type_def(p, m2);
+            if keyword == "type" {
+                type_def(p, m2);
+            } else {
+                enum_def(p, m2);
+            }
             p.wrap(m, SyntaxKind::LetBinding);
             return;
         }
@@ -925,6 +930,66 @@ fn type_def(p: &mut Parser, m: Marker) {
     }
 
     p.wrap(m, SyntaxKind::TypeDef);
+}
+
+/// Parses the rest of an enum definition after `let enum`:
+/// `art(info, warning) = { .. }`.
+fn enum_def(p: &mut Parser, m: Marker) {
+    p.assert(SyntaxKind::Ident);
+    if p.directly_at(SyntaxKind::LeftParen) {
+        enum_variants(p);
+    } else {
+        p.expected("variants");
+    }
+
+    if p.eat_if(SyntaxKind::Eq) {
+        if p.at(SyntaxKind::LeftBrace) {
+            code_block(p);
+        } else {
+            p.expected("code block");
+        }
+    }
+
+    p.wrap(m, SyntaxKind::EnumDef);
+}
+
+/// Parses the variants of an enum: `(info, circle(radius))`.
+fn enum_variants(p: &mut Parser) {
+    let m = p.marker();
+    p.with_nl_mode(AtNewline::Continue, |p| {
+        p.assert(SyntaxKind::LeftParen);
+
+        let mut seen = FxHashSet::default();
+        while !p.current().is_terminator() {
+            if p.at(SyntaxKind::Ident) {
+                enum_variant(p, &mut seen);
+            } else {
+                p.unexpected();
+            }
+
+            if !p.current().is_terminator() {
+                p.expect(SyntaxKind::Comma);
+            }
+        }
+
+        p.expect_closing_delimiter(m, SyntaxKind::RightParen);
+    });
+    p.wrap(m, SyntaxKind::EnumVariants);
+}
+
+/// Parses a single enum variant: a name, optionally with fields written as
+/// parameters, like `circle(radius)`.
+fn enum_variant<'s>(p: &mut Parser<'s>, seen: &mut FxHashSet<&'s str>) {
+    let m = p.marker();
+    let name = p.current_text();
+    p.assert(SyntaxKind::Ident);
+    if !seen.insert(name) {
+        p[m].convert_to_error(eco_format!("duplicate variant: {name}"));
+    }
+    if p.directly_at(SyntaxKind::LeftParen) {
+        params(p);
+    }
+    p.wrap(m, SyntaxKind::EnumVariant);
 }
 
 /// Parses a set rule: `set text(...)`.

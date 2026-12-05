@@ -1111,6 +1111,15 @@ impl<'a> CapturesVisitor<'a> {
                     return;
                 }
 
+                // The body of an enum sees the enum under its name.
+                if let ast::LetBindingKind::Enum(def) = expr.kind() {
+                    self.bind(def.name());
+                    if let Some(body) = def.body() {
+                        self.visit(body.to_untyped());
+                    }
+                    return;
+                }
+
                 if let Some(init) = expr.init() {
                     self.visit(init.to_untyped());
                 }

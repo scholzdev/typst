@@ -325,6 +325,9 @@ pub fn highlight(node: &LinkedNode) -> Option<Tag> {
         SyntaxKind::OrPattern => None,
         SyntaxKind::TypedPattern => None,
         SyntaxKind::TypeDef => None,
+        SyntaxKind::EnumDef => None,
+        SyntaxKind::EnumVariants => None,
+        SyntaxKind::EnumVariant => None,
         SyntaxKind::TypeHint => None,
         SyntaxKind::OptionalType => None,
         SyntaxKind::ReturnType => None,
@@ -340,8 +343,11 @@ pub fn highlight(node: &LinkedNode) -> Option<Tag> {
 
 /// Highlight an identifier based on context.
 fn highlight_ident(node: &LinkedNode) -> Option<Tag> {
-    // Is this the `type` in `let type point(..)`?
-    if node.parent_kind() == Some(SyntaxKind::TypeDef) && node.index() == 0 {
+    // Is this the `type` in `let type point(..)` or the `enum` in
+    // `let enum art(..)`?
+    if matches!(node.parent_kind(), Some(SyntaxKind::TypeDef | SyntaxKind::EnumDef))
+        && node.index() == 0
+    {
         return Some(Tag::Keyword);
     }
 
@@ -354,7 +360,12 @@ fn highlight_ident(node: &LinkedNode) -> Option<Tag> {
             next.kind() == SyntaxKind::LeftParen
                 && matches!(
                     next.parent_kind(),
-                    Some(SyntaxKind::Args | SyntaxKind::MathArgs | SyntaxKind::Params)
+                    Some(
+                        SyntaxKind::Args
+                            | SyntaxKind::MathArgs
+                            | SyntaxKind::Params
+                            | SyntaxKind::EnumVariants
+                    )
                 )
         ) || (
             // ...or at a bracket, followed by content
@@ -531,6 +542,24 @@ mod tests {
                 (28..32, Keyword),
                 (33..34, Operator),
             ],
+        );
+
+        test(
+            "#let enum art(info, ok)",
+            &[
+                (0..1, Keyword),
+                (1..4, Keyword),
+                (5..9, Keyword),
+                (10..13, Function),
+                (13..14, Punctuation),
+                (18..19, Punctuation),
+                (22..23, Punctuation),
+            ],
+        );
+
+        test(
+            "#let enum = 1",
+            &[(0..1, Keyword), (1..4, Keyword), (10..11, Operator), (12..13, Number)],
         );
 
         test(

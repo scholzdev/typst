@@ -2573,7 +2573,8 @@ node! {
     struct LetBinding
 }
 
-/// The kind of a let binding: a normal one, a closure, or a type definition.
+/// The kind of a let binding: a normal one, a closure, or a type or enum
+/// definition.
 #[derive(Debug)]
 pub enum LetBindingKind<'a> {
     /// A normal binding: `let x = 1`.
@@ -2582,6 +2583,8 @@ pub enum LetBindingKind<'a> {
     Closure(Ident<'a>),
     /// A type definition: `let type point(x, y) = { .. }`.
     Type(TypeDef<'a>),
+    /// An enum definition: `let enum art(info, warning) = { .. }`.
+    Enum(EnumDef<'a>),
 }
 
 impl<'a> LetBindingKind<'a> {
@@ -2591,6 +2594,7 @@ impl<'a> LetBindingKind<'a> {
             LetBindingKind::Normal(pattern) => pattern.bindings(),
             LetBindingKind::Closure(ident) => vec![ident],
             LetBindingKind::Type(def) => vec![def.name()],
+            LetBindingKind::Enum(def) => vec![def.name()],
         }
     }
 }
@@ -2600,6 +2604,10 @@ impl<'a> LetBinding<'a> {
     pub fn kind(self) -> LetBindingKind<'a> {
         if let Some(def) = self.0.try_cast_first::<TypeDef>() {
             return LetBindingKind::Type(def);
+        }
+
+        if let Some(def) = self.0.try_cast_first::<EnumDef>() {
+            return LetBindingKind::Enum(def);
         }
 
         match self.0.cast_first() {
@@ -2618,7 +2626,7 @@ impl<'a> LetBinding<'a> {
             }
             LetBindingKind::Normal(_) => self.0.try_cast_first(),
             LetBindingKind::Closure(_) => self.0.try_cast_first(),
-            LetBindingKind::Type(_) => Option::None,
+            LetBindingKind::Type(_) | LetBindingKind::Enum(_) => Option::None,
         }
     }
 }
@@ -2671,6 +2679,62 @@ impl<'a> TypeDef<'a> {
     /// The body of the type, which defines its scope and default show rule.
     pub fn body(self) -> Option<CodeBlock<'a>> {
         self.0.try_cast_last()
+    }
+}
+
+node! {
+    /// An enum definition in a let binding: `enum art(info, warning) = { .. }`.
+    struct EnumDef
+}
+
+impl<'a> EnumDef<'a> {
+    /// The name of the enum.
+    pub fn name(self) -> Ident<'a> {
+        self.0
+            .children()
+            .filter_map(SyntaxNode::cast)
+            .nth(1)
+            .unwrap_or_else(Ident::placeholder)
+    }
+
+    /// The parenthesized list of variants.
+    pub fn variants(self) -> EnumVariants<'a> {
+        self.0.cast_first()
+    }
+
+    /// The body of the enum, which defines its methods.
+    pub fn body(self) -> Option<CodeBlock<'a>> {
+        self.0.try_cast_last()
+    }
+}
+
+node! {
+    /// The parenthesized variants of an enum definition: `(info, warning)`.
+    struct EnumVariants
+}
+
+impl<'a> EnumVariants<'a> {
+    /// The variants, in definition order.
+    pub fn children(self) -> impl DoubleEndedIterator<Item = EnumVariant<'a>> {
+        self.0.children().filter_map(SyntaxNode::cast)
+    }
+}
+
+node! {
+    /// A variant in an enum definition: `info` or, with fields written as
+    /// parameters, `circle(radius)`.
+    struct EnumVariant
+}
+
+impl<'a> EnumVariant<'a> {
+    /// The name of the variant.
+    pub fn name(self) -> Ident<'a> {
+        self.0.cast_first()
+    }
+
+    /// The fields of the variant, if it has a parameter list.
+    pub fn params(self) -> Option<Params<'a>> {
+        self.0.try_cast_first()
     }
 }
 
