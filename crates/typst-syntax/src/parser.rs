@@ -980,7 +980,11 @@ fn let_binding(p: &mut Parser, m: Marker) {
     // A declaration used to start with `let`, as in `let type point(x, y) =
     // { .. }`. It still parses as one, so that `typst migrate` can rewrite it.
     if at_declaration(p) {
-        p[keyword].convert_to_error("a type or enum is declared without `let`");
+        let message = match p.current_text() {
+            "type" => "`let` cannot declare a type",
+            _ => "`let` cannot declare an enum",
+        };
+        p[keyword].convert_to_error(message);
         p[keyword].hint("try removing `let` and the `=` before the body");
         p[keyword].hint("`typst migrate` does this for whole files");
         let m2 = p.marker();

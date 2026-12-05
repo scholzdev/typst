@@ -231,7 +231,7 @@
 #enum none_(  )
 
 --- enum-type-legacy-let eval ---
-// Error: 2-5 a type or enum is declared without `let`
+// Error: 2-5 `let` cannot declare an enum
 // Hint: 2-5 try removing `let` and the `=` before the body
 // Hint: 2-5 `typst migrate` does this for whole files
 // Error: 21-22 the body of a type or enum follows without `=`

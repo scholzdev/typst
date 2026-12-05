@@ -200,7 +200,7 @@
 #type to get the type: #type(1)
 
 --- custom-type-legacy-let eval ---
-// Error: 2-5 a type or enum is declared without `let`
+// Error: 2-5 `let` cannot declare a type
 // Hint: 2-5 try removing `let` and the `=` before the body
 // Hint: 2-5 `typst migrate` does this for whole files
 // Error: 20-21 the body of a type or enum follows without `=`
