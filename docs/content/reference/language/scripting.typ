@@ -607,6 +607,8 @@ In type hints and after `{is}`, a type followed directly by `?` is _optional:_ `
 
 Pattern tests combine well with these operators. `{if config?.author is (name: n, ..) [..]}` runs only if every step of the chain is present and the author has a name.
 
+With `typst check --lint`, the `maybe-none` rule warns about a field access, method call, arithmetic operation, or comparison on a value that may be `{none}`: a parameter or variable with an optional type, or the result of an optional access. A use is fine after a check such as `{if x != none}` or `{if x is str}`, inside `{x != none and ..}`, after an early `{return}` for `{none}`, and with `?.` or `??`. A `// @allow maybe-none` comment silences the rule on the next line.
+
 In markup, `?.` continues an embedded expression like `.` does, so `#x?.y` is the optional field `y` of `x`. To write a question mark and a dot after an embedded expression, escape the question mark: `#x\?.y`. A `?` that is not followed by a field name, such as in `#x?`, is text as before.
 
 = Modules <modules>

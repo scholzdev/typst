@@ -2,6 +2,7 @@ mod default_arm;
 mod if_set;
 mod labels;
 mod latex;
+mod maybe_none;
 mod scope;
 mod show_set;
 mod unused;
@@ -50,6 +51,12 @@ pub static RULES: &[Rule] = &[
         level: Level::Warn,
         docs: default_arm::DOCS,
         check: Check::File(default_arm::check),
+    },
+    Rule {
+        id: "maybe-none",
+        level: Level::Warn,
+        docs: maybe_none::DOCS,
+        check: Check::File(maybe_none::check),
     },
     Rule {
         id: "unreferenced-label",

@@ -428,3 +428,120 @@ fn test_compiler_warnings() {
     assert!(result.lints.is_empty());
     assert_eq!(result.warnings.len(), 1);
 }
+
+/// The texts that the `maybe-none` rule reports in a file.
+fn maybe_none(text: &str) -> Vec<String> {
+    lint(text)
+        .into_iter()
+        .filter(|(id, _)| *id == "maybe-none")
+        .map(|(_, text)| text)
+        .collect()
+}
+
+#[test]
+fn test_maybe_none() {
+    // Optional parameters and variables.
+    assert_eq!(maybe_none("#let f(x: str?) = x.len()"), ["x"]);
+    assert_eq!(maybe_none("#let f(x: int | none) = x.abs()"), ["x"]);
+    assert_eq!(maybe_none("#let f(x: int?) = (x - 1, x * 2)"), ["x"]);
+    assert_eq!(maybe_none("#let f(x: int?) = -x"), ["x"]);
+    assert_eq!(maybe_none("#let f(x: int?) = x < 1"), ["x"]);
+    assert_eq!(maybe_none("#let f(x: int?) = { x -= 1 }"), ["x"]);
+    assert_eq!(maybe_none("#let f(n: int? = none) = n / 2"), ["n"]);
+    assert_eq!(maybe_none("#let x: int? = calc.max(1)\n#(x * 2)"), ["x"]);
+    assert_eq!(maybe_none("#let f(x: int?) = { let y = x; y * 2 }"), ["y"]);
+    // Optional access.
+    assert_eq!(maybe_none("#let f(d) = { let y = d?.a; y.b }"), ["y"]);
+    assert_eq!(maybe_none("#let f(d) = (d?.a).b"), ["(d?.a)"]);
+    assert_eq!(maybe_none("#let f(d) = d?.a * 2"), ["d?.a"]);
+    // Each variable is reported once until it may be `none` again.
+    assert_eq!(maybe_none("#let f(x: str?) = x.len() + x.len()"), ["x"]);
+    assert_eq!(
+        maybe_none("#let f(x: str?) = { x.len(); x = none; x.len() }"),
+        ["x", "x"]
+    );
+    // Narrowing only lasts as long as the branch.
+    assert_eq!(
+        maybe_none("#let f(x: str?) = { if x != none { x.len() }; x.len() }"),
+        ["x"]
+    );
+    assert_eq!(maybe_none("#let f(x: str?) = if x == none { x.len() }"), ["x"]);
+    // A later iteration sees what an earlier one assigned.
+    assert_eq!(
+        maybe_none("#let f(d) = { let y = 1; for i in range(3) { y.abs(); y = d?.a } }"),
+        ["y"]
+    );
+    // A closure sees the value it captures.
+    assert_eq!(
+        maybe_none("#let f(x: str?) = { let g() = x.len(); if x != none { g } }"),
+        ["x"]
+    );
+}
+
+#[test]
+fn test_maybe_none_guarded() {
+    for text in [
+        "#let f(x: str?) = if x != none { x.len() }",
+        "#let f(x: str?) = if none != x { x.len() }",
+        "#let f(x: str?) = if x == none { 0 } else { x.len() }",
+        "#let f(x: str?) = if not (x == none) { x.len() }",
+        "#let f(x: str?) = if x is str { x.len() }",
+        "#let f(x: str?) = if x is not none { x.len() }",
+        "#let f(x: int?) = if x is int? { 0 } else { x * 2 }",
+        "#let f(x: array?) = if x is (a, b) { x.len() }",
+        "#let f(x: str?) = if x == \"a\" { x.len() }",
+        "#let f(x: str?) = if type(x) == str { x.len() }",
+        "#let f(x: str?) = x != none and x.len() > 0",
+        "#let f(x: str?) = x == none or x.len() > 0",
+        "#let f(x: str?, y: str?) = if x != none and y != none { x.len() + y.len() }",
+        "#let f(x: str?) = { if x == none { return 0 }; x.len() }",
+        "#let f(x: str?) = { if x == none { panic(\"no x\") }; x.len() }",
+        "#let f(x: str?) = { if x == none { x = \"\" }; x.len() }",
+        "#let f(x: str?) = { assert(x != none); x.len() }",
+        "#let f(x: str?) = { assert.ne(x, none); x.len() }",
+        "#let f(x: str?) = { x = \"a\"; x.len() }",
+        "#let f(x: str?) = { if x == none { x = str(1) }; x.len() }",
+        "#let f(x: str?) = { let y = 1; y = none; y.abs() }",
+        "#let f(x: str?) = x?.len()",
+        "#let f(x: str?) = (x ?? \"\").len()",
+        "#let f(x: int?) = (x ?? 0) * 2",
+        "#let f(x: int?) = x + 1",
+        "#let f(x: int?) = { x += 1; x * 2 }",
+        "#let f(d) = d?.a.b.c()",
+        "#let f(x: str?) = match x { none => 0, v => v.len() }",
+        "#let f(x: str?) = match x { v is str => v.len(), _ => 0 }",
+        "#let f(x: str?) = match x { none => 0, _ => x.len() }",
+        "#let f(x: str?) = { while x == none { x = g() }; x.len() }",
+        "#let f(x: str?) = { for i in range(3) { if x == none { continue }; x.len() } }",
+        "#let f(x: str?) = if x != none { () => x.len() }",
+        "#let f(x: str?) = { let x = \"a\"; x.len() }",
+        "#let f(x: str?) = { let g(x) = x.len(); g }",
+        "#let x: int? = 5\n#(x * 2)",
+        "#let f(x: any) = x.len()",
+    ] {
+        assert_eq!(maybe_none(text), Vec::<String>::new(), "{text}");
+    }
+}
+
+#[test]
+fn test_maybe_none_config() {
+    let text = "#let f(x: str?) = x.len()\n#f(none)";
+    assert_eq!(
+        hints(text),
+        ["check that it is not `none` first, or call the method with `?.`"]
+    );
+    assert_eq!(
+        maybe_none(&format!("// @allow maybe-none\n{text}")),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        maybe_none("#let f(x: str?) = x.len() // @allow maybe-none"),
+        Vec::<String>::new()
+    );
+    let config = Config::from_manifest("[tool.lint]\nmaybe-none = \"allow\"\n").unwrap();
+    assert_eq!(lint_with(text, &config), []);
+    let config = Config::from_manifest("[tool.lint]\nmaybe-none = \"error\"\n").unwrap();
+    let main = source("main.typ", text);
+    let lints = lint_file(&main, true, &config);
+    assert_eq!(lints[0].diagnostic.severity, Severity::Error);
+}
