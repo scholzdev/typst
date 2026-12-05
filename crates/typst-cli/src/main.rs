@@ -14,6 +14,7 @@ mod greet;
 mod info;
 mod init;
 mod markdown;
+mod migrate;
 mod packages;
 mod query;
 mod remote_fonts;
@@ -86,6 +87,7 @@ fn dispatch() -> HintedStrResult<()> {
         Command::Update(command) => crate::update::update(command)?,
         Command::Completions(command) => crate::completions::completions(command),
         Command::Fmt(command) => crate::fmt::fmt(command)?,
+        Command::Migrate(command) => crate::migrate::migrate(command)?,
         Command::Info(command) => crate::info::info(command)?,
     }
     Ok(())

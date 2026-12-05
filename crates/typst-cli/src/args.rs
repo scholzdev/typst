@@ -121,6 +121,9 @@ pub enum Command {
     /// Formats Typst source files.
     Fmt(FmtCommand),
 
+    /// Rewrites source files from the `typst` edition to the `fork` edition.
+    Migrate(MigrateCommand),
+
     /// Displays debugging information about Typst.
     Info(InfoCommand),
 }
@@ -382,6 +385,30 @@ pub struct FmtCommand {
     /// Keeps the order of import items instead of sorting them.
     #[arg(long)]
     pub no_reorder_import_items: bool,
+}
+
+/// Rewrites source files from the `typst` edition to the `fork` edition.
+///
+/// Every named parameter `x: d` becomes `x = d`, and a `// @edition typst`
+/// annotation is removed. Files inside a package, below a `typst.toml` with a
+/// `[package]` section, get a `// @edition fork` annotation instead, because
+/// packages use the `typst` edition by default. Files annotated with
+/// `// @edition fork` are left as they are.
+///
+/// Run this only on files written for the `typst` edition: in a file that is
+/// already in the `fork` edition, the typed parameter `x: int` would become
+/// `x = int`.
+#[derive(Debug, Clone, Parser)]
+pub struct MigrateCommand {
+    /// Files or directories to migrate. Directories are searched recursively
+    /// for `.typ` files.
+    #[clap(required = true, value_hint = ValueHint::AnyPath)]
+    pub paths: Vec<PathBuf>,
+
+    /// Only reports which files would change, without changing them. Fails if
+    /// a file needs migration.
+    #[arg(long)]
+    pub check: bool,
 }
 
 /// How `typst fmt` wraps text in markup.

@@ -8,6 +8,7 @@ mod highlight;
 mod kind;
 mod lexer;
 mod lines;
+mod migrate;
 mod node;
 mod parser;
 mod path;
@@ -24,6 +25,7 @@ pub use self::lexer::{
     link_prefix, split_newlines,
 };
 pub use self::lines::Lines;
+pub use self::migrate::{MigrateError, Migration, migrate};
 pub use self::node::{
     Diagnosis, LinkedChildren, LinkedNode, Side, SyntaxDiagnostic, SyntaxNode,
 };

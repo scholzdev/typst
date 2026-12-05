@@ -120,7 +120,7 @@ fn format(config: &Config, text: String) -> StrResult<String> {
 }
 
 /// Collects all `.typ` files below a directory, skipping hidden entries.
-fn collect(dir: &Path, files: &mut Vec<PathBuf>) -> std::io::Result<()> {
+pub fn collect(dir: &Path, files: &mut Vec<PathBuf>) -> std::io::Result<()> {
     let mut entries = std::fs::read_dir(dir)?.collect::<Result<Vec<_>, _>>()?;
     entries.sort_by_key(|entry| entry.file_name());
     for entry in entries {

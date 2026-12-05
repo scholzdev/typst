@@ -264,6 +264,8 @@ The colon has a different meaning in upstream Typst, where the parameter `{x: 1}
 
 Files in @reference:scripting:packages[packages] use the `typst` edition, so that published packages keep working. All other files use the `fork` edition. A comment in the first line of a file overrides this: `// @edition typst` or `// @edition fork`. Everything else, including calls such as `{f(x: 1)}`, means the same in both editions.
 
+The command `typst migrate` rewrites files from the `typst` edition to the `fork` edition: every named parameter `x: d` becomes `x = d`. Run it only on files written for the `typst` edition, because it reads a file without an annotation in that edition.
+
 = Custom types <custom-types>
 With `{let type}`, you can define your own type. Its parameter list declares the type's _fields._ Calling the type creates an _instance_ of it, which is content and can be placed in the document like any other element.
 

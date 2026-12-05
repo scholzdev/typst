@@ -1,0 +1,84 @@
+//! Tests for `typst migrate`.
+
+use std::path::Path;
+use std::process::{Command, Output};
+
+const LEGACY: &str = "#let f(x, y: 1) = x + y\n#f(1, y: 2)\n";
+const MIGRATED: &str = "#let f(x, y = 1) = x + y\n#f(1, y: 2)\n";
+
+#[test]
+fn test_migrate_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = write(dir.path(), "main.typ", LEGACY);
+    let annotated =
+        write(dir.path(), "chapters/one.typ", &format!("// @edition typst\n{LEGACY}"));
+    let fork = write(dir.path(), "fork.typ", "// @edition fork\n#let f(x: int) = x\n");
+
+    let output = typst().arg("migrate").arg(dir.path()).output().unwrap();
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(read(&file), MIGRATED);
+    assert_eq!(read(&annotated), MIGRATED);
+    assert_eq!(read(&fork), "// @edition fork\n#let f(x: int) = x\n");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("main.typ (1 parameter)"), "{stdout}");
+    assert!(!stdout.contains("fork.typ"), "{stdout}");
+
+    let output = typst().arg("compile").arg(&file).output().unwrap();
+    assert!(output.status.success(), "{}", stderr(&output));
+}
+
+#[test]
+fn test_migrate_package() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "typst.toml", "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\n");
+    let file = write(dir.path(), "src/lib.typ", LEGACY);
+
+    let output = typst().arg("migrate").arg(&file).output().unwrap();
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(read(&file), format!("// @edition fork\n{MIGRATED}"));
+}
+
+#[test]
+fn test_migrate_check() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = write(dir.path(), "main.typ", LEGACY);
+
+    let output = typst().arg("migrate").arg("--check").arg(&file).output().unwrap();
+    assert!(!output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("main.typ needs migration (1 parameter)"), "{stdout}");
+    assert!(stderr(&output).contains("1 of 1 files need migration"));
+    assert_eq!(read(&file), LEGACY);
+}
+
+#[test]
+fn test_migrate_syntax_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = write(dir.path(), "main.typ", "#let f(x = 1) = x\n");
+
+    let output = typst().arg("migrate").arg(&file).output().unwrap();
+    assert!(!output.status.success());
+    let stderr = stderr(&output);
+    assert!(stderr.contains("main.typ:1:10:"), "{stderr}");
+    assert!(stderr.contains("so it was not migrated"), "{stderr}");
+    assert_eq!(read(&file), "#let f(x = 1) = x\n");
+}
+
+fn typst() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_typst"))
+}
+
+fn write(dir: &Path, path: &str, text: &str) -> std::path::PathBuf {
+    let path = dir.join(path);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, text).unwrap();
+    path
+}
+
+fn read(path: &Path) -> String {
+    std::fs::read_to_string(path).unwrap()
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
