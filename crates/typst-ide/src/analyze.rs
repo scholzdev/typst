@@ -51,7 +51,7 @@ pub fn analyze_expr(
 }
 
 /// Tries to determine a single value for an expression with tracing, falling
-/// back to a standard library definition, if applicable.
+/// back to an imported or standard library definition, if applicable.
 ///
 /// This gives us best-effort results in dead code.
 pub fn analyze_expr_with_fallback(
@@ -62,25 +62,33 @@ pub fn analyze_expr_with_fallback(
         return Some(value);
     }
 
-    let globals = crate::utils::globals(world, node);
-    let guard = world.silent_binding_guard();
-    let value = match node.cast::<ast::Expr>()? {
-        ast::Expr::Ident(ident) => globals.get(&ident)?.read(&guard).ok()?,
+    let (name, field) = match node.cast::<ast::Expr>()? {
+        ast::Expr::Ident(ident) => (ident, None),
         ast::Expr::FieldAccess(access) => match access.target() {
-            ast::Expr::Ident(target) => globals
-                .get(&target)?
-                .read(&guard)
-                .ok()?
-                .scope()?
-                .get(&access.field())?
-                .read(&guard)
-                .ok()?,
+            ast::Expr::Ident(target) => (target, Some(access.field())),
             _ => return None,
         },
         _ => return None,
     };
 
-    Some(value.clone())
+    // A name bound in the code shadows the standard library. Only an imported
+    // one has a value without tracing.
+    let guard = world.silent_binding_guard();
+    let value = match named_items(world, node.clone(), |item| {
+        (item.name() == name.get()).then(|| item.value())
+    }) {
+        Some(value) => value?,
+        None => crate::utils::globals(world, node)
+            .get(&name)?
+            .read(&guard)
+            .ok()?
+            .clone(),
+    };
+
+    match field {
+        Some(field) => value.scope()?.get(&field)?.read(&guard).ok().cloned(),
+        None => Some(value),
+    }
 }
 
 /// Finds the `let type` definition whose instance an identifier holds, judging

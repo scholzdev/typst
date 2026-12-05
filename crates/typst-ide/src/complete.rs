@@ -1986,6 +1986,14 @@ mod tests {
             .must_exclude(["x", "length"]);
     }
 
+    /// A name bound in the code has precedence over a standard library
+    /// definition of the same name.
+    #[test]
+    fn test_autocomplete_field_access_dead_code_shadowed() {
+        test("#let f(calc) = calc.", -1).must_exclude(["sqrt", "pow"]);
+        test("#let calc = (a: 1)\n#let f() = calc.", -1).must_exclude(["sqrt"]);
+    }
+
     /// Test autocomplete inside math function call arguments.
     #[test]
     fn test_autocomplete_math_func_call() {
