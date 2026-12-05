@@ -733,7 +733,7 @@ impl Str {
 
     /// Converts the string to uppercase.
     ///
-    /// This is the same as the global [`upper`]($upper) function applied to a
+    /// This is the same as the global @upper[`upper`] function applied to a
     /// string.
     ///
     /// ```example
@@ -746,7 +746,7 @@ impl Str {
 
     /// Converts the string to lowercase.
     ///
-    /// This is the same as the global [`lower`]($lower) function applied to a
+    /// This is the same as the global @lower[`lower`] function applied to a
     /// string.
     ///
     /// ```example
