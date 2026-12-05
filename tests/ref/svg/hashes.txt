@@ -1950,10 +1950,6 @@ a75c977caf33c9ebceee7f02d37b3179 repeat-no-justify
 a658106a0130a69b31866ecdac75b548 repeat-no-justify-align
 fcd52d1b71ab674946d9981f349787a8 repeat-unboxed
 18553402b8d3fce9927dc6b129a33ac9 return-in-nested-content-block
-0a568c2ca0f406c51efd67cd6e4e0a7f revoke-set-in-show-set-rule
-7448c51efe9c141e9a8f1478c3391e85 revoke-set-page
-fc605d40a34fe66789cf3681faa1d724 revoke-set-show-set
-74a60d56cbe7c1e22b79578e80284a13 revoke-set-show-set-text
 84a30c5213472a99ee80e9a8d025c9a0 revoke-show
 35fa78243ed58f4b698d6b0d2d82aa53 revoke-show-builtin
 abe0181539f0b9159a4e3ce94e01064d revoke-show-condition
@@ -2330,6 +2326,11 @@ e32d85331a6c4dff9620a3eb6e282a2b trim-weak-space-line-beginning
 4311737a0624a61d849dfce4acd7c2bd underline-background
 abf98f030b9cc97dc81d075902b9be71 underline-overline-strike
 4ab4c41007ef9353d9ad6fac2bf1b2c8 underline-stroke-folding
+391d75c162c7a3d237cacdcc115ef495 unset-identifier-markup
+0a568c2ca0f406c51efd67cd6e4e0a7f unset-in-show-set-rule
+7448c51efe9c141e9a8f1478c3391e85 unset-page
+fc605d40a34fe66789cf3681faa1d724 unset-show-set
+74a60d56cbe7c1e22b79578e80284a13 unset-show-set-text
 4eef388691accc554742889f72c5711b warichu-basic
 5b41b06e9599bbf8cd5dadf705222fb8 warichu-brackets
 ac426590f4ac03df75755fb4678d6eca warichu-break-across-lines

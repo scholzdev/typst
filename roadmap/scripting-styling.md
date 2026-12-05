@@ -682,7 +682,7 @@ zurückkehren.
 
 #[
   #revoke raw          // beide raw-Regeln von oben sind hier aus
-  #revoke set heading  // Nummerierung zurück auf Default
+  #unset heading       // Nummerierung zurück auf Default
   `Default` und = Ohne Nummer
 ]
 
@@ -732,6 +732,10 @@ Dafür bräuchte `Transformation` einen Cast aus `Styles` (heute nur `Content` u
 `styles.rs:565`). Kein Bruch, aber ein Idiom, das man kennen muss. Passt zu Laurenz' Zurückhaltung bei
 neuer Syntax.
 
+Nachtrag: `revoke set <element>` ist durch `unset <element>` ersetzt, mit `unset text(fill, size)` für
+einzelne Felder. `unset` ist kein reserviertes Keyword: Es beginnt nur dann eine Regel, wenn auf derselben
+Zeile ein Identifier folgt, sodass `let unset = ..` und `unset(..)` weiter funktionieren.
+
 Begründung für A: lesbarer, deckungsgleich mit dem einzigen konkreten upstream-Vorschlag, und der Fork
 führt mit `match` und `is` ohnehin Keywords mit Migrationshinweis ein. Die Kernmechanik (`Style::Revoke`)
 ist syntaxunabhängig, B ließe sich später zusätzlich anbieten.
@@ -741,7 +745,7 @@ ist syntaxunabhängig, B ließe sich später zusätzlich anbieten.
 | Regel | wirkt auf | Effekt |
 |---|---|---|
 | `revoke sel` | Elemente im restlichen Scope, die `sel` matchen | Alle **äußeren** Show-Regeln (Transformation und Show-Set) werden für sie ignoriert. Regeln **nach** dem `revoke` gelten |
-| `revoke set elem` | Properties von `elem` im restlichen Scope | Äußere Set-Regeln und Show-Set-Styles für `elem` werden ignoriert, Werte fallen auf den Default zurück |
+| `unset elem`, `unset elem(f, ..)` | Properties von `elem` (alle oder nur die genannten Felder) im restlichen Scope | Äußere Set-Regeln und Show-Set-Styles dafür werden ignoriert, Werte fallen auf den Default zurück |
 | eingebaute Regeln | nicht betroffen | „Default“ heißt eingebaute Darstellung (siehe Offene Fragen, #6302) |
 | `show: f` ohne Selektor | nicht widerrufbar | wird schon bei der Auswertung angewendet (`content/mod.rs:344`), steht nie in der Kette |
 
@@ -749,7 +753,7 @@ ist syntaxunabhängig, B ließe sich später zusätzlich anbieten.
   Laurenz' „auch ancestral rules“.
 - Selektor-Matching pro Element: `revoke heading.where(level: 1)` hebt Show-Regeln nur für Level-1-
   Überschriften auf, auch Regeln, die mit `show heading:` (ohne `where`) definiert wurden.
-- `revoke set` nimmt nur eine reine Element-Funktion. Property-Lookups haben keine Elementinstanz, also
+- `unset` nimmt nur eine reine Element-Funktion. Property-Lookups haben keine Elementinstanz, also
   kein `.where`. Fehler mit Hinweis sonst.
 
 ### Implementierung
@@ -796,7 +800,7 @@ dieselbe Syntax. Gegenmittel: Semantik nah an #420 halten, wie oben.
 - Eingebaute Regeln widerrufen (#6302)? Vorschlag Phase 2: `revoke raw with builtin` bzw. ein Flag.
   Problem: Ohne eingebaute Show-Regel hat ein Element oft gar keine Darstellung. Draft: nur eingebaute
   Show-Set-Regeln (z. B. Monospace bei `raw`), nicht die eingebaute Show-Regel.
-- Einzelne Felder: `revoke set text(fill, size)`? Draft: Phase 2.
+- Einzelne Felder: umgesetzt als `unset text(fill, size)`.
 - `revoke` ohne Argument für „alles“? Draft: nein, zu grob.
 
 ---

@@ -446,8 +446,19 @@ fn import_item_completions<'a>(
     }
 }
 
-/// Complete set, show, and revoke rules.
+/// Complete set, show, revoke, and unset rules.
 fn complete_rules(ctx: &mut CompletionContext) -> bool {
+    // The target of an unset rule: "unset te|".
+    if ctx.leaf.kind() == SyntaxKind::Ident
+        && let Some(parent) = ctx.leaf.parent()
+        && let Some(unset) = parent.cast::<ast::UnsetRule>()
+        && unset.target().span() == ctx.leaf.span()
+    {
+        ctx.from = ctx.leaf.offset();
+        element_completions(ctx);
+        return true;
+    }
+
     // We don't want to complete directly behind the keyword.
     if !ctx.leaf.kind().is_trivia() {
         return false;
@@ -455,16 +466,11 @@ fn complete_rules(ctx: &mut CompletionContext) -> bool {
 
     let Some(prev) = ctx.leaf.prev_leaf() else { return false };
 
-    // Behind the revoke keyword: "revoke |" or "revoke set |".
-    if matches!(prev.kind(), SyntaxKind::Revoke)
-        || (matches!(prev.kind(), SyntaxKind::Set)
-            && matches!(prev.parent_kind(), Some(SyntaxKind::RevokeRule)))
-    {
+    // Behind the revoke keyword or the identifier `unset`: "revoke |",
+    // "unset |". Without a target, `unset` is still an identifier.
+    if matches!(prev.kind(), SyntaxKind::Revoke) || is_unset_start(&prev) {
         ctx.from = ctx.cursor;
-        ctx.scope_completions(
-            false,
-            |value| matches!(value, Value::Func(func) if func.to_element().is_some()),
-        );
+        element_completions(ctx);
         return true;
     }
 
@@ -493,6 +499,29 @@ fn complete_rules(ctx: &mut CompletionContext) -> bool {
     }
 
     false
+}
+
+/// Whether the leaf is an identifier `unset` that can start an unset rule.
+fn is_unset_start(leaf: &LinkedNode) -> bool {
+    leaf.kind() == SyntaxKind::Ident
+        && leaf.leaf_text() == "unset"
+        && matches!(
+            leaf.parent_kind(),
+            Some(
+                SyntaxKind::Markup
+                    | SyntaxKind::Math
+                    | SyntaxKind::Code
+                    | SyntaxKind::ShowRule
+            )
+        )
+}
+
+/// Add completions for the element functions in scope.
+fn element_completions(ctx: &mut CompletionContext) {
+    ctx.scope_completions(
+        false,
+        |value| matches!(value, Value::Func(func) if func.to_element().is_some()),
+    );
 }
 
 /// Add completions for all functions from the global scope.
@@ -564,7 +593,7 @@ fn show_rule_recipe_completions(ctx: &mut CompletionContext) {
 /// values that aren't strings.
 fn complete_params(ctx: &mut CompletionContext) -> bool {
     // Ensure that we are in a function call or set rule's argument list.
-    let (callee, set, args, args_linked) = if let Some(parent) = ctx.leaf.parent()
+    let (callee, set, unset, args, args_linked) = if let Some(parent) = ctx.leaf.parent()
         && let Some(parent) = match parent.kind() {
             SyntaxKind::Named => parent.parent(),
             _ => Some(parent),
@@ -573,14 +602,16 @@ fn complete_params(ctx: &mut CompletionContext) -> bool {
         && let Some(grand) = parent.parent()
         && let Some(expr) = grand.get().cast::<ast::Expr>()
         && let set = matches!(expr, ast::Expr::SetRule(_))
+        && let unset = matches!(expr, ast::Expr::UnsetRule(_))
         && let Some(callee) = match expr {
             ast::Expr::FuncCall(call) => Some(call.callee()),
             ast::Expr::SetRule(set) => Some(set.target()),
+            ast::Expr::UnsetRule(unset) => Some(unset.target()),
             _ => None,
         }
         && let Some(callee) = grand.find(callee.span())
     {
-        (callee, set, args, parent)
+        (callee, set, unset, args, parent)
     } else {
         return false;
     };
@@ -596,6 +627,17 @@ fn complete_params(ctx: &mut CompletionContext) -> bool {
     ) {
         let Some(prev) = deciding.prev_leaf() else { break };
         deciding = prev;
+    }
+
+    // Fields of an unset rule: "unset text(|)", "unset text(fill, |)".
+    if unset {
+        if let SyntaxKind::LeftParen | SyntaxKind::Comma = deciding.kind() {
+            if let Some(next) = deciding.next_leaf() {
+                ctx.from = ctx.cursor.min(next.offset());
+            }
+            unset_field_completions(ctx, &callee, args);
+        }
+        return true;
     }
 
     // Parameter values: "func(param:|)", "func(param: |)".
@@ -626,6 +668,44 @@ fn complete_params(ctx: &mut CompletionContext) -> bool {
     }
 
     false
+}
+
+/// Add completions for the fields an unset rule can unset: the settable fields
+/// of the element that are not listed yet.
+fn unset_field_completions<'a>(
+    ctx: &mut CompletionContext<'a>,
+    callee: &LinkedNode<'a>,
+    args: ast::Args<'a>,
+) {
+    let Some(value) = analyze_expr_with_fallback(ctx.world, callee) else { return };
+    let Ok(func) = value.cast::<Func>() else { return };
+    let Some(elem) = func.to_element() else { return };
+
+    let existing: FxHashSet<_> = args
+        .items()
+        .filter_map(|arg| match arg {
+            ast::Arg::Pos(ast::Expr::Ident(ident)) => Some(ident.get().clone()),
+            _ => None,
+        })
+        .collect();
+
+    for param in func.params() {
+        let Some(name) = param.name() else { continue };
+        if !param.settable() || elem.field_id(name).is_none() || existing.contains(name) {
+            continue;
+        }
+
+        ctx.completions.push(Completion {
+            kind: CompletionKind::Param,
+            label: name.into(),
+            apply: None,
+            detail: find_param_docs(ctx.world, &param).map(|docs| docs.summary()),
+        });
+    }
+
+    if ctx.before.ends_with(',') {
+        ctx.enrich(" ", "");
+    }
 }
 
 /// Add completions for the parameters of a function.
@@ -1098,8 +1178,8 @@ fn code_completions(ctx: &mut CompletionContext, hash: bool) {
     );
 
     ctx.snippet_completion(
-        "revoke set rule",
-        "revoke set ${}",
+        "unset rule",
+        "unset ${}",
         "Resets an element's properties to their defaults.",
     );
 
@@ -1870,11 +1950,38 @@ mod tests {
             .must_exclude(["calc", "int"])
             .at("raw")
             .must_apply_as(None);
-        test("#revoke set ", -1)
+    }
+
+    #[test]
+    fn test_autocomplete_unset_rule() {
+        test("#", -1).must_include(["unset rule"]);
+        test("#unset ", -1)
             .must_include(["heading", "text"])
+            .must_exclude(["calc", "int"])
+            .at("text")
+            .must_apply_as(None);
+        test("#{ unset }", -2)
+            .must_include(["heading", "text"])
+            .must_exclude(["calc"]);
+        test("#show heading: unset ", -1).must_include(["text"]);
+        test("#unset te", -1)
+            .must_include(["text"])
             .must_exclude(["calc"])
             .at("text")
             .must_apply_as(None);
+        test("#unset text()", -2)
+            .must_include(["fill", "size"])
+            .must_exclude(["body", "text", "fill: "])
+            .at("fill")
+            .must_apply_as(None);
+        test("#unset text(fill, )", -2)
+            .must_include(["size"])
+            .must_exclude(["fill"]);
+        test("#unset block()", -2)
+            .must_include(["above"])
+            .must_exclude(["spacing"]);
+        test("#unset std.text(fi)", -2).must_include(["fill"]);
+        test("#x.unset ", -1).must_exclude(["text"]);
     }
 
     #[test]

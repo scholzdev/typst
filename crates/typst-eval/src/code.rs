@@ -53,6 +53,15 @@ fn eval_code<'a>(
                 let tail = eval_code(vm, exprs)?.display();
                 Value::Content(tail.styled_with_map(styles))
             }
+            ast::Expr::UnsetRule(unset) => {
+                let styles = unset.eval(vm)?;
+                if vm.flow.is_some() {
+                    break;
+                }
+
+                let tail = eval_code(vm, exprs)?.display();
+                Value::Content(tail.styled_with_map(styles))
+            }
             ast::Expr::ShowRule(show) => {
                 let recipe = show.eval(vm)?;
                 if vm.flow.is_some() {
@@ -152,6 +161,7 @@ impl Eval for ast::Expr<'_> {
             Self::SetRule(_) => bail!(forbidden("set")),
             Self::ShowRule(_) => bail!(forbidden("show")),
             Self::RevokeRule(_) => bail!(forbidden("revoke")),
+            Self::UnsetRule(_) => bail!(forbidden("unset")),
             Self::Contextual(v) => v.eval(vm).map(Value::Content),
             Self::Conditional(v) => v.eval(vm),
             Self::Match(v) => v.eval(vm),

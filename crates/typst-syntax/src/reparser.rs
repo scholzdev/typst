@@ -624,6 +624,11 @@ mod tests {
         test("a ```typst hello```", Edit::Range(16..17), "", All);
         test("a{b}c", Edit::At(1), "#", All);
         test("a#{b}c", Edit::Match("#"), "", All);
+        test("a~b~#unset 1~c~d", Edit::Match("1"), "text", Incr("#unset text~c"));
+        test("a~b~#unset text~c~d", Edit::Match("text"), "1", Incr("~#unset 1~c"));
+        test("a~b~#unset\nc~d", Edit::Match("\n"), " text\n", Incr("~#unset text\nc~"));
+        test("a~b~#unset text\nc~d", Edit::Match(" text"), "", Incr("~#unset\nc"));
+        test("a~b~#unset text\nc~d", Edit::Match("text"), "te", Incr("~#unset te\nc"));
     }
 
     /// Test incremental reparsing of code and content blocks.

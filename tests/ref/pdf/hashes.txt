@@ -1968,10 +1968,6 @@ d7423b3058afef1593a7d40be627d65e repeat-gap
 324ef627de61a3c020af259fbc53340e repeat-no-justify-align
 babfcecd3008c0a99772ac42fa44fdc3 repeat-unboxed
 6eea214500a72daa3c359b18354eabdb return-in-nested-content-block
-771ed4ef41fb250aaf55b7836020f7ef revoke-set-in-show-set-rule
-d3036cc88a7fe0517aaab12df54d70be revoke-set-page
-4496f13bb87640856dd912583765bd47 revoke-set-show-set
-eb6d8c4a81ce54c6827889f878777688 revoke-set-show-set-text
 2c7f2b3633c479244ff21d27e156a83c revoke-show
 226ad1c1d88e87e9123141cc0ef67fbd revoke-show-builtin
 93ab8ac004db0ffc5e7f932e3a453eaa revoke-show-condition
@@ -2349,6 +2345,11 @@ b5d99fa7c67548ebaecd08a9ec1d6e38 transform-skew-both-axes
 67912bf5222f60226ddd6295c9b64331 underline-background
 528aa121bf9a527fb0e2d7c22efe5ceb underline-overline-strike
 42b40f7520388ae5818c470a10d220aa underline-stroke-folding
+9e2cf90ea356a72b5ab9b7e20d02d7d3 unset-identifier-markup
+484602286f2493e3817a761cb8d8964f unset-in-show-set-rule
+7251f952e76f1ba5bf2721a89db54756 unset-page
+0d018f39cf2242ea444174d67dff9c5e unset-show-set
+ade35944fe4d5cabdfb1af3ac3f74e5b unset-show-set-text
 4c4f4a867fe91a59851e98887d8a815c warichu-basic
 18e433e5a50ec95c82ac32db04910ba6 warichu-brackets
 0c9a1733f474fe8235ac4fea9a35b68b warichu-break-across-lines

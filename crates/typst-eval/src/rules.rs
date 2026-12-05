@@ -1,11 +1,15 @@
-use typst_library::diag::{At, SourceResult, bail, warning};
+use ecow::{EcoVec, eco_vec};
+use typst_library::diag::{
+    At, HintedStrResult, SourceDiagnostic, SourceResult, bail, error, warning,
+};
 use typst_library::foundations::{
     Element, Func, Recipe, Revoke, RevokeTarget, Selector, ShowableSelector, Style,
-    StyleChain, Styles, Transformation, Value,
+    StyleChain, Styles, Transformation,
 };
 use typst_library::layout::{BlockElem, PageElem};
 use typst_library::model::ParElem;
 use typst_syntax::ast::{self, AstNode};
+use typst_utils::SmallBitSet;
 
 use crate::{Eval, Vm, hint_if_shadowed_std};
 
@@ -57,6 +61,7 @@ impl Eval for ast::ShowRule<'_> {
         let transform = match transform {
             ast::Expr::SetRule(set) => Transformation::Style(set.eval(vm)?),
             ast::Expr::RevokeRule(revoke) => Transformation::Style(revoke.eval(vm)?),
+            ast::Expr::UnsetRule(unset) => Transformation::Style(unset.eval(vm)?),
             expr => expr.eval(vm)?.cast::<Transformation>().at(transform.span())?,
         };
 
@@ -79,47 +84,116 @@ impl Eval for ast::RevokeRule<'_> {
         }
 
         let expr = self.selector();
-        let value = expr.eval(vm)?;
-        let target = if self.is_set() {
-            RevokeTarget::Set(revoked_set_target(vm, &expr, value)?)
-        } else {
-            let selector = value
-                .cast::<ShowableSelector>()
-                .map_err(|err| hint_if_shadowed_std(vm, &expr, err))
-                .at(expr.span())?;
-            RevokeTarget::Show(selector.0)
-        };
+        let selector = expr
+            .eval(vm)?
+            .cast::<ShowableSelector>()
+            .map_err(|err| hint_if_shadowed_std(vm, &expr, err))
+            .at(expr.span())?;
 
+        let target = RevokeTarget::Show(selector.0);
         Ok(Style::from(Revoke::new(target, self.span())).into())
     }
 }
 
-/// Determines the element whose set rules a `revoke set` rule disables.
-fn revoked_set_target(
-    vm: &mut Vm,
-    expr: &ast::Expr,
-    value: Value,
-) -> SourceResult<Element> {
-    if let Value::Dyn(dynamic) = &value
-        && let Some(Selector::Elem(elem, Some(_))) = dynamic.downcast::<Selector>()
-    {
+impl Eval for ast::UnsetRule<'_> {
+    type Output = Styles;
+
+    fn eval(self, vm: &mut Vm) -> SourceResult<Self::Output> {
+        if let Some(condition) = self.condition()
+            && !condition.eval(vm)?.cast::<bool>().at(condition.span())?
+        {
+            return Ok(Styles::new());
+        }
+
+        let target_expr = self.target();
+        let target = target_expr
+            .eval(vm)
+            .map_err(|err| unset_where_error(&target_expr).unwrap_or(err))?
+            .cast::<Func>()
+            .map_err(|err| hint_if_shadowed_std(vm, &target_expr, err))
+            .at(target_expr.span())?;
+        let Some(elem) = target.to_element() else {
+            let mut diag = error!(
+                target_expr.span(),
+                "only element functions can be used in unset rules",
+            );
+            if target.to_custom().is_some() {
+                diag.hint("unset rules do not support custom types");
+            }
+            return Err(eco_vec![diag]);
+        };
+
+        let fields = self.fields().map(|args| unset_fields(elem, args)).transpose()?;
+        let target = RevokeTarget::Unset { elem, fields };
+        Ok(Style::from(Revoke::new(target, self.span())).into())
+    }
+}
+
+/// An error for an attempt to unset the fields of only some elements, like
+/// `unset heading.where(level: 1)`.
+fn unset_where_error(expr: &ast::Expr) -> Option<EcoVec<SourceDiagnostic>> {
+    let ast::Expr::FieldAccess(access) = expr else { return None };
+    if access.field().as_str() != "where" {
+        return None;
+    }
+
+    let elem = access.target().to_untyped().full_text();
+    Some(eco_vec![error!(
+        expr.span(),
+        "cannot unset fields for only some elements";
+        hint: "unset rules apply to all `{elem}` elements";
+        hint: "use a show-set rule instead: `show {elem}.where(..): unset {elem}`";
+    )])
+}
+
+/// Resolves the fields an unset rule names: `(fill, size)`.
+fn unset_fields(elem: Element, args: ast::Args) -> SourceResult<SmallBitSet> {
+    let mut fields = SmallBitSet::new();
+    let mut any = false;
+    for arg in args.items() {
+        match arg {
+            ast::Arg::Pos(ast::Expr::Ident(ident)) => {
+                let id = unset_field(elem, &ident).at(ident.span())?;
+                fields.insert(id.into());
+                any = true;
+            }
+            ast::Arg::Named(named) => bail!(
+                named.span(),
+                "expected field name, found named argument";
+                hint: "to change the value of `{}`, use a set rule", named.name().get();
+            ),
+            _ => bail!(arg.span(), "expected field name"),
+        }
+    }
+
+    if !any {
         bail!(
-            expr.span(),
-            "cannot revoke set rules for only some elements";
-            hint: "set rules apply to the properties of all `{}` elements", elem.name();
-            hint: "use `revoke` without `set` to revoke show rules for some elements";
+            args.span(),
+            "expected at least one field";
+            hint: "use `unset {}` to unset all fields", elem.name();
         );
     }
 
-    value
-        .cast::<Func>()
-        .map_err(|err| hint_if_shadowed_std(vm, expr, err))
-        .and_then(|func| {
-            func.to_element().ok_or_else(|| {
-                "only element functions can be used in `revoke set` rules".into()
-            })
-        })
-        .at(expr.span())
+    Ok(fields)
+}
+
+/// Determines the ID of a field that an unset rule names.
+fn unset_field(elem: Element, name: &str) -> HintedStrResult<u8> {
+    let param = elem.params().iter().find(|param| param.name == name);
+    match (elem.field_id(name), param) {
+        (Some(id), Some(param)) if param.settable => Ok(id),
+        (None, Some(param)) if !param.required => bail!(
+            "cannot unset `{name}` of `{}`", elem.name();
+            hint: "`{name}` is a shorthand for other fields, unset those instead";
+        ),
+        (None, None) => {
+            bail!("element `{}` does not have field `{name}`", elem.name())
+        }
+        _ => bail!(
+            "cannot unset `{name}` of `{}`", elem.name();
+            hint: "only fields that set rules can change can be unset";
+        ),
+    }
 }
 
 /// Warns that `show page` rules currently have no effect.

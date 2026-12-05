@@ -1,6 +1,6 @@
 //! Tests for the syntax this fork adds to Typst: `match` expressions,
 //! or-patterns, typed patterns, `is` type hints, the `is`, `is not`, and
-//! `|` operators, revoke rules, and `let type` definitions.
+//! `|` operators, revoke and unset rules, and `let type` definitions.
 
 use typstyle_core::{Config, Typstyle};
 
@@ -151,7 +151,6 @@ fn type_operators() {
 #[test]
 fn revoke_rules() {
     check(80, "#revoke   raw", "#revoke raw\n");
-    check(80, "#revoke  set   heading", "#revoke set heading\n");
     check(
         80,
         "#revoke heading.where( level:1 )  if  plain",
@@ -163,6 +162,27 @@ fn revoke_rules() {
         "#show link: it => {\n  revoke underline\n  it\n}\n",
     );
     check(80, "#show link:revoke  underline", "#show link: revoke underline\n");
+}
+
+#[test]
+fn unset_rules() {
+    check(80, "#unset   text", "#unset text\n");
+    check(80, "#unset text( fill ,size )", "#unset text(fill, size)\n");
+    check(
+        80,
+        "#unset  math.equation(numbering)  if  plain",
+        "#unset math.equation(numbering) if plain\n",
+    );
+    check(80, "#show heading:unset  text(fill)", "#show heading: unset text(fill)\n");
+    check(80, "#{unset text;[a]}", "#{\n  unset text\n  [a]\n}\n");
+    check(
+        20,
+        "#unset text(fill, size, weight, style)",
+        "#unset text(\n  fill,\n  size,\n  weight,\n  style,\n)\n",
+    );
+    // `unset` is still an identifier elsewhere.
+    check(80, "#let unset=1\n#unset", "#let unset = 1\n#unset\n");
+    check(80, "#unset( 1 )", "#unset(1)\n");
 }
 
 #[test]

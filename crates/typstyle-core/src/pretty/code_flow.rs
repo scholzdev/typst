@@ -373,7 +373,7 @@ impl<'a> PrettyPrinter<'a> {
         })
     }
 
-    /// Converts a `revoke` rule, `revoke [set] selector [if condition]`.
+    /// Converts a `revoke` rule, `revoke selector [if condition]`.
     pub(super) fn convert_revoke_rule(
         &'a self,
         ctx: Context,
@@ -383,6 +383,27 @@ impl<'a> PrettyPrinter<'a> {
             if let Some(expr) = child.cast() {
                 // selector or condition
                 FlowItem::spaced(self.convert_expr(ctx, expr))
+            } else {
+                FlowItem::none()
+            }
+        })
+    }
+
+    /// Converts an `unset` rule, `unset target[(fields)] [if condition]`.
+    pub(super) fn convert_unset_rule(
+        &'a self,
+        ctx: Context,
+        unset_rule: UnsetRule<'a>,
+    ) -> ArenaDoc<'a> {
+        self.convert_flow_like(ctx, unset_rule.to_untyped(), |ctx, child| {
+            if let Some(expr) = child.cast() {
+                // target or condition
+                FlowItem::spaced(self.convert_expr(ctx, expr))
+            } else if let Some(args) = child.cast() {
+                // fields
+                FlowItem::tight_spaced(self.convert_args(ctx, args, |nodes| {
+                    self.convert_parenthesized_args_normal(ctx, args, nodes)
+                }))
             } else {
                 FlowItem::none()
             }

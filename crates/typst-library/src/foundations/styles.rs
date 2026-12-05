@@ -10,7 +10,7 @@ use indexmap::IndexMap;
 use rustc_hash::FxBuildHasher;
 use smallvec::SmallVec;
 use typst_syntax::{Span, Spanned};
-use typst_utils::LazyHash;
+use typst_utils::{LazyHash, SmallBitSet};
 
 use crate::diag::{SourceResult, Trace, Tracepoint};
 use crate::engine::Engine;
@@ -228,7 +228,8 @@ pub enum Style {
     Property(Property),
     /// A show rule recipe.
     Recipe(Recipe),
-    /// Disables show or set rules from further out in the chain.
+    /// Disables show or set rules from further out in the chain: a revoke or
+    /// unset rule.
     Revoke(Revoke),
     /// Disables a specific show rule recipe.
     ///
@@ -281,7 +282,7 @@ impl Style {
             Style::Revoke(revoke) => match revoke.target {
                 RevokeTarget::Show(Selector::Elem(elem, _)) => Some(elem),
                 RevokeTarget::Show(_) => None,
-                RevokeTarget::Set(elem) => Some(elem),
+                RevokeTarget::Unset { elem, .. } => Some(elem),
             },
             Style::Revocation(_) | Style::Ancestor(..) => None,
         }
@@ -389,6 +390,11 @@ impl Property {
     /// The element the property belongs to.
     pub fn elem(&self) -> Element {
         self.elem
+    }
+
+    /// The property's ID among the element's fields.
+    pub fn id(&self) -> u8 {
+        self.id
     }
 
     /// Whether this property belongs to the given element.
@@ -572,8 +578,8 @@ impl Debug for Recipe {
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 pub struct RecipeIndex(pub usize);
 
-/// A revoke rule, which disables show or set rules from further out in the
-/// style chain for the rest of its scope.
+/// A revoke or unset rule, which disables show or set rules from further out in
+/// the style chain for the rest of its scope.
 #[derive(Clone, PartialEq, Hash)]
 pub struct Revoke {
     /// What the rule revokes.
@@ -582,9 +588,9 @@ pub struct Revoke {
     span: Span,
     /// Whether the rule was applied outside of any show rule.
     outside: bool,
-    /// For a revoke rule in a show-set rule, the index of that show rule.
-    /// The revoke rule then only disables the show rules defined before it,
-    /// even though it lands further in than all show rules in the chain.
+    /// For a rule in a show-set rule, the index of that show rule. The rule
+    /// then only disables the show rules defined before it, even though it
+    /// lands further in than all show rules in the chain.
     before: Option<RecipeIndex>,
 }
 
@@ -594,12 +600,13 @@ pub enum RevokeTarget {
     /// Show rules, both transformational and show-set, for elements matching
     /// the selector.
     Show(Selector),
-    /// Set rules and show-set styles for the element's properties.
-    Set(Element),
+    /// Set rules and show-set styles for the element's properties: for the
+    /// given fields, or for all fields if there are none.
+    Unset { elem: Element, fields: Option<SmallBitSet> },
 }
 
 impl Revoke {
-    /// Create a new revoke rule.
+    /// Create a new revoke or unset rule.
     pub fn new(target: RevokeTarget, span: Span) -> Self {
         Self { target, span, outside: false, before: None }
     }
@@ -620,13 +627,19 @@ impl Revoke {
     pub fn show_selector(&self) -> Option<&Selector> {
         match &self.target {
             RevokeTarget::Show(selector) => Some(selector),
-            RevokeTarget::Set(_) => None,
+            RevokeTarget::Unset { .. } => None,
         }
     }
 
-    /// Whether this disables outer set rules for the given element.
-    pub fn revokes_set(&self, elem: Element) -> bool {
-        matches!(self.target, RevokeTarget::Set(revoked) if revoked == elem)
+    /// Whether this disables outer set rules for the given field.
+    pub fn unsets(&self, elem: Element, id: u8) -> bool {
+        match &self.target {
+            RevokeTarget::Show(_) => false,
+            RevokeTarget::Unset { elem: unset, fields } => {
+                *unset == elem
+                    && fields.as_ref().is_none_or(|fields| fields.contains(id.into()))
+            }
+        }
     }
 }
 
@@ -634,7 +647,22 @@ impl Debug for Revoke {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         match &self.target {
             RevokeTarget::Show(selector) => write!(f, "Revoke({selector:?})"),
-            RevokeTarget::Set(elem) => write!(f, "Revoke(set {})", elem.name()),
+            RevokeTarget::Unset { elem, fields: None } => {
+                write!(f, "Unset({})", elem.name())
+            }
+            RevokeTarget::Unset { elem, fields: Some(fields) } => {
+                write!(f, "Unset({}(", elem.name())?;
+                let names = (0..=u8::MAX)
+                    .filter(|&id| fields.contains(id.into()))
+                    .filter_map(|id| elem.field_name(id));
+                for (i, name) in names.enumerate() {
+                    if i > 0 {
+                        f.write_str(", ")?;
+                    }
+                    f.write_str(name)?;
+                }
+                f.write_str("))")
+            }
         }
     }
 }
@@ -797,7 +825,7 @@ impl<'a> StyleChain<'a> {
     fn properties(self, func: Element, id: u8) -> impl Iterator<Item = &'a Block> {
         self.entries()
             .map_while(move |style| match &**style {
-                Style::Revoke(revoke) if revoke.revokes_set(func) => None,
+                Style::Revoke(revoke) if revoke.unsets(func, id) => None,
                 style => Some(style.property()),
             })
             .flatten()

@@ -7,10 +7,11 @@ use super::block_exprs;
 use crate::{File, walk};
 
 pub const DOCS: &str = "\
-A set, show, or revoke rule at the end of a conditional's block, which has no effect.
+A set, show, revoke, or unset rule at the end of a conditional's block, which has \
+no effect.
 
-Set, show, and revoke rules only style the content that follows them in the same \
-block. Write `set text(red) if draft` to apply a set rule conditionally to \
+Set, show, revoke, and unset rules only style the content that follows them in the \
+same block. Write `set text(red) if draft` to apply a set rule conditionally to \
 the rest of the document.";
 
 pub fn check(file: &File, sink: &mut Vec<SourceDiagnostic>) {
@@ -39,6 +40,7 @@ fn inspect(
             ast::Expr::SetRule(_) => "set",
             ast::Expr::ShowRule(_) => "show",
             ast::Expr::RevokeRule(_) => "revoke",
+            ast::Expr::UnsetRule(_) => "unset",
             _ => continue,
         };
         let message =
@@ -49,6 +51,9 @@ fn inspect(
             }
             [ast::Expr::RevokeRule(revoke)] if revoke.condition().is_none() => {
                 Some(revoke.to_untyped())
+            }
+            [ast::Expr::UnsetRule(unset)] if unset.condition().is_none() => {
+                Some(unset.to_untyped())
             }
             _ => None,
         };
@@ -73,6 +78,7 @@ fn is_inert(expr: &ast::Expr) -> bool {
         ast::Expr::SetRule(_)
             | ast::Expr::ShowRule(_)
             | ast::Expr::RevokeRule(_)
+            | ast::Expr::UnsetRule(_)
             | ast::Expr::LetBinding(_)
             | ast::Expr::ModuleImport(_)
     )

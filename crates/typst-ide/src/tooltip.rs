@@ -34,6 +34,7 @@ pub fn tooltip(
     }
 
     named_param_tooltip(world, &leaf)
+        .or_else(|| unset_field_tooltip(world, &leaf))
         .or_else(|| font_tooltip(world, &leaf))
         .or_else(|| label_tooltip(output?, &leaf))
         .or_else(|| import_tooltip(world, &leaf))
@@ -248,6 +249,23 @@ fn named_param_tooltip(world: &dyn IdeWorld, leaf: &LinkedNode) -> Option<Toolti
     None
 }
 
+/// Tooltips for the fields of an unset rule: `unset text(fill)`.
+fn unset_field_tooltip(world: &dyn IdeWorld, leaf: &LinkedNode) -> Option<Tooltip> {
+    let ident = leaf.cast::<ast::Ident>()?;
+    let args = leaf.parent()?;
+    if args.kind() != SyntaxKind::Args {
+        return None;
+    }
+
+    let rule = args.parent()?;
+    let unset = rule.cast::<ast::UnsetRule>()?;
+    let callee = rule.find(unset.target().span())?;
+    let func = analyze_expr_with_fallback(world, &callee)?.cast::<Func>().ok()?;
+    let param = func.param(&ident)?;
+    let docs = find_param_docs(world, &param)?;
+    Some(Tooltip::Text(docs.tooltip()))
+}
+
 /// Find documentation for a castable string.
 fn find_string_doc(info: &CastInfo, string: &str) -> Option<&'static str> {
     match info {
@@ -385,6 +403,19 @@ mod tests {
         test("#set box(fill: red,)", 15 /*r*/, Side::After).must_be_code(red);
         test("#set box(fill: red,)", 18 /*,*/, Side::After).must_be_none();
         test("#set box(fill: red,)", 19 /*)*/, Side::After).must_be_none();
+    }
+
+    #[test]
+    fn test_tooltip_unset() {
+        let box_desc = "An inline-level container that sizes content.";
+        let fill_desc = "The box's background color.";
+        let inset_desc = "How much to pad the box's content.";
+        test("#unset box(fill, inset)", 1 /*u*/, Side::After).must_be_none();
+        test("#unset box(fill, inset)", 7 /*b*/, Side::After).must_be_text(box_desc);
+        test("#unset box(fill, inset)", 11 /*f*/, Side::After).must_be_text(fill_desc);
+        test("#unset box(fill, inset)", 17 /*i*/, Side::After).must_be_text(inset_desc);
+        test("#let fill = 1\n#unset box(fill)", 25 /*f*/, Side::After)
+            .must_be_text(fill_desc);
     }
 
     #[test]

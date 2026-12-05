@@ -369,8 +369,10 @@ pub enum Expr<'a> {
     SetRule(SetRule<'a>),
     /// A show rule: `show heading: it => emph(it.body)`.
     ShowRule(ShowRule<'a>),
-    /// A revoke rule: `revoke raw` or `revoke set heading`.
+    /// A revoke rule: `revoke raw`.
     RevokeRule(RevokeRule<'a>),
+    /// An unset rule: `unset text` or `unset text(fill, size)`.
+    UnsetRule(UnsetRule<'a>),
     /// A contextual expression: `context text.lang`.
     Contextual(Contextual<'a>),
     /// An if-else conditional: `if x { y } else { z }`.
@@ -470,6 +472,7 @@ impl<'a> AstNode<'a> for Expr<'a> {
             SyntaxKind::SetRule => Some(Self::SetRule(SetRule(node))),
             SyntaxKind::ShowRule => Some(Self::ShowRule(ShowRule(node))),
             SyntaxKind::RevokeRule => Some(Self::RevokeRule(RevokeRule(node))),
+            SyntaxKind::UnsetRule => Some(Self::UnsetRule(UnsetRule(node))),
             SyntaxKind::Contextual => Some(Self::Contextual(Contextual(node))),
             SyntaxKind::Conditional => Some(Self::Conditional(Conditional(node))),
             SyntaxKind::MatchExpr => Some(Self::Match(MatchExpr(node))),
@@ -543,6 +546,7 @@ impl<'a> AstNode<'a> for Expr<'a> {
             Self::SetRule(v) => v.to_untyped(),
             Self::ShowRule(v) => v.to_untyped(),
             Self::RevokeRule(v) => v.to_untyped(),
+            Self::UnsetRule(v) => v.to_untyped(),
             Self::Contextual(v) => v.to_untyped(),
             Self::Conditional(v) => v.to_untyped(),
             Self::Match(v) => v.to_untyped(),
@@ -585,6 +589,7 @@ impl Expr<'_> {
                 | Self::SetRule(_)
                 | Self::ShowRule(_)
                 | Self::RevokeRule(_)
+                | Self::UnsetRule(_)
                 | Self::Contextual(_)
                 | Self::Conditional(_)
                 | Self::Match(_)
@@ -2681,24 +2686,43 @@ impl<'a> ShowRule<'a> {
 }
 
 node! {
-    /// A revoke rule: `revoke raw` or `revoke set heading`.
+    /// A revoke rule: `revoke raw`.
     struct RevokeRule
 }
 
 impl<'a> RevokeRule<'a> {
-    /// Selects the show rules to revoke, or, for `revoke set`, the element
-    /// whose set rules to revoke.
+    /// Selects the elements whose show rules to revoke.
     pub fn selector(self) -> Expr<'a> {
         self.0.cast_first()
     }
 
-    /// Whether this revokes set rules (`revoke set heading`) instead of show
-    /// rules (`revoke heading`).
-    pub fn is_set(self) -> bool {
-        self.0.children().any(|child| child.kind() == SyntaxKind::Set)
+    /// A condition under which the revoke rule applies.
+    pub fn condition(self) -> Option<Expr<'a>> {
+        self.0
+            .children()
+            .skip_while(|child| child.kind() != SyntaxKind::If)
+            .find_map(SyntaxNode::cast)
+    }
+}
+
+node! {
+    /// An unset rule: `unset text` or `unset text(fill, size)`.
+    struct UnsetRule
+}
+
+impl<'a> UnsetRule<'a> {
+    /// The element whose set rules to unset.
+    pub fn target(self) -> Expr<'a> {
+        self.0.cast_first()
     }
 
-    /// A condition under which the revoke rule applies.
+    /// The fields to unset, written like arguments: `(fill, size)`. Without
+    /// them, the rule unsets all fields.
+    pub fn fields(self) -> Option<Args<'a>> {
+        self.0.try_cast_first()
+    }
+
+    /// A condition under which the unset rule applies.
     pub fn condition(self) -> Option<Expr<'a>> {
         self.0
             .children()

@@ -256,6 +256,7 @@ pub fn highlight(node: &LinkedNode) -> Option<Tag> {
         SyntaxKind::Set => Some(Tag::Keyword),
         SyntaxKind::Show => Some(Tag::Keyword),
         SyntaxKind::Revoke => Some(Tag::Keyword),
+        SyntaxKind::Unset => Some(Tag::Keyword),
         SyntaxKind::Context => Some(Tag::Keyword),
         SyntaxKind::If => Some(Tag::Keyword),
         SyntaxKind::Else => Some(Tag::Keyword),
@@ -297,6 +298,7 @@ pub fn highlight(node: &LinkedNode) -> Option<Tag> {
         SyntaxKind::SetRule => None,
         SyntaxKind::ShowRule => None,
         SyntaxKind::RevokeRule => None,
+        SyntaxKind::UnsetRule => None,
         SyntaxKind::Contextual => None,
         SyntaxKind::Conditional => None,
         SyntaxKind::MatchExpr => None,
@@ -520,5 +522,19 @@ mod tests {
                 (33..34, Operator),
             ],
         );
+
+        test(
+            "#unset text(fill) if x",
+            &[
+                (0..1, Keyword),
+                (1..6, Keyword),
+                (7..11, Function),
+                (11..12, Punctuation),
+                (16..17, Punctuation),
+                (18..20, Keyword),
+            ],
+        );
+
+        test("#unset", &[(0..1, Interpolated), (1..6, Interpolated)]);
     }
 }

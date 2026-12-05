@@ -1,4 +1,4 @@
-// Test revoke rules.
+// Test revoke rules. Unset rules are tested in `unset.typ`.
 
 --- revoke-show paged ---
 // Both kinds of show rules are revoked.
@@ -142,86 +142,6 @@ _default_
 #[
   #revoke emph if not plain
 ]
-
---- revoke-set paged empty ---
-#set text(size: 20pt)
-#set heading(numbering: "1.")
-#context test(text.size, 20pt)
-#{
-  revoke set text
-  context test(text.size, 11pt)
-  context test(heading.numbering, "1.")
-  set text(size: 14pt)
-  context test(text.size, 14pt)
-}
-#context test(text.size, 20pt)
-
---- revoke-set-fold paged empty ---
-// Folded properties start over from their default value.
-#set rect(stroke: red)
-#set rect(stroke: 2pt)
-#context test(rect.stroke, 2pt + red)
-#{
-  revoke set rect
-  context test(rect.stroke, auto)
-  set rect(stroke: 3pt)
-  context test(rect.stroke, stroke(3pt))
-}
-
---- revoke-set-show-set paged ---
-// Show-set rules are revoked, too, but only the given element's properties.
-#show heading: set heading(numbering: "1.")
-#show heading: set text(red)
-= Numbered and red
-#revoke set heading
-= Red
-#show heading: set heading(numbering: "(a)")
-= Numbered again
-
---- revoke-set-show-set-text paged ---
-// Built-in show-set rules stay.
-#show heading: set text(red)
-#revoke set text
-= Bold
-
---- revoke-set-in-show-set-rule paged ---
-// A revoke set rule in a show-set rule keeps the built-in show-set styles.
-#set text(fill: blue)
-#show heading: revoke set text
-#show raw: revoke set text
-#show heading: set text(style: "italic")
-= Bold and italic
-`monospace`
-
---- revoke-set-condition paged empty ---
-#set text(size: 20pt)
-#{
-  revoke set text if false
-  context test(text.size, 20pt)
-  revoke set text if true
-  context test(text.size, 11pt)
-}
-
---- revoke-set-page paged ---
-#set page(width: 80pt, height: 40pt, fill: aqua)
-On aqua
-#revoke set page
-#set page(width: 80pt, height: 40pt)
-Default fill
-
---- revoke-set-where eval ---
-// Error: 13-36 cannot revoke set rules for only some elements
-// Hint: 13-36 set rules apply to the properties of all `heading` elements
-// Hint: 13-36 use `revoke` without `set` to revoke show rules for some elements
-#revoke set heading.where(level: 1)
-
---- revoke-set-not-element eval ---
-// Error: 13-21 only element functions can be used in `revoke set` rules
-#revoke set calc.abs
-
---- revoke-set-not-func eval ---
-// Error: 13-14 expected function, found integer
-#revoke set 1
 
 --- revoke-not-selector eval ---
 // Error: 9-10 expected symbol, string, label, function, regex, or selector, found integer

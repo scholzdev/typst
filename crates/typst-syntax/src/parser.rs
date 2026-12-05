@@ -600,8 +600,13 @@ fn embedded_code_expr(p: &mut Parser) {
             return;
         }
 
+        let m = p.marker();
         let stmt = p.at_set(set::STMT);
         code_expr_prec(p, true, 0);
+        let stmt = stmt
+            || p.nodes
+                .get(m.0)
+                .is_some_and(|node| node.kind() == SyntaxKind::UnsetRule);
 
         // Note: 2d math arguments rely on the `directly_at` check.
         let semi = (stmt || p.directly_at(SyntaxKind::Semicolon))
@@ -705,8 +710,11 @@ fn code_primary(p: &mut Parser, atomic: bool) {
     let m = p.marker();
     match p.current() {
         SyntaxKind::Ident => {
+            let unset = p.current_text() == "unset";
             p.eat();
-            if !atomic && !p.arrow_ends_expr && p.at(SyntaxKind::Arrow) {
+            if unset && p.at(SyntaxKind::Ident) && !p.had_newline() {
+                unset_rule(p, m);
+            } else if !atomic && !p.arrow_ends_expr && p.at(SyntaxKind::Arrow) {
                 p.wrap(m, SyntaxKind::Params);
                 p.assert(SyntaxKind::Arrow);
                 code_expr(p);
@@ -914,16 +922,40 @@ fn show_rule(p: &mut Parser) {
     p.wrap(m, SyntaxKind::ShowRule);
 }
 
-/// Parses a revoke rule: `revoke raw` or `revoke set heading`.
+/// Parses a revoke rule: `revoke raw`.
 fn revoke_rule(p: &mut Parser) {
     let m = p.marker();
     p.assert(SyntaxKind::Revoke);
-    p.eat_if(SyntaxKind::Set);
     code_expr(p);
     if p.eat_if(SyntaxKind::If) {
         code_expr(p);
     }
     p.wrap(m, SyntaxKind::RevokeRule);
+}
+
+/// Parses the rest of an unset rule after the `unset` identifier, which the
+/// node at the marker holds: `unset text` or `unset text(fill, size)`.
+///
+/// `unset` is no keyword, so that it stays usable as an identifier. It starts
+/// an unset rule only if an identifier follows on the same line, which was a
+/// syntax error before.
+fn unset_rule(p: &mut Parser, m: Marker) {
+    p[m].convert_to_kind(SyntaxKind::Unset);
+
+    let m2 = p.marker();
+    p.assert(SyntaxKind::Ident);
+    while p.eat_if(SyntaxKind::Dot) {
+        p.expect(SyntaxKind::Ident);
+        p.wrap(m2, SyntaxKind::FieldAccess);
+    }
+
+    if p.directly_at(SyntaxKind::LeftParen) {
+        args(p);
+    }
+    if p.eat_if(SyntaxKind::If) {
+        code_expr(p);
+    }
+    p.wrap(m, SyntaxKind::UnsetRule);
 }
 
 /// Parses a contextual expression: `context text.lang`.

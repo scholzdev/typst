@@ -19,7 +19,7 @@ Code-Stellen, Plan, Aufwand und Fork-Risiko:
 
 | Bereich | Datei | Zuerst | Warten auf upstream |
 |---|---|---|---|
-| Scripting, Styling | [scripting-styling.md](roadmap/scripting-styling.md) | `log`/`warn`, Type Hints (`x is T`), `revoke` | `within`; Custom Types (XL) erst nach upstream-Design |
+| Scripting, Styling | [scripting-styling.md](roadmap/scripting-styling.md) | `log`/`warn`, Type Hints (`x is T`), `revoke`, `unset` | `within`; Custom Types (XL) erst nach upstream-Design |
 | Model, Text, Introspection | [model-text-introspection.md](roadmap/model-text-introspection.md) | Numbering `{}`-Syntax, Enum-`resume`, Ruby | Fallback-Warnungen und Synthese nach PR #8172 |
 | Math | [math.md](roadmap/math.md) | Big Fractions, Equation-Numbering pro Zeile | Syntax/Präzedenz (Branch `math-syntax`), #7855, #8788 |
 | Layout, Visualize | [layout-visualize.md](roadmap/layout-visualize.md) | Pfeile, Endnoten, CMYK-Profil | Balanced Columns schon in upstream `main` (#8207) |

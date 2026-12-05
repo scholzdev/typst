@@ -483,10 +483,11 @@ fn verdict<'a>(
     // top of the chain as the chain might grow to the bottom.
     let depth = LazyCell::new(|| styles.recipes().count());
 
-    // Revoke rules seen so far. They disable the recipes further out.
+    // Revoke and unset rules seen so far. They disable the recipes and
+    // properties further out.
     let mut revokes: Vec<&Revoke> = Vec::new();
-    // Revoke rules from show-set rules, for the map. They only disable the
-    // recipes defined before their show-set rule.
+    // Revoke and unset rules from show-set rules, for the map. They only
+    // disable the recipes defined before their show-set rule.
     let mut revoke_map = Styles::new();
     let mut r = 0;
 
@@ -531,9 +532,9 @@ fn verdict<'a>(
             if !prepared {
                 map.apply(show_set_styles(transform, &revokes, index));
             }
-            // Revoke rules in show-set rules, like `show link: revoke
-            // underline`, also disable the rules further out for the element
-            // itself.
+            // Revoke and unset rules in show-set rules, like `show link:
+            // revoke underline`, also disable the rules further out for the
+            // element itself.
             for style in transform.iter() {
                 if let Style::Revoke(revoke) = style {
                     revokes.push(revoke);
@@ -567,8 +568,9 @@ fn verdict<'a>(
         }
     }
 
-    // Revoke rules from show-set rules go further out than the other styles in
-    // the map, so that they do not revoke show-set styles defined after them.
+    // Revoke and unset rules from show-set rules go further out than the other
+    // styles in the map, so that they do not disable show-set styles defined
+    // after them.
     map.apply(revoke_map);
 
     // If we found no user-defined rule, also consider the built-in show rule.
@@ -598,8 +600,8 @@ fn verdict<'a>(
 }
 
 /// The styles of the show-set rule with the given index that go into the
-/// map: All but its revoke rules, which go into the map separately, and the
-/// properties of elements whose set rules an inner `revoke set` rule disables.
+/// map: All but its revoke and unset rules, which go into the map separately,
+/// and the properties that an inner unset rule disables.
 fn show_set_styles(
     styles: &Styles,
     revokes: &[&Revoke],
@@ -607,9 +609,9 @@ fn show_set_styles(
 ) -> Styles {
     let skipped = |style: &Style| match style {
         Style::Revoke(_) => true,
-        Style::Property(property) => revokes
-            .iter()
-            .any(|revoke| revoke.revokes_set(property.elem()) && revoke.covers(index())),
+        Style::Property(property) => revokes.iter().any(|revoke| {
+            revoke.unsets(property.elem(), property.id()) && revoke.covers(index())
+        }),
         Style::Recipe(_) | Style::Revocation(_) | Style::Ancestor(..) => false,
     };
 
@@ -654,8 +656,9 @@ fn prepare(
     // Apply built-in show-set rules. User-defined show-set rules are already
     // considered in the map built while determining the verdict.
     if let Some(show_settable) = elem.with::<dyn ShowSet>() {
-        // Revoke rules from show-set rules lead the map. They stay further out
-        // than the built-in show-set styles, which they never revoke.
+        // Revoke and unset rules from show-set rules lead the map. They stay
+        // further out than the built-in show-set styles, which they never
+        // disable.
         let builtin = show_settable.show_set(styles);
         let revokes = map
             .iter()

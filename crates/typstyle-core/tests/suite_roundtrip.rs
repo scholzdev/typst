@@ -230,6 +230,7 @@ fn is_single_expr(block: &SyntaxNode) -> bool {
                 | SyntaxKind::SetRule
                 | SyntaxKind::ShowRule
                 | SyntaxKind::RevokeRule
+                | SyntaxKind::UnsetRule
                 | SyntaxKind::ModuleImport
         )
     }) && exprs.next().is_none()

@@ -143,18 +143,36 @@ The selector decides which elements the rules are revoked for, not which rules a
 
 A revoke rule in a show-set rule like `{show link: revoke strong}` also switches off the earlier rules for the matched element itself. In a show rule with a function like `{show link: it => { revoke strong; it }}`, the revoke rule only affects the content the function returns: The element `it` already has the styles of earlier show-set rules applied.
 
-With `{revoke set}` followed by an element function, you can likewise switch off all earlier set rules for that element. Its properties fall back to their default values, until later set rules change them again. Show-set rules that set properties of the element are switched off, too.
+Like set rules, revoke rules can be made conditional with `{if}`: `{revoke raw if plain}`. They never switch off the built-in styling of an element: A heading stays bold and raw text stays monospaced after `{revoke heading}` and `{revoke raw}`. To switch off set rules instead, use an @reference:styling:unset-rules[unset rule].
+
+= Unset rules <unset-rules>
+An _unset rule_ is the counterpart of a set rule: It switches off the earlier set rules for an element, so that its properties fall back to their default values for the rest of the current block or file. It consists of the `unset` keyword followed by an element function. Set rules after the unset rule apply as usual.
 
 ```example
 #set text(fill: blue, size: 14pt)
 #set heading(numbering: "1.")
 = Numbered
 #[
-  #revoke set text
-  #revoke set heading
+  #unset text
+  #unset heading
   = Plain
   Default text
 ]
 ```
 
-Like set rules, revoke rules can be made conditional with `{if}`: `{revoke raw if plain}`. They never switch off the built-in styling of an element: A heading stays bold and raw text stays monospaced after `{revoke heading}` and `{revoke raw}`.
+To reset only some properties, list them in parentheses. The other properties keep the values that earlier set rules gave them:
+
+```example
+#set text(fill: blue, size: 14pt)
+Blue and large
+
+#unset text(fill)
+Large
+
+#set text(fill: red)
+Red and large
+```
+
+Show-set rules that set properties of the element are switched off, too. Unset rules also work as show-set rules, for example to give headings the default text color while the rest of the document is blue: `{show heading: unset text(fill)}`. Like a revoke rule in a show-set rule, such a rule applies to the matched element itself and to its descendants, but only switches off the rules defined before it. Unset rules never switch off the built-in styling of an element: A heading stays bold after `{unset text}`. Like set rules, unset rules can be made conditional with `{if}`: `{unset text(fill) if plain}`.
+
+Unlike `{set}` and `{show}`, `unset` is not a reserved keyword. It only starts an unset rule when an identifier follows it on the same line, so you can still use `unset` as the name of a variable or function.

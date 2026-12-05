@@ -327,9 +327,9 @@ Within code blocks and expressions, new expressions can start without a leading 
   [`{revoke raw}`],
   [@reference:styling:revoke-rules[Styling]],
 
-  [Revoke-set rule],
-  [`{revoke set text}`],
-  [@reference:styling:revoke-rules[Styling]],
+  [Unset rule],
+  [`{unset text(fill)}`],
+  [@reference:styling:unset-rules[Styling]],
 
   [Context expression],
   [`{context text.lang}`],
