@@ -165,7 +165,7 @@ impl Module {
             }
             (None, None) => eco_format!("`{name}` is private in its module"),
         })
-        .with_hint("only the file that defines a private binding can use it")
+        .with_hint("remove `private` from its definition to export it")
     }
 
     /// Extract the module's content.

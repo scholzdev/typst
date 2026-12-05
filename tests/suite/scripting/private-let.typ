@@ -30,32 +30,32 @@
 
 --- private-let-import-item eval ---
 // Error: 32-38 `helper` is private in private.typ
-// Hint: 32-38 only the file that defines a private binding can use it
+// Hint: 32-38 remove `private` from its definition to export it
 #import "modules/private.typ": helper
 
 --- private-let-import-items eval ---
 // Error: 40-46 `secret` is private in private.typ
-// Hint: 40-46 only the file that defines a private binding can use it
+// Hint: 40-46 remove `private` from its definition to export it
 // Error: 48-53 `token` is private in private.typ
-// Hint: 48-53 only the file that defines a private binding can use it
+// Hint: 48-53 remove `private` from its definition to export it
 #import "modules/private.typ": double, secret, token
 
 --- private-let-import-renamed eval ---
 // Error: 32-37 `color` is private in private.typ
-// Hint: 32-37 only the file that defines a private binding can use it
+// Hint: 32-37 remove `private` from its definition to export it
 #import "modules/private.typ": color as c
 
 --- private-let-field eval ---
 #import "modules/private.typ" as m
 #test(m.double(1), 2)
 // Error: 4-10 `helper` is private in private.typ
-// Hint: 4-10 only the file that defines a private binding can use it
+// Hint: 4-10 remove `private` from its definition to export it
 #m.helper(1)
 
 --- private-let-nested-import eval ---
 #import "modules/private.typ" as m
 // Error: 12-14 `pb` is private in private.typ
-// Hint: 12-14 only the file that defines a private binding can use it
+// Hint: 12-14 remove `private` from its definition to export it
 #import m: pb
 
 --- private-let-same-file eval ---
