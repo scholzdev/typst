@@ -143,3 +143,47 @@
 --- datetime-constructor-string-and-components eval ---
 // Error: 2-33 a datetime string cannot be combined with single components
 #datetime("2026-12-04", year: 1)
+
+--- datetime-display-style eval ---
+#let d = datetime(year: 2026, month: 12, day: 6)
+#test(d.display(style: "short"), "06/12/2026")
+#test(d.display(style: "medium"), "6 Dec 2026")
+#test(d.display(style: "long"), "6th December 2026")
+#test(d.display(style: "full"), "Sunday, 6th December 2026")
+#test(d.display(style: "short", lang: "de"), "06.12.2026")
+#test(d.display(style: "medium", lang: "de"), "6. Dez. 2026")
+#test(d.display(style: "long", lang: "de"), "6. Dezember 2026")
+#test(d.display(style: "full", lang: "de"), "Sonntag, 6. Dezember 2026")
+
+--- datetime-display-parts eval ---
+#let d = datetime(year: 2026, month: 12, day: 6)
+#test(d.display(day: auto, month: "long", year: auto), "6 December 2026")
+#test(d.display(weekday: "short", day: auto, month: "short"), "Sun, 6 Dec")
+#test(d.display(day: "ordinal", month: "short"), "6th Dec")
+#test(d.display(day: auto, month: "numeric", year: auto), "6/12/2026")
+#test(d.display(day: auto, month: "long", year: auto, lang: "de"), "6. Dezember 2026")
+#test(d.display(weekday: "short", day: auto, month: "short", year: auto, lang: "de"), "So., 6. Dez. 2026")
+#test(d.display(day: auto, month: "numeric", year: auto, lang: "de"), "6.12.2026")
+#test(d.display(day: "ordinal", month: "short", lang: "de"), "6. Dez.")
+#test(d.display(day: "two-digit", month: "two-digit", year: "two-digit"), "06/12/26")
+
+--- datetime-display-lang-context paged empty ---
+#let d = datetime(year: 2026, month: 12, day: 6)
+#set text(lang: "de")
+#context test(d.display(style: "long"), "6. Dezember 2026")
+#context test(d.display(style: "long", lang: "en"), "6th December 2026")
+#test(datetime(year: 2026, month: 12, day: 6).display(), "2026-12-06")
+#set text(lang: "xx")
+#context test(d.display(style: "long"), "6th December 2026")
+
+--- datetime-display-pattern-and-style eval ---
+// Error: 2-74 cannot combine a pattern with `style` or date parts
+#datetime(year: 2026, month: 12, day: 6).display("[year]", style: "long")
+
+--- datetime-display-style-and-parts eval ---
+// Error: 2-75 cannot combine `style` with date parts, a style picks the parts itself
+#datetime(year: 2026, month: 12, day: 6).display(style: "long", day: auto)
+
+--- datetime-display-time-only eval ---
+// Error: 2-64 cannot display a date: the datetime has no date
+#datetime(hour: 1, minute: 2, second: 3).display(style: "long")

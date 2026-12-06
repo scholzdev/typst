@@ -3,6 +3,7 @@ use std::hash::Hash;
 use std::ops::{Add, Sub};
 
 use arrayvec::ArrayVec;
+use comemo::Tracked;
 use ecow::{EcoString, EcoVec, eco_format};
 use time::error::{Format, InvalidFormatDescription};
 use time::macros::format_description;
@@ -12,8 +13,9 @@ use crate::World;
 use crate::diag::{HintedStrResult, StrResult, bail};
 use crate::engine::Engine;
 use crate::foundations::{
-    Dict, Duration, Repr, Smart, Str, Value, cast, func, repr, scope, ty,
+    Cast, Context, Dict, Duration, Repr, Smart, Str, Value, cast, func, repr, scope, ty,
 };
+use crate::text::{Lang, TextElem};
 
 /// Represents a date, a time, or a combination of both.
 ///
@@ -97,9 +99,9 @@ use crate::foundations::{
 ///   - `padding`: Can be either `zero`, `space` or `none`. Specifies how the
 ///     month is padded.
 ///   - `repr`: Can be either `numerical`, `long` or `short`. Specifies if the
-///     month should be displayed as a number or a word. Unfortunately, when
-///     choosing the word representation, it can currently only display the
-///     English version. In the future, it is planned to support localization.
+///     month should be displayed as a number or a word. When
+///     choosing the word representation, only English is displayed. For
+///     localized names, use the named arguments of @datetime.display.
 /// - `day`: Displays the day of the datetime.
 ///   - `padding`: Can be either `zero`, `space` or `none`. Specifies how the
 ///     day is padded.
@@ -112,7 +114,8 @@ use crate::foundations::{
 /// - `weekday`: Displays the weekday of the date.
 ///   - `repr` Can be either `long`, `short`, `sunday` or `monday`. In the case
 ///     of `long` and `short`, the corresponding English name will be displayed
-///     (same as for the month, other languages are currently not supported). In
+///     (same as for the month; use the named arguments of @datetime.display for
+///     other languages). In
 ///     the case of `sunday` and `monday`, the numerical value will be displayed
 ///     (assuming Sunday and Monday as the first day of the week, respectively).
 ///   - `one_indexed`: Can be either `true` or `false`. Defines whether the
@@ -267,6 +270,7 @@ impl Datetime {
     }
 }
 
+#[expect(clippy::too_many_arguments)]
 #[scope]
 impl Datetime {
     /// Creates a new datetime.
@@ -446,13 +450,105 @@ impl Datetime {
     /// `[[year]-[month]-[day] [hour]:[minute]:[second]]`.
     ///
     /// See the @datetime:format[format syntax] for more information.
+    ///
+    /// # Localized dates
+    /// Instead of a pattern, you can pick which parts of the date to show
+    /// (`weekday`, `day`, `month`, `year`) or a preset `style`. The language
+    /// decides the order, separators and names. English and German are
+    /// supported; other languages fall back to English. The language is
+    /// `lang` if given, else the text language in @context[context], else
+    /// English. A pattern cannot be combined with `style` or the date parts,
+    /// and `style` cannot be combined with the date parts. These options show
+    /// the date only, never the time, and require a datetime with a date.
+    ///
+    /// ```example
+    /// #let d = datetime(year: 2026, month: 12, day: 6)
+    /// #d.display(day: auto, month: "long", year: auto) \
+    /// #d.display(weekday: "short", day: auto, month: "short") \
+    /// #d.display(style: "long") \
+    /// #d.display(style: "full", lang: "de")
+    /// ```
     #[func(since = "0.5.0")]
     pub fn display(
         &self,
+        context: Tracked<Context>,
         /// The format used to display the datetime.
         #[default]
         pattern: Smart<DisplayPattern>,
+        /// A preset: `{"short"}`, `{"medium"}`, `{"long"}` or `{"full"}`.
+        #[named]
+        style: Option<DateStyle>,
+        /// How to show the weekday: `{"long"}` or `{"short"}`.
+        #[named]
+        weekday: Option<WeekdayWidth>,
+        /// How to show the day: `{auto}` (numeric), `{"numeric"}`,
+        /// `{"two-digit"}` or `{"ordinal"}`.
+        #[named]
+        day: Option<Smart<DayWidth>>,
+        /// How to show the month: `{"long"}`, `{"short"}`, `{"numeric"}` or
+        /// `{"two-digit"}`.
+        #[named]
+        month: Option<MonthWidth>,
+        /// How to show the year: `{auto}` (full) or `{"two-digit"}`.
+        #[named]
+        year: Option<Smart<YearWidth>>,
+        /// The language of the names and the order. Defaults to the text
+        /// language in context.
+        #[named]
+        lang: Option<Lang>,
     ) -> StrResult<EcoString> {
+        let has_parts =
+            weekday.is_some() || day.is_some() || month.is_some() || year.is_some();
+        if style.is_some() || has_parts {
+            if !matches!(pattern, Smart::Auto) {
+                bail!("cannot combine a pattern with `style` or date parts");
+            }
+            if style.is_some() && has_parts {
+                bail!(
+                    "cannot combine `style` with date parts, a style picks the parts itself"
+                );
+            }
+            let date = match self {
+                Self::Date(date) => *date,
+                Self::Datetime(datetime) => datetime.date(),
+                Self::Time(_) => bail!("cannot display a date: the datetime has no date"),
+            };
+            let (weekday, day, month, year) = match style {
+                Some(DateStyle::Short) => (
+                    None,
+                    Some(DayWidth::TwoDigit),
+                    Some(MonthWidth::TwoDigit),
+                    Some(YearWidth::Full),
+                ),
+                Some(DateStyle::Medium) => (
+                    None,
+                    Some(DayWidth::Numeric),
+                    Some(MonthWidth::Short),
+                    Some(YearWidth::Full),
+                ),
+                Some(DateStyle::Long) => (
+                    None,
+                    Some(DayWidth::Ordinal),
+                    Some(MonthWidth::Long),
+                    Some(YearWidth::Full),
+                ),
+                Some(DateStyle::Full) => (
+                    Some(WeekdayWidth::Long),
+                    Some(DayWidth::Ordinal),
+                    Some(MonthWidth::Long),
+                    Some(YearWidth::Full),
+                ),
+                None => (
+                    weekday,
+                    day.map(|d| d.unwrap_or(DayWidth::Numeric)),
+                    month,
+                    year.map(|y| y.unwrap_or(YearWidth::Full)),
+                ),
+            };
+            let locale = Locale::resolve(lang, context);
+            return Ok(locale.format(date, weekday, day, month, year));
+        }
+
         let pat = |s| format_description::parse_borrowed::<2>(s).unwrap();
         let result = match pattern {
             Smart::Auto => match self {
@@ -700,4 +796,205 @@ cast! {
     self => self.0.into_value(),
     v: Duration => Self(v),
     hours: i64 => Self(time::Duration::hours(hours).into()),
+}
+
+/// A preset for displaying a date.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Cast)]
+pub enum DateStyle {
+    Short,
+    Medium,
+    Long,
+    Full,
+}
+
+/// How to show a weekday.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Cast)]
+pub enum WeekdayWidth {
+    Long,
+    Short,
+}
+
+/// How to show a day.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Cast)]
+pub enum DayWidth {
+    Numeric,
+    TwoDigit,
+    Ordinal,
+}
+
+/// How to show a month.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Cast)]
+pub enum MonthWidth {
+    Long,
+    Short,
+    Numeric,
+    TwoDigit,
+}
+
+/// How to show a year.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Cast)]
+pub enum YearWidth {
+    Full,
+    TwoDigit,
+}
+
+/// Names and layout rules of one language. To add a language, add an entry to
+/// `LOCALES`; the first entry (English) is the fallback.
+struct Locale {
+    code: &'static str,
+    months: [&'static str; 12],
+    months_short: [&'static str; 12],
+    weekdays: [&'static str; 7],
+    weekdays_short: [&'static str; 7],
+    /// Separator between numeric parts.
+    numeric_sep: &'static str,
+    /// Whether a day is followed by a period (unless the month is numeric).
+    day_dot: bool,
+    /// The ordinal form of a number.
+    ordinal: fn(i64) -> EcoString,
+}
+
+static LOCALES: [Locale; 2] = [
+    Locale {
+        code: "en",
+        months: [
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        ],
+        months_short: [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov",
+            "Dec",
+        ],
+        weekdays: [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday",
+            "Saturday",
+            "Sunday",
+        ],
+        weekdays_short: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+        numeric_sep: "/",
+        day_dot: false,
+        ordinal: |n| {
+            let suffix = match (n.unsigned_abs() % 100, n.unsigned_abs() % 10) {
+                (11..=13, _) => "th",
+                (_, 1) => "st",
+                (_, 2) => "nd",
+                (_, 3) => "rd",
+                _ => "th",
+            };
+            eco_format!("{n}{suffix}")
+        },
+    },
+    Locale {
+        code: "de",
+        months: [
+            "Januar",
+            "Februar",
+            "März",
+            "April",
+            "Mai",
+            "Juni",
+            "Juli",
+            "August",
+            "September",
+            "Oktober",
+            "November",
+            "Dezember",
+        ],
+        months_short: [
+            "Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sept.",
+            "Okt.", "Nov.", "Dez.",
+        ],
+        weekdays: [
+            "Montag",
+            "Dienstag",
+            "Mittwoch",
+            "Donnerstag",
+            "Freitag",
+            "Samstag",
+            "Sonntag",
+        ],
+        weekdays_short: ["Mo.", "Di.", "Mi.", "Do.", "Fr.", "Sa.", "So."],
+        numeric_sep: ".",
+        day_dot: true,
+        ordinal: |n| eco_format!("{n}."),
+    },
+];
+
+impl Locale {
+    /// The locale for `lang`, else the text language in context, else English.
+    fn resolve(lang: Option<Lang>, context: Tracked<Context>) -> &'static Locale {
+        let lang = lang
+            .or_else(|| context.styles().ok().map(|styles| styles.get(TextElem::lang)));
+        lang.and_then(|l| LOCALES.iter().find(|x| x.code == l.as_str()))
+            .unwrap_or(&LOCALES[0])
+    }
+
+    fn format(
+        &self,
+        date: time::Date,
+        weekday: Option<WeekdayWidth>,
+        day: Option<DayWidth>,
+        month: Option<MonthWidth>,
+        year: Option<YearWidth>,
+    ) -> EcoString {
+        let numeric_month =
+            matches!(month, Some(MonthWidth::Numeric | MonthWidth::TwoDigit));
+        let m = date.month() as usize - 1;
+        let mut parts: Vec<EcoString> = vec![];
+        if let Some(day) = day {
+            let d = date.day();
+            let mut s = match day {
+                DayWidth::Numeric => eco_format!("{d}"),
+                DayWidth::TwoDigit => eco_format!("{d:02}"),
+                DayWidth::Ordinal if self.day_dot => eco_format!("{d}"),
+                DayWidth::Ordinal => (self.ordinal)(d as i64),
+            };
+            if self.day_dot && !numeric_month {
+                s.push('.');
+            }
+            parts.push(s);
+        }
+        match month {
+            Some(MonthWidth::Long) => parts.push(self.months[m].into()),
+            Some(MonthWidth::Short) => parts.push(self.months_short[m].into()),
+            Some(MonthWidth::Numeric) => parts.push(eco_format!("{}", m + 1)),
+            Some(MonthWidth::TwoDigit) => parts.push(eco_format!("{:02}", m + 1)),
+            None => {}
+        }
+        match year {
+            Some(YearWidth::Full) => parts.push(eco_format!("{}", date.year())),
+            Some(YearWidth::TwoDigit) => {
+                parts.push(eco_format!("{:02}", date.year().rem_euclid(100)));
+            }
+            None => {}
+        }
+        let sep = if numeric_month { self.numeric_sep } else { " " };
+        let body = parts.join(sep);
+        let w = date.weekday().number_from_monday() as usize - 1;
+        let name = match weekday {
+            Some(WeekdayWidth::Long) => self.weekdays[w],
+            Some(WeekdayWidth::Short) => self.weekdays_short[w],
+            None => return body.into(),
+        };
+        if body.is_empty() { name.into() } else { eco_format!("{name}, {body}") }
+    }
+}
+
+/// The ordinal form of `n` in the language `lang` (else context, else English).
+pub fn ordinal(n: i64, lang: Option<Lang>, context: Tracked<Context>) -> EcoString {
+    (Locale::resolve(lang, context).ordinal)(n)
 }

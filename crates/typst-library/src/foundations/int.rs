@@ -2,14 +2,16 @@ use std::num::{
     IntErrorKind, NonZeroI64, NonZeroIsize, NonZeroU32, NonZeroU64, NonZeroUsize,
 };
 
+use comemo::Tracked;
 use ecow::{EcoString, eco_format};
 use smallvec::SmallVec;
 use typst_syntax::{Span, Spanned};
 
 use crate::diag::{At, HintedString, SourceResult, StrResult, bail, error};
 use crate::foundations::{
-    Base, Bytes, Cast, Decimal, Repr, Str, Value, cast, func, repr, scope, ty,
+    Base, Bytes, Cast, Context, Decimal, Repr, Str, Value, cast, func, repr, scope, ty,
 };
+use crate::text::Lang;
 
 /// An integer: a positive whole number, a negative whole number, or zero.
 ///
@@ -88,6 +90,27 @@ impl i64 {
     /// ```
     #[constant(title = "Minimum integer", since = "forever")]
     const MIN: i64 = i64::MIN;
+
+    /// Formats the integer as an ordinal number in a language: `{6}` becomes
+    /// `{"6th"}` in English and `{"6."}` in German. Other languages fall back
+    /// to English. The language is `lang` if given, else the text language in
+    /// @context[context], else English.
+    ///
+    /// ```example
+    /// #6.ordinal() \
+    /// #22.ordinal() \
+    /// #6.ordinal(lang: "de")
+    /// ```
+    #[func(since = "0.15.1")]
+    pub fn ordinal(
+        self,
+        context: Tracked<Context>,
+        /// The language of the ordinal.
+        #[named]
+        lang: Option<Lang>,
+    ) -> EcoString {
+        super::datetime::ordinal(self, lang, context)
+    }
 
     /// Converts a value to an integer. Raises an error if there is an attempt
     /// to parse an invalid string or produce an integer that doesn't fit into a
