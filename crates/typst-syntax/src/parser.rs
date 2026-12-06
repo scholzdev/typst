@@ -390,6 +390,9 @@ fn math_expr_prec(
         p.wrap(m, SyntaxKind::Math);
     }
 
+    // The last operator, to reject `a_b'_c` in the fork edition.
+    let mut last_op: Option<SyntaxKind> = None;
+
     // Parse infix and postfix operators. The general form of a parsed op looks
     // like: `MathAttach[ MathLetter("x"), Hat("^"), MathNumber("2") ]`.
     while !p.at_set(stop_set)
@@ -399,6 +402,8 @@ fn math_expr_prec(
         && prec >= min_prec
         && !(fork_operand && op_kind == SyntaxKind::MathPrimes)
     {
+        let before_op = last_op.replace(op_kind);
+
         // Prepare a chaining set for the attachment operators.
         let mut chain_set = if wrapper == SyntaxKind::MathAttach {
             // Hat can chain with Underscore, Underscore can chain with Hat, and
@@ -435,6 +440,19 @@ fn math_expr_prec(
         if !(op_kind == SyntaxKind::MathPrimes && p.at_set(stop_set)) {
             // Parse chained attachment operators as a single attachment.
             while p.at_set(chain_set) {
+                // A prime between two equal attachment operators is ambiguous.
+                if p.edition == Edition::Fork
+                    && op_kind == SyntaxKind::MathPrimes
+                    && before_op == Some(p.current())
+                {
+                    p.unexpected();
+                    p.hint("a prime between two attachments is ambiguous");
+                    p.hint(
+                        "add parentheses to the first attachment, as in `(a_b')_c`, \
+                         or to the prime, as in `a_(b')_c`",
+                    );
+                    break;
+                }
                 chain_set = chain_set.remove(p.current());
                 p.eat();
                 math_operand(p, wrapper, prec, chain_set);

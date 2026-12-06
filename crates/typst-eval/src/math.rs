@@ -57,7 +57,7 @@ impl Eval for ast::Math<'_> {
                 }
                 value => {
                     warn_if_func(vm, *expr, &value, next.copied());
-                    seq.push(value.display().spanned(span));
+                    seq.push(display(vm, value, span));
                 }
             }
         }
@@ -72,6 +72,21 @@ impl Eval for ast::MathLetter<'_> {
         let letter = SymbolElem::packed(self.get().clone());
         // Only the fork edition wraps letters in variables.
         Ok(if vm.edition == Edition::Fork { var(letter, self.span()) } else { letter })
+    }
+}
+
+/// Displays a value in math. In the fork edition, symbols that are a single
+/// letter (like `alpha`) are variables, operators are not.
+#[inline(never)]
+pub(crate) fn display(vm: &Vm, value: Value, span: Span) -> Content {
+    let is_letter = matches!(&value, Value::Symbol(sym)
+        if sym.get().chars().count() == 1
+            && sym.get().chars().all(char::is_alphabetic));
+    let content = value.display();
+    if vm.edition == Edition::Fork && is_letter {
+        var(content, span)
+    } else {
+        content.spanned(span)
     }
 }
 
@@ -308,7 +323,7 @@ impl ExprExt for ast::Expr<'_> {
     ) -> SourceResult<Content> {
         let value = self.eval(vm)?;
         warn_if_func(vm, *self, &value, next);
-        Ok(value.display().spanned(self.span()))
+        Ok(display(vm, value, self.span()))
     }
 }
 

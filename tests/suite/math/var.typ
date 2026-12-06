@@ -6,6 +6,11 @@
 #test(repr($1$.body), "[1]")
 #test(repr($+$.body), "[+]")
 #test(repr($"x"$.body), "[x]")
+// Single-letter symbols are wrapped, operators and other symbols are not.
+#test(repr($alpha$.body), "var(body: [α])")
+#test(repr($Gamma$.body), "var(body: [Γ])")
+#test(repr($sum$.body), "[∑]")
+#test(repr($arrow.r$.body), "[→]")
 
 --- math-var-outside-math eval ---
 // Outside of math, a variable is its body.

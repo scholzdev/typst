@@ -55,5 +55,18 @@ $ det^2 lim^2 sum^2 \
 --- fork-attach-fork-edition-layout paged ---
 // The cases that group differently in the fork edition.
 #set page(width: auto)
-$f_i(x), f_1', f'(x), 1/f_a(x), a_b'^c, n'!', a_1'_2^3$ \
+$f_i(x), f_1', f'(x), 1/f_a(x), a_b'^c, n'!', a_1'^3$ \
 $ f_i(x) / f_0(x) quad sin^2(x) / f_0(x) quad a_f(x) $
+
+--- fork-attach-prime-between-attachments eval ---
+// A prime between two equal attachment operators is ambiguous.
+// Error: 7-8 unexpected underscore
+// Hint: 7-8 a prime between two attachments is ambiguous
+// Hint: 7-8 add parentheses to the first attachment, as in `(a_b')_c`, or to the prime, as in `a_(b')_c`
+$ a_b'_c $
+// Error: 7-8 unexpected hat
+// Hint: 7-8 a prime between two attachments is ambiguous
+// Hint: 7-8 add parentheses to the first attachment, as in `(a_b')_c`, or to the prime, as in `a_(b')_c`
+$ a^b'^c $
+// Parentheses and different operators are fine.
+$a_(b')_c, a_b'^c$

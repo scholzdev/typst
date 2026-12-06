@@ -189,7 +189,9 @@ fn eval_math_call(vm: &mut Vm, math_call: ast::MathCall) -> SourceResult<Value> 
         }
         FieldCallee::NonFunc(callee_value, _) => {
             let parens = unparse_math_args(vm, math_args, callee)?;
-            Ok(Value::Content(callee_value.display().spanned(callee.span()) + parens))
+            Ok(Value::Content(
+                crate::math::display(vm, callee_value, callee.span()) + parens,
+            ))
         }
     }
 }
