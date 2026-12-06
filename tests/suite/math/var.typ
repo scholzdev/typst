@@ -41,3 +41,20 @@ $ x + z $
 // A variable in a box in math is plain text.
 #set page(width: auto)
 $ std.box(x) $
+
+--- math-var-typst-edition-plain-letters eval ---
+// @edition typst
+// The typst edition does not wrap letters, but `math.var` still exists.
+#test(repr($x$.body), "[x]")
+#test(repr($x + y$.body), "sequence([x], [ ], [+], [ ], [y])")
+#test(repr($var("x")$.body), "var(body: [x])")
+#let args(..body) = body
+// Error: 2-51 Assertion failed: "\"arguments([a])\"" != "arguments([a])"
+#test(repr($args(a)$.body.text), "arguments([a])")
+
+--- math-var-typst-edition-show-rule paged ---
+// @edition typst
+// An explicit variable can still be styled.
+#set page(width: auto)
+#show math.var: set text(fill: blue)
+$ x + var("y") $

@@ -289,8 +289,8 @@ pub struct ClassElem {
 
 /// A variable in math: a single letter or a longer name.
 ///
-/// Single letters in math are wrapped in this element automatically, so that
-/// you can style variables on their own. For instance, a show-set rule sets the
+/// In the fork edition, single letters in math are wrapped in this element
+/// automatically, so that you can style variables on their own. For instance, a show-set rule sets the
 /// font of all variables without changing strings, operators, or the equation
 /// number:
 ///

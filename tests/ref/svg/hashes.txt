@@ -1658,6 +1658,7 @@ f5d89dfc30cf7e33cf959d4af468c61e math-underover-parens
 fd9d92c229ad4ef36fd321c966d01fa7 math-var-show-rule
 02427fdd6e46cf1951b73d861f135e34 math-var-show-set
 a5e686bc7d02a620f9421855fe1c023e math-var-show-set-text-font
+69b16c7507d44431dfa948b9c579d377 math-var-typst-edition-show-rule
 5dbe2d70ed1478a19227e7ac0e64e57b math-vec-align
 35f7b7be9edb2b6ec2efc44523939231 math-vec-align-explicit-alternating
 aa59ea2f481c4e4aeb7d54c656c863c1 math-vec-delim-class

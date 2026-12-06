@@ -7,7 +7,7 @@ use typst_library::math::{
 };
 use typst_library::text::{SpaceElem, TextElem};
 use typst_syntax::ast::{self, AstNode};
-use typst_syntax::{Span, SyntaxKind};
+use typst_syntax::{Edition, Span, SyntaxKind};
 
 use crate::{Eval, Vm};
 
@@ -68,8 +68,10 @@ impl Eval for ast::Math<'_> {
 impl Eval for ast::MathLetter<'_> {
     type Output = Content;
 
-    fn eval(self, _: &mut Vm) -> SourceResult<Self::Output> {
-        Ok(var(SymbolElem::packed(self.get().clone()), self.span()))
+    fn eval(self, vm: &mut Vm) -> SourceResult<Self::Output> {
+        let letter = SymbolElem::packed(self.get().clone());
+        // Only the fork edition wraps letters in variables.
+        Ok(if vm.edition == Edition::Fork { var(letter, self.span()) } else { letter })
     }
 }
 
