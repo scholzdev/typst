@@ -562,4 +562,5 @@ See @rest and @rest[Stage].
 + #table[A] <table>
 
 // Error: 1-7 cannot reference table directly, try putting it into a figure
+// Hint: 1-7 you can render a reference to it with a `show ref` rule that uses `it.element`
 @table

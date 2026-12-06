@@ -97,3 +97,16 @@ Text seen on #ref(<text>, form: "page", supplement: "Page").
 // Error: 6-7 unexpected less-than operator
 // Error: 7-8 unexpected greater-than operator
 #ref(<>)
+
+--- ref-not-referenceable paged ---
+#box[A] <box>
+
+// Error: 1-5 cannot reference box
+// Hint: 1-5 you can render a reference to it with a `show ref` rule that uses `it.element`
+@box
+
+--- ref-not-referenceable-show-ref paged ---
+#show ref: it => if it.element.func() == box [Box] else { it }
+#box[A] <box>
+
+@box

@@ -330,6 +330,10 @@ impl Packed<RefElem> {
                     eco_format!("cannot reference {}", elem.func().name())
                 }
             })
+            .hint(eco_format!(
+                "you can render a reference to it with a `show ref` rule \
+                 that uses `it.element`"
+            ))
             .at(span)?;
 
         let numbering = refable
