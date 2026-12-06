@@ -15,6 +15,17 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use same_file::is_same_file;
 use typst_library::diag::StrResult;
 
+/// What changed in the file system.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Changes {
+    /// The listed paths changed, and nothing else did. Paths of directories
+    /// stand for everything below them.
+    Paths(Vec<PathBuf>),
+    /// Something changed, but it cannot be told what. Consider everything
+    /// changed.
+    Unknown,
+}
+
 /// Watches file system activity.
 pub struct Watcher {
     /// The output file. We ignore any events for it.
@@ -117,8 +128,8 @@ impl Watcher {
         Ok(())
     }
 
-    /// Wait until there is a change to a watched path.
-    pub fn wait(&mut self) -> StrResult<()> {
+    /// Wait until there is a change to a watched path and report what changed.
+    pub fn wait(&mut self) -> StrResult<Changes> {
         loop {
             // Wait for an initial event. If there are missing files, we need to
             // poll those regularly to check whether they are created, so we
@@ -136,6 +147,8 @@ impl Watcher {
             // watched until a certain point, to hinder a barrage of events from
             // preventing recompilations.
             let mut relevant = false;
+            let mut changed = FxHashSet::default();
+            let mut unknown = false;
             let batch_start = Instant::now();
             for event in first
                 .into_iter()
@@ -181,12 +194,31 @@ impl Watcher {
                 }
 
                 relevant = true;
+
+                // Only events that name the affected paths and are not
+                // rescan requests can be attributed to those paths.
+                if matches!(event.kind, notify::EventKind::Any)
+                    || event.need_rescan()
+                    || event.paths.is_empty()
+                {
+                    unknown = true;
+                }
+                changed.extend(event.paths);
             }
 
             // If we found a relevant event or if any of the missing files now
             // exists, stop waiting.
-            if relevant || self.missing.iter().any(|path| path.exists()) {
-                return Ok(());
+            if relevant {
+                return Ok(if unknown {
+                    Changes::Unknown
+                } else {
+                    Changes::Paths(changed.into_iter().collect())
+                });
+            }
+
+            // A missing file appeared, which produces no event.
+            if self.missing.iter().any(|path| path.exists()) {
+                return Ok(Changes::Unknown);
             }
         }
     }

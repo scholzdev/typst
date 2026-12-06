@@ -71,10 +71,10 @@ pub fn watch(command: &'static WatchCommand) -> HintedStrResult<()> {
         watcher.update(world.dependencies())?;
 
         // Wait until anything relevant happens.
-        watcher.wait()?;
+        let changes = watcher.wait()?;
 
-        // Reset all dependencies.
-        world.reset();
+        // Reload the dependencies that changed.
+        world.reset_changed(&changes);
 
         // Recompile.
         timer.record(&mut world, |world| compile_once(world, &mut config))??;

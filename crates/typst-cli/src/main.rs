@@ -46,7 +46,13 @@ thread_local! {
 
 /// The parsed command line arguments.
 static ARGS: LazyLock<CliArguments> = LazyLock::new(|| {
-    CliArguments::try_parse().unwrap_or_else(|error| {
+    // Unit tests must not parse the arguments of the test harness.
+    let args: Vec<_> = if cfg!(test) {
+        ["typst", "compile", "-", "-"].map(Into::into).into()
+    } else {
+        std::env::args_os().collect()
+    };
+    CliArguments::try_parse_from(args).unwrap_or_else(|error| {
         if error.kind() == ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand {
             crate::greet::greet();
         }

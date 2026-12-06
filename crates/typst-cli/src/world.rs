@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 use std::{error, fmt};
 
 use ecow::{EcoString, eco_format};
+use same_file::is_same_file;
 use typst::diag::{FileError, FileResult};
 use typst::foundations::{Bytes, Datetime, Dict, Duration, IntoValue, Repr};
 use typst::syntax::{
@@ -17,6 +18,7 @@ use typst_kit::diagnostics::DiagnosticWorld;
 use typst_kit::files::{FileLoader, FileStore, FsRoot};
 use typst_kit::fonts::FontStore;
 use typst_kit::packages::SystemPackages;
+use typst_kit::watcher::Changes;
 
 use crate::args::{Feature, Input, ProcessArgs, WarnKind, WorldArgs};
 
@@ -136,6 +138,25 @@ impl SystemWorld {
     /// Reset the compilation state in preparation of a new compilation.
     pub fn reset(&mut self) {
         self.files.reset();
+        self.now.reset();
+    }
+
+    /// Like [`reset()`](Self::reset), but only reloads the files affected by
+    /// the given changes. Falls back to a full reset if they are unknown.
+    pub fn reset_changed(&mut self, changes: &Changes) {
+        match changes {
+            Changes::Unknown => self.files.reset(),
+            Changes::Paths(paths) => self.files.reset_unchanged(|loader, id| {
+                // Files that can't be resolved can't be told apart from the
+                // changed ones.
+                loader.resolve(id).map_or(true, |path| {
+                    paths.iter().any(|changed| {
+                        path.starts_with(changed)
+                            || is_same_file(&path, changed).unwrap_or(false)
+                    })
+                })
+            }),
+        }
         self.now.reset();
     }
 
@@ -394,5 +415,95 @@ impl From<Feature> for typst::Feature {
             Feature::Bundle => typst::Feature::Bundle,
             Feature::A11yExtras => typst::Feature::A11yExtras,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use clap::Parser;
+    use tempfile::TempDir;
+
+    use super::*;
+    use crate::args::WatchCommand;
+
+    /// A world on a temporary project with the files `main.typ`, `a.typ`,
+    /// `b.typ` and `data.txt`, all of which were requested once.
+    fn setup() -> (TempDir, SystemWorld) {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["main.typ", "a.typ", "b.typ", "data.txt"] {
+            fs::write(dir.path().join(name), "old").unwrap();
+        }
+        let main = dir.path().join("main.typ");
+        let command: &'static WatchCommand = Box::leak(Box::new(
+            WatchCommand::try_parse_from(["watch", main.to_str().unwrap()]).unwrap(),
+        ));
+        let world = SystemWorld::new(
+            Some(&command.args.input),
+            &command.args.world,
+            &command.args.process,
+        )
+        .unwrap();
+        for name in ["main.typ", "a.typ", "b.typ"] {
+            assert_eq!(world.source(id(name)).unwrap().text(), "old");
+        }
+        assert_eq!(world.file(id("data.txt")).unwrap().as_slice(), b"old");
+        (dir, world)
+    }
+
+    fn id(name: &str) -> FileId {
+        RootedPath::new(VirtualRoot::Project, VirtualPath::new(name).unwrap()).intern()
+    }
+
+    /// Overwrites all files and resets according to `changes`.
+    fn edit_all_and_reset(world: &mut SystemWorld, changes: Changes) {
+        for name in ["main.typ", "a.typ", "b.typ", "data.txt"] {
+            fs::write(world.root().join(name), "new").unwrap();
+        }
+        world.reset_changed(&changes);
+    }
+
+    #[test]
+    fn test_reset_changed_reloads_only_changed_files() {
+        let (_dir, mut world) = setup();
+        let b = world.root().join("b.typ");
+        edit_all_and_reset(&mut world, Changes::Paths(vec![b]));
+
+        // Unchanged files are served from the cache, i.e. were not re-read.
+        assert_eq!(world.source(id("a.typ")).unwrap().text(), "old");
+        assert_eq!(world.source(world.main()).unwrap().text(), "old");
+        assert_eq!(world.file(id("data.txt")).unwrap().as_slice(), b"old");
+        // The changed file is re-read.
+        assert_eq!(world.source(id("b.typ")).unwrap().text(), "new");
+    }
+
+    #[test]
+    fn test_reset_changed_reloads_data_files_and_aliased_paths() {
+        let (dir, mut world) = setup();
+        // The unresolved path of the temporary directory can differ from the
+        // canonical project root (e.g. `/var` vs. `/private/var` on macOS).
+        let data = dir.path().join("data.txt");
+        edit_all_and_reset(&mut world, Changes::Paths(vec![data]));
+        assert_eq!(world.file(id("data.txt")).unwrap().as_slice(), b"new");
+        assert_eq!(world.source(id("a.typ")).unwrap().text(), "old");
+    }
+
+    #[test]
+    fn test_reset_changed_reloads_below_changed_directory() {
+        let (_dir, mut world) = setup();
+        let root = world.root().to_path_buf();
+        edit_all_and_reset(&mut world, Changes::Paths(vec![root]));
+        assert_eq!(world.source(id("a.typ")).unwrap().text(), "new");
+    }
+
+    #[test]
+    fn test_reset_changed_unknown_resets_everything() {
+        let (_dir, mut world) = setup();
+        edit_all_and_reset(&mut world, Changes::Unknown);
+        for name in ["main.typ", "a.typ", "b.typ"] {
+            assert_eq!(world.source(id(name)).unwrap().text(), "new");
+        }
+        assert_eq!(world.file(id("data.txt")).unwrap().as_slice(), b"new");
     }
 }

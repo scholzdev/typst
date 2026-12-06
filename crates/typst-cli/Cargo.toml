@@ -44,6 +44,7 @@ color-print = { workspace = true }
 comemo = { workspace = true }
 dirs = { workspace = true }
 ecow = { workspace = true }
+same-file = { workspace = true }
 fs_extra = { workspace = true }
 open = { workspace = true }
 parking_lot = { workspace = true }

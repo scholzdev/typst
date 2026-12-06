@@ -33,7 +33,14 @@ use {crate::packages::SystemPackages, typst_syntax::VirtualRoot};
 #[derive(Default)]
 pub struct FileStore<L> {
     loader: L,
-    slots: Mutex<FxHashMap<FileId, FileSlot>>,
+    slots: Mutex<FxHashMap<FileId, Entry>>,
+}
+
+/// A slot and whether it was requested since the last reset.
+#[derive(Default)]
+struct Entry {
+    slot: FileSlot,
+    used: bool,
 }
 
 impl<L> FileStore<L>
@@ -91,7 +98,7 @@ where
             .slots
             .get_mut()
             .iter()
-            .filter(|(_, slot)| slot.accessed())
+            .filter(|(_, entry)| entry.used && entry.slot.accessed())
             .map(|(&id, _)| id);
         (&self.loader, iter)
     }
@@ -108,8 +115,27 @@ where
     /// performance.
     pub fn reset(&mut self) {
         #[expect(clippy::iter_over_hash_type, reason = "order does not matter")]
-        for slot in self.slots.get_mut().values_mut() {
-            slot.reset();
+        for entry in self.slots.get_mut().values_mut() {
+            entry.slot.reset();
+            entry.used = false;
+        }
+    }
+
+    /// Like [`reset()`](Self::reset), but keeps the loaded data of the files
+    /// that were requested since the last reset and for which `changed`
+    /// returns false.
+    ///
+    /// Files that were not requested since the last reset and files whose
+    /// loading failed are always reset: the former are not being watched by
+    /// the caller and could have changed unnoticed.
+    pub fn reset_unchanged(&mut self, mut changed: impl FnMut(&L, FileId) -> bool) {
+        let loader = &self.loader;
+        #[expect(clippy::iter_over_hash_type, reason = "order does not matter")]
+        for (&id, entry) in self.slots.get_mut().iter_mut() {
+            if !entry.used || entry.slot.failed() || changed(loader, id) {
+                entry.slot.reset();
+            }
+            entry.used = false;
         }
     }
 
@@ -119,7 +145,9 @@ where
         F: FnOnce(&mut FileSlot) -> FileResult<T>,
     {
         let mut map = self.slots.lock();
-        f(map.entry(id).or_default())
+        let entry = map.entry(id).or_default();
+        entry.used = true;
+        f(&mut entry.slot)
     }
 }
 
@@ -160,6 +188,11 @@ impl FileSlot {
     /// Whether the slot has been accessed in any way since the last reset.
     fn accessed(&self) -> bool {
         !matches!(self, Self::Empty(_))
+    }
+
+    /// Whether loading the file failed.
+    fn failed(&self) -> bool {
+        matches!(self, Self::Loaded(Err(_), _) | Self::Parsed(Err(_), _))
     }
 
     /// Resets the slot to its empty state.
@@ -390,6 +423,29 @@ mod tests {
         a_file.must_be(A_TEXT);
         a_source.must_be(A_TEXT);
         assert!(std::ptr::eq(a_file.as_slice().as_ptr(), a_source.text().as_ptr()));
+    }
+
+    /// Check that only changed files are reloaded when resetting selectively.
+    #[test]
+    fn test_file_store_reset_unchanged() {
+        let mut store = FileStore::new(TestLoader(1));
+        let a = store.source(id("a.typ")).unwrap();
+        store.source(id("d.typ")).must_be("1");
+        store.loader_mut().0 = 5;
+        store.reset_unchanged(|_, i| i == id("d.typ"));
+        // The unchanged file is served from the cache, the changed one reloaded.
+        let a2 = store.source(id("a.typ")).unwrap();
+        assert!(std::ptr::eq(a.text().as_ptr(), a2.text().as_ptr()));
+        store.source(id("d.typ")).must_be("5");
+
+        // A file not requested in between is reset even if reported unchanged.
+        store.loader_mut().0 = 7;
+        store.reset_unchanged(|_, _| false);
+        store.source(id("a.typ")).must_be(A_TEXT);
+        store.reset_unchanged(|_, _| false);
+        store.source(id("d.typ")).must_be("7");
+        let (_, iter) = store.dependencies();
+        assert_eq!(iter.count(), 1);
     }
 
     /// Check that resetting reloads files.
