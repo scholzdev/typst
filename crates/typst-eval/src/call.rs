@@ -7,8 +7,8 @@ use typst_library::diag::{
 use typst_library::engine::{Engine, Sink, Traced};
 use typst_library::foundations::{
     Arg, Args, Binding, BindingAccess, Capturer, Closure, ClosureNode, Content, Context,
-    CustomElem, Func, NativeElement, Pattern, Scope, Scopes, SequenceElem, StyleChain,
-    SymbolElem, Type, Value,
+    CustomElem, Func, NativeElement, Pattern, Repr, Scope, Scopes, SequenceElem,
+    StyleChain, SymbolElem, Type, Value,
 };
 use typst_library::introspection::Introspector;
 use typst_library::math::LrElem;
@@ -1029,11 +1029,11 @@ pub fn eval_closure(
                         let value = match binding {
                             PosBinding::Named => {
                                 by_name.get_or_insert(ident);
-                                named_hinted(&mut args, &ident, hint, styles)?
+                                named_hinted(&mut args, &ident, hint, styles, p)?
                                     .unwrap_or_default()
                             }
                             PosBinding::Keyword { optional } => {
-                                match named_hinted(&mut args, &ident, hint, styles)? {
+                                match named_hinted(&mut args, &ident, hint, styles, p)? {
                                     Some(value) => value,
                                     None if optional => Value::None,
                                     None => return Err(missing_named(&args, &ident)),
@@ -1041,17 +1041,22 @@ pub fn eval_closure(
                             }
                             PosBinding::Optional if !has_positional(&args) => Value::None,
                             PosBinding::Optional => {
-                                expect_hinted(&mut args, &ident, hint, styles)?
+                                expect_hinted(&mut args, &ident, hint, styles, p)?
                             }
                             PosBinding::Required => {
-                                expect_hinted(&mut args, &ident, hint, styles)?
+                                expect_hinted(&mut args, &ident, hint, styles, p)?
                             }
                         };
                         vm.define(ident, value);
                     }
                     pattern => {
-                        let value =
-                            expect_hinted(&mut args, "pattern parameter", hint, styles)?;
+                        let value = expect_hinted(
+                            &mut args,
+                            "pattern parameter",
+                            hint,
+                            styles,
+                            p,
+                        )?;
                         crate::destructure(&mut vm, pattern, value)?;
                     }
                 }
@@ -1065,7 +1070,7 @@ pub fn eval_closure(
             ast::Param::Named(named) => {
                 let name = named.name();
                 let default = defaults.next().unwrap();
-                let value = named_hinted(&mut args, &name, hint, styles)?;
+                let value = named_hinted(&mut args, &name, hint, styles, p)?;
                 vm.define(name, value.unwrap_or_else(|| default.clone()));
             }
         }
@@ -1241,10 +1246,16 @@ fn named_hinted(
     name: &str,
     hint: Option<&Pattern>,
     styles: Option<StyleChain>,
+    param: ast::Param,
 ) -> SourceResult<Option<Value>> {
     let Some(hint) = hint else { return args.named(name) };
     args.named::<Spanned<Value>>(name)?
-        .map(|arg| hint.cast(arg.v, styles).at(arg.span))
+        .map(|arg| {
+            let found = matches!(hint, Pattern::Value(_)).then(|| arg.v.ty());
+            hint.cast(arg.v, styles)
+                .at(arg.span)
+                .map_err(|errors| hint_value_as_type(errors, name, hint, found, param))
+        })
         .transpose()
 }
 
@@ -1254,10 +1265,51 @@ fn expect_hinted(
     what: &str,
     hint: Option<&Pattern>,
     styles: Option<StyleChain>,
+    param: ast::Param,
 ) -> SourceResult<Value> {
     let Some(hint) = hint else { return args.expect(what) };
     let arg = args.expect::<Spanned<Value>>(what)?;
-    hint.cast(arg.v, styles).at(arg.span)
+    let found = matches!(hint, Pattern::Value(_)).then(|| arg.v.ty());
+    hint.cast(arg.v, styles)
+        .at(arg.span)
+        .map_err(|errors| hint_value_as_type(errors, what, hint, found, param))
+}
+
+/// Explains a rejected argument of a parameter whose declared type is a plain
+/// value like `none`. In the fork edition, `logo: none` declares the type
+/// `none` and does not give a default as in the `typst` edition.
+#[cold]
+#[inline(never)]
+fn hint_value_as_type(
+    mut errors: EcoVec<SourceDiagnostic>,
+    name: &str,
+    hint: &Pattern,
+    found: Option<Type>,
+    param: ast::Param,
+) -> EcoVec<SourceDiagnostic> {
+    let (Pattern::Value(value), Some(found)) = (hint, found) else { return errors };
+    let Some(expr) = param.hint() else { return errors };
+    let value_ty = value.ty();
+    let lit = value.repr();
+    let ty = if matches!(value, Value::None) { "none" } else { value_ty.short_name() };
+    let declared = if found == value_ty {
+        eco_format!("{name}: {ty} = {lit}")
+    } else {
+        eco_format!("{name}: {} | {ty} = {lit}", found.short_name())
+    };
+    for error in errors.make_mut() {
+        error.spanned_hint(
+            eco_format!(
+                "`{lit}` is declared as the type of `{name}` here, it is not a default"
+            ),
+            expr.span(),
+        );
+        error.hint(eco_format!("to give `{name}` a default, write `{name} = {lit}`"));
+        error.hint(eco_format!(
+            "to also accept other values, declare the type: `{declared}`"
+        ));
+    }
+    errors
 }
 
 /// A visitor that determines which variables to capture for a closure.
