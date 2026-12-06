@@ -2002,6 +2002,14 @@ babfcecd3008c0a99772ac42fa44fdc3 repeat-unboxed
 fb7c520dc070e623e39f8224b22dc4c2 revoke-builtin-heading
 c3df140b3aa1d72e973517b4d5e87868 revoke-builtin-in-show-rule
 015d80d9dafc34132c861b577f56de49 revoke-builtin-raw
+cd0bec3653af19f2fd4585d3ecb4962f revoke-rule-before
+abd5c24cb4e662e6072b0075e9331ed5 revoke-rule-compose
+85b5b3b4f06613a32a977f95df4d4b03 revoke-rule-in-show-rule
+c27b450683208c452b4bb7d80fb51b72 revoke-rule-inactive
+739280c6061e86b17b5319abb05cd5a4 revoke-rule-regex
+f3c1485ab9a72780094e00e1b90e55dd revoke-rule-set
+cdd563192a30552269e1325332cf589e revoke-rule-show
+da7bb730c2183d7e696783265b9fde4f revoke-rule-show-func
 2c7f2b3633c479244ff21d27e156a83c revoke-show
 226ad1c1d88e87e9123141cc0ef67fbd revoke-show-builtin
 93ab8ac004db0ffc5e7f932e3a453eaa revoke-show-condition

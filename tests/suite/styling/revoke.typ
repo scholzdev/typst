@@ -199,3 +199,92 @@ _default_
 --- revoke-builtin-missing-keyword eval ---
 // Error: 17 expected keyword `builtin`
 #revoke raw with
+
+--- revoke-rule-show paged ---
+// Revoking a captured show rule leaves other rules for the same selector.
+#let red = show strong: set text(red)
+#show strong: it => underline(it)
+#[
+  #show: red
+  *red and underlined*
+  #[
+    #revoke red
+    *only underlined*
+  ]
+  *red and underlined*
+]
+*underlined*
+
+--- revoke-rule-show-func paged ---
+// A captured transformation.
+#let box-it = show emph: it => box(stroke: 1pt, inset: 2pt, it)
+#show: box-it
+_boxed_
+#revoke box-it
+_plain_
+
+--- revoke-rule-set paged ---
+// A captured set rule is removed alone, other set rules for the field stay.
+#set text(fill: blue)
+#let green = set text(fill: green)
+#[
+  #show: green
+  green
+  #set text(size: 14pt)
+  #revoke green
+  blue but big
+]
+
+--- revoke-rule-before paged ---
+// Rules applied after the revoke rule still apply.
+#let r = show strong: set text(red)
+#revoke r
+#show: r
+*red*
+
+--- revoke-rule-regex paged ---
+#let r = show "foo": "bar"
+#show: r
+foo
+#revoke r
+foo
+
+--- revoke-rule-inactive paged ---
+// Revoking a rule that is not active does nothing.
+#let r = show strong: set text(red)
+#revoke r
+*default*
+
+--- revoke-rule-compose paged ---
+// A rule value works together with revoke and unset.
+#let r = show heading: set text(red)
+#show: r
+#set heading(numbering: "1.")
+= Red
+#[
+  #unset heading
+  #revoke r
+  = Plain
+]
+
+--- revoke-rule-in-show-rule paged ---
+// Revoke a captured rule inside of matching elements.
+#let r = show underline: set text(red)
+#show: r
+#show link: it => { revoke r; it }
+#underline[red] and #link("https://typst.org")[#underline[default]]
+
+--- revoke-rule-without-selector eval ---
+// Error: 10-24 a show rule without a selector cannot be used as a value
+// Hint: 10-24 write `show: ..` directly in the scope it should apply to
+#let r = show: it => it
+
+--- revoke-rule-builtin eval ---
+#let r = show strong: set text(red)
+// Error: 9-10 `with builtin` requires an element function or `where` selector
+#revoke r with builtin
+
+--- revoke-rule-typst-edition eval ---
+// @edition typst
+// Error: 10-23 set is only allowed directly in code and content blocks
+#let r = set text(red)

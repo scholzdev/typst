@@ -348,11 +348,16 @@ impl CustomType {
     /// An unset rule for the field hides the set rules further out. All custom
     /// types share one property, so the rule's type and field decide this.
     pub fn resolve(&self, index: usize, styles: StyleChain) -> Value {
+        let mut revoked = Vec::new();
         styles
             .entries()
             .map_while(|style| match &**style {
                 Style::Revoke(revoke) if revoke.unsets_custom(self, index) => None,
-                style => Some(style.property()),
+                Style::Revoke(revoke) => {
+                    revoke.collect_rule(&mut revoked);
+                    Some(None)
+                }
+                style => Some(style.property().filter(|p| !p.is_revoked(&revoked))),
             })
             .flatten()
             .filter_map(|property| property.get(CustomElem::property)?.as_ref())

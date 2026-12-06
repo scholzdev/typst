@@ -1,7 +1,9 @@
 use std::any::{Any, TypeId};
 use std::fmt::{self, Debug, Formatter};
 use std::hash::{Hash, Hasher};
+use std::num::NonZeroU32;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::{mem, ptr};
 
 use comemo::Tracked;
@@ -110,6 +112,28 @@ impl Styles {
             }
         }
         self
+    }
+
+    /// Marks the properties and recipes as stemming from the captured rule
+    /// with the given identity, so that `revoke` can target exactly them.
+    pub fn with_rule(mut self, rule: RuleId) -> Self {
+        for entry in self.0.make_mut() {
+            match &mut **entry {
+                Style::Property(property) => property.rule = Some(rule),
+                Style::Recipe(recipe) => recipe.rule = Some(rule),
+                _ => {}
+            }
+        }
+        self
+    }
+
+    /// The identity of the captured rule these styles stem from, if any.
+    pub fn rule(&self) -> Option<RuleId> {
+        self.0.iter().find_map(|entry| match &**entry {
+            Style::Property(property) => property.rule,
+            Style::Recipe(recipe) => recipe.rule,
+            _ => None,
+        })
     }
 
     /// Marks the styles as being allowed to be lifted up to the page level.
@@ -285,6 +309,7 @@ impl Style {
                 RevokeTarget::Show(_) => None,
                 RevokeTarget::Unset { elem, .. } => Some(elem),
                 RevokeTarget::UnsetCustom { .. } => Some(CustomElem::ELEM),
+                RevokeTarget::Rule(_) => None,
             },
             Style::Revocation(_) | Style::Ancestor(..) => None,
         }
@@ -365,6 +390,8 @@ pub struct Property {
     liftable: bool,
     /// Whether the property was applied outside of any show rule.
     outside: bool,
+    /// The identity of the captured rule the property stems from, if any.
+    rule: Option<RuleId>,
 }
 
 impl Property {
@@ -381,7 +408,13 @@ impl Property {
             span: Span::detached(),
             liftable: false,
             outside: false,
+            rule: None,
         }
+    }
+
+    /// Whether a revoke rule for a rule from the list disables this property.
+    pub fn is_revoked(&self, revoked: &[RuleId]) -> bool {
+        self.rule.is_some_and(|rule| revoked.contains(&rule))
     }
 
     /// Whether this property is the given one.
@@ -514,6 +547,8 @@ pub struct Recipe {
     /// Relevant properties of the kind of construct the style originated from
     /// and where it was applied.
     outside: bool,
+    /// The identity of the rule, if it was captured as a value.
+    rule: Option<RuleId>,
 }
 
 impl Recipe {
@@ -523,7 +558,13 @@ impl Recipe {
         transform: Transformation,
         span: Span,
     ) -> Self {
-        Self { selector, transform, span, outside: false }
+        Self {
+            selector,
+            transform,
+            span,
+            outside: false,
+            rule: None,
+        }
     }
 
     /// The recipe's selector.
@@ -585,6 +626,26 @@ impl Debug for Recipe {
     }
 }
 
+/// Identifies a rule that was captured as a value, so that `revoke` can remove
+/// exactly that rule.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub struct RuleId(NonZeroU32);
+
+impl RuleId {
+    /// Creates a fresh identity.
+    pub fn new() -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(1);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        Self(NonZeroU32::new(id).expect("too many captured rules"))
+    }
+}
+
+impl Default for RuleId {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Identifies a show rule recipe from the top of the chain.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 pub struct RecipeIndex(pub usize);
@@ -621,6 +682,9 @@ pub enum RevokeTarget {
     /// type: for the fields with the given indices, or for all fields if there
     /// are none.
     UnsetCustom { ty: CustomType, fields: Option<SmallBitSet> },
+    /// Exactly the show or set rule that was captured as a value with this
+    /// identity.
+    Rule(RuleId),
 }
 
 impl Revoke {
@@ -665,7 +729,22 @@ impl Revoke {
     pub fn show_selector(&self) -> Option<&Selector> {
         match &self.target {
             RevokeTarget::Show(selector) => Some(selector),
-            RevokeTarget::Unset { .. } | RevokeTarget::UnsetCustom { .. } => None,
+            RevokeTarget::Unset { .. }
+            | RevokeTarget::UnsetCustom { .. }
+            | RevokeTarget::Rule(_) => None,
+        }
+    }
+
+    /// Whether this revokes exactly the given captured show rule.
+    pub fn revokes_recipe(&self, recipe: &Recipe) -> bool {
+        matches!(&self.target, RevokeTarget::Rule(id) if recipe.rule == Some(*id))
+    }
+
+    /// Adds the identity of the captured rule this revokes to the list.
+    #[inline(never)]
+    pub fn collect_rule(&self, revoked: &mut Vec<RuleId>) {
+        if let RevokeTarget::Rule(id) = &self.target {
+            revoked.push(*id);
         }
     }
 
@@ -680,7 +759,9 @@ impl Revoke {
             RevokeTarget::Unset { elem: unset, fields } => {
                 *unset == elem && covers_field(fields, id.into())
             }
-            RevokeTarget::Show(_) | RevokeTarget::UnsetCustom { .. } => false,
+            RevokeTarget::Show(_)
+            | RevokeTarget::UnsetCustom { .. }
+            | RevokeTarget::Rule(_) => false,
         }
     }
 
@@ -691,13 +772,18 @@ impl Revoke {
             RevokeTarget::UnsetCustom { ty: unset, fields } => {
                 unset == ty && covers_field(fields, index)
             }
-            RevokeTarget::Show(_) | RevokeTarget::Unset { .. } => false,
+            RevokeTarget::Show(_)
+            | RevokeTarget::Unset { .. }
+            | RevokeTarget::Rule(_) => false,
         }
     }
 
     /// Whether this disables the given property from further out, for both
     /// native elements and custom types.
     pub fn unsets_property(&self, property: &Property) -> bool {
+        if let RevokeTarget::Rule(id) = &self.target {
+            return property.rule == Some(*id);
+        }
         match property.get(CustomElem::property) {
             Some(Some(custom)) => self.unsets_custom(&custom.ty, custom.field),
             _ => self.unsets(property.elem, property.id),
@@ -715,6 +801,7 @@ impl Debug for Revoke {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         match &self.target {
             RevokeTarget::Show(selector) => write!(f, "Revoke({selector:?})"),
+            RevokeTarget::Rule(id) => write!(f, "Revoke({id:?})"),
             RevokeTarget::Unset { elem, fields } => {
                 let names = fields.as_ref().map(|fields| {
                     (0..=u8::MAX)
@@ -779,6 +866,7 @@ cast! {
     Transformation,
     content: Content => Self::Content(content),
     func: Func => Self::Func(func),
+    styles: Styles => Self::Style(styles),
 }
 
 /// A chain of styles, similar to a linked list.
@@ -910,10 +998,15 @@ impl<'a> StyleChain<'a> {
     /// Iterate over all values for the given property in the chain, up to
     /// the innermost `revoke set` rule for the element.
     fn properties(self, func: Element, id: u8) -> impl Iterator<Item = &'a Block> {
+        let mut revoked = Vec::new();
         self.entries()
             .map_while(move |style| match &**style {
                 Style::Revoke(revoke) if revoke.unsets(func, id) => None,
-                style => Some(style.property()),
+                Style::Revoke(revoke) => {
+                    revoke.collect_rule(&mut revoked);
+                    Some(None)
+                }
+                style => Some(style.property().filter(|p| !p.is_revoked(&revoked))),
             })
             .flatten()
             .filter(move |property| property.is(func, id))

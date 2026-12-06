@@ -150,6 +150,19 @@ Like set rules, revoke rules can be made conditional with `{if}`: `{revoke raw i
 `proportional`
 ```
 
+A selector switches off all matching rules. To switch off exactly one rule instead, capture it as a value by writing a set or show rule where an expression is expected, for example in a `{let}` binding. Apply the value with `{show: rule}` and switch it off again with `{revoke rule}`. Other rules for the same selector or property stay active. Revoking a rule that is not active does nothing. Show rules without a selector cannot be captured. This only works in the fork edition.
+
+```example
+#let red = show strong: set text(red)
+#show strong: it => underline(it)
+#show: red
+*red, underlined* \
+#[
+  #revoke red
+  *only underlined*
+]
+```
+
 = Unset rules <unset-rules>
 An _unset rule_ is the counterpart of a set rule: It switches off the earlier set rules for an element, so that its properties fall back to their default values for the rest of the current block or file. It consists of the `unset` keyword followed by an element function or a @reference:scripting:custom-types[custom type]. Set rules after the unset rule apply as usual.
 

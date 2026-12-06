@@ -541,9 +541,11 @@ fn verdict<'a>(
 
         // Skip recipes that an inner revoke rule disables for this element.
         if revokes.iter().any(|revoke| {
-            revoke.show_selector().is_some_and(|selector| {
-                revoke.covers(index()) && selector.matches(elem, Some(styles))
-            })
+            revoke.covers(index())
+                && (revoke.revokes_recipe(recipe)
+                    || revoke
+                        .show_selector()
+                        .is_some_and(|selector| selector.matches(elem, Some(styles))))
         }) {
             continue;
         }
@@ -1528,6 +1530,13 @@ fn find_regex_match_in_str<'a>(
         else {
             continue;
         };
+
+        // Skip a rule that an inner revoke rule removes by identity.
+        if revokes.iter().any(|revoke| {
+            revoke.revokes_recipe(recipe) && revoke.covers(RecipeIndex(*depth - (r - 1)))
+        }) {
+            continue;
+        }
 
         // Skip matches that an inner revoke rule disables for the matched
         // text. We subtract 1 from r because we already incremented it.

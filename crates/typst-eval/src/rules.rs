@@ -4,7 +4,7 @@ use typst_library::diag::{
     error, warning,
 };
 use typst_library::foundations::{
-    CustomType, Element, EnumType, Func, Recipe, Revoke, RevokeTarget, Selector,
+    CustomType, Element, EnumType, Func, Recipe, Revoke, RevokeTarget, RuleId, Selector,
     ShowableSelector, Style, StyleChain, Styles, Transformation, Value,
 };
 use typst_library::layout::{BlockElem, PageElem};
@@ -102,6 +102,30 @@ impl Eval for ast::ShowRule<'_> {
     }
 }
 
+/// Evaluates a set rule that is not a statement of a block to a value that
+/// holds the rule. Apply it with `show: rule`, remove it with `revoke rule`.
+#[inline(never)]
+pub(crate) fn set_value(vm: &mut Vm, set: ast::SetRule) -> SourceResult<Value> {
+    let styles = set.eval(vm)?;
+    Ok(Value::Styles(styles.with_rule(RuleId::new())))
+}
+
+/// Evaluates a show rule that is not a statement of a block to a value that
+/// holds the rule. Apply it with `show: rule`, remove it with `revoke rule`.
+#[inline(never)]
+pub(crate) fn show_value(vm: &mut Vm, show: ast::ShowRule) -> SourceResult<Value> {
+    let recipe = show.eval(vm)?;
+    if recipe.selector().is_none() {
+        bail!(
+            show.span(),
+            "a show rule without a selector cannot be used as a value";
+            hint: "write `show: ..` directly in the scope it should apply to";
+        );
+    }
+    let styles = Styles::from(Style::from(recipe));
+    Ok(Value::Styles(styles.with_rule(RuleId::new())))
+}
+
 impl Eval for ast::RevokeRule<'_> {
     type Output = Styles;
 
@@ -113,8 +137,21 @@ impl Eval for ast::RevokeRule<'_> {
         }
 
         let expr = self.selector();
-        let selector = expr
-            .eval(vm)?
+        let value = expr.eval(vm)?;
+        if let Value::Styles(styles) = &value {
+            if self.builtin() {
+                bail!(
+                    expr.span(),
+                    "`with builtin` requires an element function or `where` selector"
+                );
+            }
+            // A rule that was never active or whose condition failed has no
+            // identity, so there is nothing to revoke.
+            return Ok(styles.rule().map_or_else(Styles::new, |id| {
+                Style::from(Revoke::new(RevokeTarget::Rule(id), self.span())).into()
+            }));
+        }
+        let selector = value
             .cast::<ShowableSelector>()
             .map_err(|err| hint_if_shadowed_std(vm, &expr, err))
             .at(expr.span())?;

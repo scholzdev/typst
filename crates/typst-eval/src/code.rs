@@ -9,12 +9,13 @@ use typst_library::foundations::{
 };
 use typst_library::introspection::{Counter, State};
 use typst_syntax::ast::{self, AstNode};
-use typst_syntax::{DiagSpan, Span, SubRange};
+use typst_syntax::{DiagSpan, Edition, Span, SubRange};
 use typst_utils::singleton;
 
 use crate::call::{FieldCallee, call_func, eval_field_callee};
 use crate::custom::Declared;
 use crate::hoist::{Hoister, hint_later_definition};
+use crate::rules;
 use crate::{
     CapturesVisitor, Eval, FlowEvent, Vm, is_dict_mutating_method, is_mutating_method,
 };
@@ -182,6 +183,8 @@ impl Eval for ast::Expr<'_> {
             Self::TypeDef(v) => v.eval(vm),
             Self::EnumDef(v) => v.eval(vm),
             Self::DestructAssignment(v) => v.eval(vm),
+            Self::SetRule(v) if vm.edition == Edition::Fork => rules::set_value(vm, v),
+            Self::ShowRule(v) if vm.edition == Edition::Fork => rules::show_value(vm, v),
             Self::SetRule(_) => bail!(forbidden("set")),
             Self::ShowRule(_) => bail!(forbidden("show")),
             Self::RevokeRule(_) => bail!(forbidden("revoke")),
