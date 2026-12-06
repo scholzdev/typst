@@ -149,12 +149,30 @@ Each arm has the form `{pattern => body}`, and arms are separated by commas. A p
 
 - a literal such as `{1}`, `{-2.5}`, `{"text"}`, `{1em}`, `{true}`, `{none}`, or `{auto}`, which fits a value equal to it under `{==}`,
 - a path of field accesses such as `{limits.low}` or `{art.info}`, which is evaluated and fits a value equal to it under `{==}`,
+- an inclusive range of two such literals or paths, such as `{1..=3}` or `{"a"..="f"}`, which fits a value that lies between them under `{<=}`, including both ends. A value that cannot be compared with the bounds, like a string for numeric bounds, doesn't fit. The bounds must be literals or paths, not names or other expressions.
 - an identifier, which fits any value and binds it to that name,
 - the placeholder `{_}`, which fits any value without binding it,
 - an array or dictionary pattern with the same syntax as in @reference:scripting:bindings[destructuring], whose parts are again patterns,
 - a path followed by parenthesized patterns, such as `{shape.circle(r)}` or `{point(x, y)}`, which fits an instance of that @reference:scripting:enums[variant] or @reference:scripting:custom-types[custom type] and destructures its fields,
+- the name of a native element function followed by named patterns for its fields, such as `{heading(level: 1, body: b)}` or `{list.item(body: b)}`, which fits content of that element and matches the given fields. Fields without a pattern are ignored, and `{..}` is allowed but not `{..rest}`. A field that the content doesn't have doesn't fit, which includes fields you can set but haven't, outside of @reference:context[context]. Naming a field the element doesn't have is an error.
 - an identifier or `{_}` followed by `{is}` and a @reference:scripting:type-hints[type pattern], such as `{n is int}`, which fits if the value matches the type pattern,
 - several patterns joined with `|`, which fits if any of them fits. All alternatives must bind the same names.
+
+```example
+#let grade(n) = match n {
+  90..=100 => [A],
+  80..=89 => [B],
+  _ => [C or below],
+}
+#grade(85), #grade(100), #grade(12)
+
+#show heading: it => match it {
+  heading(level: 1, body: b) => smallcaps(b),
+  _ => it,
+}
+= Title
+== Subtitle
+```
 
 An identifier in a pattern always introduces a new binding, even if a variable of that name already exists. To compare against a variable, write a path to it, such as `{config.mode}`, or use a guard: an arm can have an `{if}` condition after its pattern, which must also hold for the arm to be chosen. The guard can use the bindings of its pattern.
 

@@ -266,9 +266,9 @@ impl Arms<'_> {
             ast::Pattern::Normal(path @ ast::Expr::FieldAccess(_)) => {
                 self.path(path, guarded, false)?;
             }
-            // Literals and destructuring patterns never match a variant.
+            // Literals, ranges and destructuring patterns never match a variant.
             ast::Pattern::Normal(expr) if is_literal(expr) => {}
-            ast::Pattern::Destructuring(_) => {}
+            ast::Pattern::Destructuring(_) | ast::Pattern::Range(_) => {}
             // A name or `_` matches every value, and any other expression,
             // like a function call, could yield a variant.
             ast::Pattern::Normal(_) | ast::Pattern::Placeholder(_) => {

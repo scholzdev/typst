@@ -1585,6 +1585,10 @@ impl<'a> CapturesVisitor<'a> {
             ast::Pattern::Normal(ast::Expr::FieldAccess(access)) => {
                 self.visit(access.to_untyped());
             }
+            ast::Pattern::Range(range) => {
+                self.visit(range.start().to_untyped());
+                self.visit(range.end().to_untyped());
+            }
             ast::Pattern::Normal(_) | ast::Pattern::Placeholder(_) => {}
         }
     }

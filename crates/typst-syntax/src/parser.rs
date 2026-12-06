@@ -2277,8 +2277,14 @@ fn pattern_leaf<'s>(
         return;
     }
 
+    let range = mode == PatternMode::Match
+        && p.at(SyntaxKind::Dots)
+        && p.lexer.clone().next().0 == SyntaxKind::Eq;
     let node = &mut p[m];
     match node.cast::<ast::Expr>() {
+        Some(ast::Expr::Ident(_)) if range => {
+            node.expected("literal or constant path as range start");
+        }
         Some(ast::Expr::Ident(_)) => {
             if !seen.insert(text) {
                 node.convert_to_error(eco_format!(
@@ -2292,6 +2298,37 @@ fn pattern_leaf<'s>(
                 && (is_literal_pattern(expr) || is_constant_path(expr)) => {}
         _ => node.expected("pattern"),
     }
+
+    if range {
+        range_pattern(p, m);
+    }
+}
+
+/// Parses the rest of an inclusive range pattern like `1..=3` after its lower
+/// bound, which starts at the marker.
+#[inline(never)]
+fn range_pattern(p: &mut Parser, m: Marker) {
+    p.assert(SyntaxKind::Dots);
+    p.assert(SyntaxKind::Eq);
+
+    let end = p.marker();
+    if p.eat_if(SyntaxKind::Minus) {
+        code_expr_prec(p, true, 0);
+        p.wrap(end, SyntaxKind::Unary);
+    } else if p.at_set(set::PATTERN_LEAF) {
+        code_expr_prec(p, true, 0);
+    } else {
+        p.expected("range end");
+        p.wrap(m, SyntaxKind::RangePattern);
+        return;
+    }
+
+    let node = &mut p[end];
+    match node.cast::<ast::Expr>() {
+        Some(expr) if is_literal_pattern(expr) || is_constant_path(expr) => {}
+        _ => node.expected("literal or constant path as range end"),
+    }
+    p.wrap(m, SyntaxKind::RangePattern);
 }
 
 /// Parses a pattern that destructures an instance of a type with fields, like

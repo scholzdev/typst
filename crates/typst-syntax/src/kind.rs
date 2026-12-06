@@ -372,6 +372,8 @@ pub enum SyntaxKind {
     /// A pattern that destructures an instance of a type with fields:
     /// `form.circle(r)`.
     ConstructorPattern,
+    /// An inclusive range of literals a match arm compares with: `1..=3`.
+    RangePattern,
     /// A type hint: `: int`, or `is int` in a match arm.
     TypeHint,
     /// An optional type, short for a union with `none`: `int?`.
@@ -669,6 +671,7 @@ impl SyntaxKind {
             Self::OrPattern => "or-pattern",
             Self::TypedPattern => "typed pattern",
             Self::ConstructorPattern => "constructor pattern",
+            Self::RangePattern => "range pattern",
             Self::TypeHint => "type hint",
             Self::OptionalType => "optional type",
             Self::FuncType => "function type",
@@ -904,6 +907,7 @@ impl SyntaxKind {
             Self::OrPattern => Known(Code),
             Self::TypedPattern => Known(Code),
             Self::ConstructorPattern => Known(Code),
+            Self::RangePattern => Known(Code),
             Self::TypeHint => Known(Code),
             Self::OptionalType => Known(Code),
             Self::FuncType => Known(Code),

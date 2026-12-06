@@ -831,7 +831,9 @@ fn covers_none(expr: ast::Expr) -> bool {
 /// Whether a match arm's pattern matches only values that are not `none`.
 fn excludes_none(pattern: ast::Pattern) -> bool {
     match pattern {
-        ast::Pattern::Destructuring(_) | ast::Pattern::Constructor(_) => true,
+        ast::Pattern::Destructuring(_)
+        | ast::Pattern::Constructor(_)
+        | ast::Pattern::Range(_) => true,
         ast::Pattern::Typed(typed) => !covers_none(typed.hint()),
         ast::Pattern::Normal(expr) => is_literal(expr),
         ast::Pattern::Parenthesized(paren) => excludes_none(paren.pattern()),

@@ -313,3 +313,140 @@
 // Error: 10-11 the character `|` is not valid in code
 // Error: 11 expected semicolon or line break
 #let x = | 1
+
+--- match-range-int eval ---
+#let f(v) = match v {
+  1..=3 => "low",
+  4..=6 | 10..=12 => "mid",
+  -5..=-1 => "negative",
+  _ => "other",
+}
+#test(f(1), "low")
+#test(f(2), "low")
+#test(f(3), "low")
+#test(f(4), "mid")
+#test(f(11), "mid")
+#test(f(7), "other")
+#test(f(-5), "negative")
+#test(f(-1), "negative")
+#test(f(0), "other")
+
+--- match-range-float eval ---
+#let f(v) = match v {
+  0.5..=1.5 => "in",
+  _ => "out",
+}
+#test(f(0.5), "in")
+#test(f(1.0), "in")
+#test(f(1.5), "in")
+#test(f(1), "in")
+#test(f(0.4), "out")
+#test(f(1.6), "out")
+#test(f(2), "out")
+
+--- match-range-binds-and-guard eval ---
+#test(match 5 { 1..=9 if false => "guard", 1..=9 => "range" }, "range")
+#test(match (3, 4) { (1..=3, y) => y, _ => none }, 4)
+#test(match 5 { (1..=9) => "paren", _ => "other" }, "paren")
+
+--- match-range-str eval ---
+#let f(v) = match v {
+  "b"..="d" => "in",
+  _ => "out",
+}
+#test(f("b"), "in")
+#test(f("c"), "in")
+#test(f("d"), "in")
+#test(f("a"), "out")
+#test(f("e"), "out")
+
+--- match-range-constant-path eval ---
+#let limits = (low: 1, high: 3)
+#let f(v) = match v {
+  limits.low..=limits.high => "in",
+  _ => "out",
+}
+#test(f(2), "in")
+#test(f(4), "out")
+
+--- match-range-incomparable-subject eval ---
+// A value that cannot be ordered against the bounds does not match.
+#let f(v) = match v {
+  1..=3 => "range",
+  _ => "other",
+}
+#test(f("2"), "other")
+#test(f(none), "other")
+#test(f(()), "other")
+#test(f([2]), "other")
+#test(f(float.nan), "other")
+
+--- match-range-non-literal-start eval ---
+#let x = 1
+// Error: 12-13 expected literal or constant path as range start, found identifier
+#match 2 { x..=3 => 2 }
+
+--- match-range-non-literal-end eval ---
+#let x = 3
+// Error: 16-17 expected literal or constant path as range end, found identifier
+#match 2 { 1..=x => 2 }
+
+--- match-range-missing-end eval ---
+// Error: 16 expected range end
+#match 2 { 1..= => 2 }
+
+--- match-element-heading eval ---
+#let f(it) = match it {
+  heading(level: 1, body: b) => ("h1", b),
+  heading(level: l) if l > 2 => ("deep", l),
+  heading(level: _) => ("h", none),
+  _ => ("other", none),
+}
+#test(f(heading(level: 1)[A]), ("h1", [A]))
+#test(f(heading(level: 3)[B]), ("deep", 3))
+#test(f(heading(level: 2)[B]), ("h", none))
+#test(f(heading(level: 2)[B]).first(), "h")
+#test(f(emph[A]), ("other", none))
+#test(f(1), ("other", none))
+#test(f(none), ("other", none))
+
+--- match-element-list-item eval ---
+#let f(it) = match it {
+  list.item(body: b) => b,
+  _ => none,
+}
+#test(f(list.item[A]), [A])
+#test(f(enum.item[A]), none)
+#test(f([A]), none)
+
+--- match-element-no-fields eval ---
+// Fields not listed are ignored, and `..` is allowed.
+#test(match heading(level: 2)[A] { heading() => 1, _ => 0 }, 1)
+#test(match heading(level: 2)[A] { heading(..) => 1, _ => 0 }, 1)
+#test(match emph[A] { heading(..) => 1, _ => 0 }, 0)
+
+--- match-element-field-nested-pattern eval ---
+#test(match heading(level: 2)[A] { heading(level: 1 | 2) => 1, _ => 0 }, 1)
+#test(match heading(level: 3)[A] { heading(level: 1 | 2) => 1, _ => 0 }, 0)
+#test(match heading(level: 3)[A] { heading(level: 1..=2) => 1, _ => 0 }, 0)
+#test(match heading(level: 2)[A] { heading(level: 1..=2) => 1, _ => 0 }, 1)
+
+--- match-element-unset-field paged empty ---
+// A field that is not set only matches in a context that provides it.
+#assert.eq(match heading[A] { heading(level: _) => 1, _ => 0 }, 1)
+#assert.eq(match heading[A] { heading(level: l) => 1, _ => 0 }, 0)
+#context assert.eq(match heading[A] { heading(level: l) => l, _ => 0 }, auto)
+
+--- match-element-positional-error eval ---
+// Error: 22-23 an element pattern only has named fields
+// Hint: 22-23 write `heading(field: pattern)` instead
+#match [A] { heading(b) => 1, _ => 0 }
+
+--- match-element-unknown-field eval ---
+// Error: 22-26 heading does not have field `levl`
+// Hint: 22-26 see the documentation of `heading` for its fields
+#match [A] { heading(levl: 1) => 1, _ => 0 }
+
+--- match-element-sink-binding-error eval ---
+// Error: 22-28 cannot bind the remaining fields of an element
+#match [A] { heading(..rest) => 1, _ => 0 }

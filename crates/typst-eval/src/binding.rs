@@ -4,8 +4,8 @@ use typst_library::diag::{
     At, HintedString, SourceDiagnostic, SourceResult, bail, error,
 };
 use typst_library::foundations::{
-    Array, Content, CustomElem, CustomType, Dict, FieldAccessError, Pattern, Repr, Value,
-    custom_field_id, ops, repr,
+    Array, Content, CustomElem, CustomType, Dict, Element, FieldAccessError, Pattern,
+    Repr, Value, custom_field_id, ops, repr,
 };
 use typst_syntax::ast::{self, AstNode};
 
@@ -226,8 +226,24 @@ fn collect<'a>(
         ast::Pattern::Constructor(constructor) => {
             return collect_constructor(vm, constructor, value, leaves, out);
         }
+        ast::Pattern::Range(range) => return collect_range(vm, range, &value),
     }
     Ok(Ok(()))
+}
+
+/// Tests a value against an inclusive range pattern like `1..=3`. A value that
+/// cannot be ordered against the bounds does not fit.
+#[inline(never)]
+fn collect_range(
+    vm: &mut Vm,
+    range: ast::RangePattern,
+    value: &Value,
+) -> SourceResult<Fit> {
+    let start = range.start().eval(vm)?;
+    let end = range.end().eval(vm)?;
+    let fits = ops::compare(&start, value).is_ok_and(|ord| ord.is_le())
+        && ops::compare(value, &end).is_ok_and(|ord| ord.is_le());
+    Ok(if fits { Ok(()) } else { Err(error!(range.span(), "value does not match")) })
 }
 
 /// Collects the bindings of a constructor pattern like `form.circle(r)`. A
@@ -247,6 +263,9 @@ fn collect_constructor<'a>(
     let path = pattern.path();
     let ty = match &path.eval(vm)? {
         Value::Type(ty) if let Some(custom) = ty.to_custom() => custom.clone(),
+        Value::Func(func) if let Some(elem) = func.to_element() => {
+            return collect_element(vm, pattern, elem, value, leaves, out);
+        }
         other => return Err(not_a_constructor(path, other)),
     };
     let (items, sink) = constructor_items(&ty, pattern.fields())?;
@@ -287,6 +306,68 @@ fn collect_constructor<'a>(
             }
         }
         out.push((expr, Value::Dict(rest)));
+    }
+
+    Ok(Ok(()))
+}
+
+/// Collects the bindings of a constructor pattern for a native element, like
+/// `heading(level: 1, body: b)`. A value fits if it is content of that element
+/// whose fields fit the named patterns. Fields without a pattern are ignored,
+/// and content that lacks a listed field does not fit.
+#[inline(never)]
+fn collect_element<'a>(
+    vm: &mut Vm,
+    pattern: ast::ConstructorPattern<'a>,
+    elem: Element,
+    value: Value,
+    leaves: Leaves,
+    out: &mut Bindings<'a>,
+) -> SourceResult<Fit> {
+    let mut items = Vec::new();
+    for item in pattern.fields().items() {
+        match item {
+            ast::DestructuringItem::Named(named) => {
+                let name = named.name();
+                if name.as_str() != "label" && elem.field_id(&name).is_none() {
+                    bail!(
+                        name.span(), "{} does not have field `{}`", elem.name(), name.get();
+                        hint: "see the documentation of `{}` for its fields", elem.name()
+                    );
+                }
+                items.push((name, named.pattern()));
+            }
+            ast::DestructuringItem::Pattern(pattern) => bail!(
+                pattern.span(), "an element pattern only has named fields";
+                hint: "write `{}(field: pattern)` instead", elem.name()
+            ),
+            ast::DestructuringItem::Spread(spread) if spread.sink_expr().is_some() => {
+                bail!(spread.span(), "cannot bind the remaining fields of an element")
+            }
+            ast::DestructuringItem::Spread(_) => {}
+        }
+    }
+
+    let content = match &value {
+        Value::Content(content) if content.elem() == elem => content,
+        _ => return Ok(Err(error!(pattern.span(), "value does not match"))),
+    };
+
+    let styles = vm.context.styles().ok();
+    for (name, item) in items {
+        if matches!(item, ast::Pattern::Placeholder(_)) {
+            continue;
+        }
+        let field = match name.as_str() {
+            "label" => content.get_by_name("label"),
+            _ => content.get(elem.field_id(&name).unwrap(), styles),
+        };
+        let Ok(v) = field else {
+            return Ok(Err(error!(name.span(), "value does not match")));
+        };
+        if let Err(diag) = collect(vm, item, v, leaves, out)? {
+            return Ok(Err(diag));
+        }
     }
 
     Ok(Ok(()))

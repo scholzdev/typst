@@ -2487,6 +2487,8 @@ pub enum Pattern<'a> {
     /// A pattern that destructures an instance of a type with fields:
     /// `form.circle(r)`.
     Constructor(ConstructorPattern<'a>),
+    /// An inclusive range of literals in a match arm: `1..=3`.
+    Range(RangePattern<'a>),
 }
 
 impl<'a> AstNode<'a> for Pattern<'a> {
@@ -2500,6 +2502,7 @@ impl<'a> AstNode<'a> for Pattern<'a> {
             SyntaxKind::ConstructorPattern => {
                 Some(Self::Constructor(ConstructorPattern(node)))
             }
+            SyntaxKind::RangePattern => Some(Self::Range(RangePattern(node))),
             _ => node.cast().map(Self::Normal),
         }
     }
@@ -2513,6 +2516,7 @@ impl<'a> AstNode<'a> for Pattern<'a> {
             Self::Or(v) => v.to_untyped(),
             Self::Typed(v) => v.to_untyped(),
             Self::Constructor(v) => v.to_untyped(),
+            Self::Range(v) => v.to_untyped(),
         }
     }
 
@@ -2603,6 +2607,23 @@ impl<'a> ConstructorPattern<'a> {
 
     /// The patterns for the fields: `(r)`.
     pub fn fields(self) -> Destructuring<'a> {
+        self.0.cast_last()
+    }
+}
+
+node! {
+    /// An inclusive range of literals in a match arm: `1..=3`.
+    struct RangePattern
+}
+
+impl<'a> RangePattern<'a> {
+    /// The lower bound: `1`.
+    pub fn start(self) -> Expr<'a> {
+        self.0.cast_first()
+    }
+
+    /// The upper bound: `3`.
+    pub fn end(self) -> Expr<'a> {
         self.0.cast_last()
     }
 }

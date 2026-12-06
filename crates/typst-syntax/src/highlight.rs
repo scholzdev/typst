@@ -328,6 +328,7 @@ pub fn highlight(node: &LinkedNode) -> Option<Tag> {
         SyntaxKind::OrPattern => None,
         SyntaxKind::TypedPattern => None,
         SyntaxKind::ConstructorPattern => None,
+        SyntaxKind::RangePattern => None,
         SyntaxKind::TypeDef => None,
         SyntaxKind::EnumDef => None,
         SyntaxKind::EnumVariants => None,

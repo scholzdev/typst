@@ -88,6 +88,12 @@ impl<'a> PrettyPrinter<'a> {
             Pattern::Or(o) => self.convert_or_pattern(ctx, o),
             Pattern::Typed(t) => self.convert_typed_pattern(ctx, t),
             Pattern::Constructor(c) => self.convert_constructor_pattern(ctx, c),
+            Pattern::Range(r) => {
+                let ctx = ctx.suppress_breaks();
+                self.convert_expr(ctx, r.start())
+                    + self.arena.text("..=")
+                    + self.convert_expr(ctx, r.end())
+            }
         }
     }
 

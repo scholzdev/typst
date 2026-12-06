@@ -88,6 +88,15 @@ fn match_path_patterns() {
 }
 
 #[test]
+fn match_range_patterns() {
+    check(
+        80,
+        "#let f(x)=match x{1..=3=>1,-2..=-1|5..=6=>2,_=>3}",
+        "#let f(x) = match x { 1..=3 => 1, -2..=-1 | 5..=6 => 2, _ => 3 }\n",
+    );
+}
+
+#[test]
 fn match_keeps_comments() {
     let input = "\
 #let f(x) = match x { // first
