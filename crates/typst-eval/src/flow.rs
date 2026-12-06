@@ -301,7 +301,13 @@ impl Eval for ast::TryExpr<'_> {
         let depth = vm.scopes.scopes.len();
         let flow = vm.flow.clone();
         vm.try_depth += 1;
+        // Recursion through `try` uses a lot of stack between function calls,
+        // so check for stack space here too. Stacker is broken on WASM.
+        #[cfg(target_arch = "wasm32")]
         let body = self.body().eval(vm);
+        #[cfg(not(target_arch = "wasm32"))]
+        let body =
+            stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || self.body().eval(vm));
         vm.try_depth -= 1;
         let output = match body {
             Err(errors) if errors.iter().all(|error| !error.uncatchable) => {
