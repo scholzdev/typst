@@ -137,8 +137,9 @@ attributes are currently defined:
 - `eval`: Runs scripting tests that don't generate any output.
 - `paged`: Tests paged output: `render`, `pdf`, `svg`
 - `html`: Tests HTML output against a reference HTML file.
-- `pdf`: Tests the PDF output specifically. The `pdf` stage is currently the
-  only fallible output, due to tagged PDF.
+- `pdf`: Tests the PDF output specifically. The `pdf` and `render` stages are
+  fallible: PDF due to tagged PDF, and render because a raster image is only
+  decoded when its pixels are needed, which can fail.
 - `pdftags`: Tests the output of the PDF tag tree.
 - `pdfstandard({standard})`: Sets the PDF standard used for testing PDFs and the
   PDF tag tree.

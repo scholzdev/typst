@@ -1970,12 +1970,9 @@ fn declared_type(p: &mut Parser, pattern: Marker) -> bool {
     if p.at(SyntaxKind::Is) {
         let m = p.marker();
         type_hint(p, SyntaxKind::Is, false);
-        let hint = match p.edition {
-            Edition::Fork => "declare it with a colon instead, as in `x: int`",
-            Edition::Typst => "only the fork edition can declare types, as in `x: int`",
-        };
+        // `is` only lexes as a keyword in the fork edition.
         p[m].convert_to_error("`is` cannot declare a type");
-        p[m].hint(hint);
+        p[m].hint("declare it with a colon instead, as in `x: int`");
         return false;
     }
 
