@@ -374,3 +374,16 @@
 // Error: 2-15 missing argument: age
 // Hint: 2-15 pass it by name, as in `age: ..`
 #person("Ada")
+
+--- custom-type-body-bare-field eval ---
+// Error: 37-41 unknown variable `size`
+// Hint: 37-41 `size` is a field of `note`, not a variable
+// Hint: 37-41 read it from the instance, as in `it.size`
+#type note(size: length?) { let s = size }
+
+--- record-body-bare-field eval ---
+// Error: 54-58 unknown variable `name`
+// Hint: 54-58 `name` is a field of `person`, not a variable
+// Hint: 54-58 read it from the record a method takes, as in `p.name`
+#record person(name: str) { let label(_ p: person) = name }
+#person(name: "A").label()

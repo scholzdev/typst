@@ -138,6 +138,31 @@ pub fn hint_later_definition(
     let Some(mut node) = source.find(ident.span()) else { return error };
 
     while let Some(parent) = node.parent().cloned() {
+        if let Some(def) = parent.cast::<ast::TypeDef>()
+            && node.kind() == SyntaxKind::CodeBlock
+            && def.params().children().any(|param| match param {
+                ast::Param::Pos(pattern) => {
+                    pattern.bindings().iter().any(|name| name.get() == ident.get())
+                }
+                ast::Param::Named(named) => named.name().get() == ident.get(),
+                ast::Param::Spread(_) => false,
+            })
+        {
+            error.hint(eco_format!(
+                "`{}` is a field of `{}`, not a variable",
+                ident.get(),
+                def.name().get(),
+            ));
+            error.hint(if def.is_record() {
+                eco_format!(
+                    "read it from the record a method takes, as in `p.{}`",
+                    ident.get()
+                )
+            } else {
+                eco_format!("read it from the instance, as in `it.{}`", ident.get())
+            });
+            return error;
+        }
         if matches!(parent.kind(), SyntaxKind::Code | SyntaxKind::Markup) {
             let mut sibling = node.next_sibling();
             while let Some(next) = sibling {
