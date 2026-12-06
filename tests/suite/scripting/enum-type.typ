@@ -268,6 +268,10 @@
 // Hint: 19-33 only the instances of variants with fields are content
 #enum art(info) { show: it => it }
 
+--- enum-len eval ---
+#enum level(low, mid, high)
+#test(level.len(), 3)
+
 --- enum-type-body-variant-name eval ---
 // Error: 23-27 a binding in the body of an enum cannot have the name of a variant
 // Hint: 23-27 info is a variant of art

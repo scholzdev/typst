@@ -238,6 +238,21 @@ impl Type {
         };
         Ok(enum_.variant_values().collect())
     }
+
+    /// The number of variants of an enum declared with
+    /// @reference:scripting:enums[`enum`].
+    ///
+    /// ```example
+    /// #enum level(low, high)
+    /// #level.len()
+    /// ```
+    #[func(since = "unreleased")]
+    pub fn len(&self) -> StrResult<usize> {
+        let Some(enum_) = self.to_enum() else {
+            bail!("type {self} is not an enum");
+        };
+        Ok(enum_.variants().len())
+    }
 }
 
 impl Debug for Type {
