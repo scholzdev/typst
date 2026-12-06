@@ -203,6 +203,7 @@ impl Type {
 }
 
 #[scope]
+#[allow(clippy::len_without_is_empty)] // `len` is a Typst method, not a Rust collection
 impl Type {
     /// Determines a value's type.
     ///
