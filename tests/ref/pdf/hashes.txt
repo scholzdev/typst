@@ -1232,6 +1232,10 @@ ab2f101f9a4cbb16bda77939bd2b2dd8 margin-note-counter
 14825efd0eaf41c478611197010db858 margin-note-inside-one-sided
 1fe2ef27a4c13f1f1a738bfa573c0f9e margin-note-left
 92be6656bb0c74babed833f9704ce4f7 margin-note-overflow
+d50f0536613e32ad2afabf775bcde0ab margin-note-overflow-label
+0c68aa67b41c585fa36f43d48566a62c margin-note-overflow-last-page
+f85508a25a032cf2c5d1f809c9fb4749 margin-note-overflow-next-page
+492afa0e46d7c151862bc28e4fb4454e margin-note-overflow-two-pages
 f09699b128e9ceaee64f8253df85f24d margin-note-paragraph-end
 026e2d551030f86da1d9e99f83573e67 margin-note-rtl
 6d20b612be487ead605382af36692374 margin-note-stacking

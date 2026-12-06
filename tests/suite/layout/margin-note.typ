@@ -78,6 +78,48 @@ One.#note[A.] Two.#note[B.]
 // Hint: 8-50 try shortening the note or the notes before it
 Short.#margin-note[A note that is much too long.]
 
+--- margin-note-overflow-next-page paged ---
+// A note that does not fit moves to the top of the next page, before the notes
+// of that page.
+#set page(width: 140pt, height: 80pt, margin: (left: 10pt, right: 50pt, y: 10pt))
+#set text(size: 8pt)
+A \ B \ C \
+Low.#margin-note[A note that is far too long to fit here at all.]
+#pagebreak()
+Next.#margin-note[Own note.]
+
+--- margin-note-overflow-two-pages paged ---
+// A note that does not fit on the next page moves on. There it is laid out
+// again for the page's margin width.
+#set page(width: 140pt, height: 80pt, margin: (left: 10pt, right: 50pt, y: 10pt))
+#set text(size: 8pt)
+A \ B \ C \
+Low.#margin-note[A note that is far too long to fit here at all.]
+#pagebreak()
+#set page(margin: (left: 10pt, right: 24pt, y: 10pt))
+Narrow.
+#pagebreak()
+#set page(margin: (left: 10pt, right: 50pt, y: 10pt))
+Wide.
+
+--- margin-note-overflow-last-page paged ---
+// A note that fits on no page stays on the last one with a warning.
+#set page(width: 140pt, height: 40pt, margin: (left: 10pt, right: 50pt, y: 10pt))
+Low.
+#pagebreak()
+// Warning: 6-64 margin note does not fit on its page
+// Hint: 6-64 try shortening the note or the notes before it
+End.#margin-note[A note that is much too long to fit anywhere.]
+
+--- margin-note-overflow-label paged ---
+// The note keeps its location when it moves.
+#set page(width: 140pt, height: 80pt, margin: (left: 10pt, right: 50pt, y: 10pt))
+#set text(size: 8pt)
+A \ B \ C \
+Low.#margin-note[A note that is far too long to fit here at all. #metadata(none) <h>]
+#pagebreak()
+#context test(locate(<h>).page(), 2)
+
 --- margin-note-side-invalid eval ---
 // Error: 20-21 expected alignment, "inside", "outside", or auto, found integer
 #margin-note(side: 1)[A]

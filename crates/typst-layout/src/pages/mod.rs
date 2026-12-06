@@ -24,6 +24,7 @@ use typst_utils::{LazyHash, Protected};
 
 use self::collect::{Item, collect};
 use self::finalize::finalize;
+use self::notes::{CarriedNotes, place_leftover_notes};
 use self::run::{LayoutedPage, layout_blank_page, layout_page_run};
 use crate::{Page, PagedDocument};
 
@@ -203,6 +204,7 @@ fn layout_pages<'a>(
     let mut pages = EcoVec::new();
     let mut tags = vec![];
     let mut counter = ManualPageCounter::new();
+    let mut carried = CarriedNotes::default();
 
     // Collect and finalize the runs, handling things like page parity and tags
     // between pages.
@@ -211,7 +213,13 @@ fn layout_pages<'a>(
             Item::Run(..) => {
                 let layouted = runs.next().unwrap()?;
                 for layouted in layouted {
-                    let page = finalize(engine, &mut counter, &mut tags, layouted)?;
+                    let page = finalize(
+                        engine,
+                        &mut counter,
+                        &mut tags,
+                        &mut carried,
+                        layouted,
+                    )?;
                     pages.push(page);
                 }
             }
@@ -221,7 +229,8 @@ fn layout_pages<'a>(
                 }
 
                 let layouted = layout_blank_page(engine, locator.relayout(), *initial)?;
-                let page = finalize(engine, &mut counter, &mut tags, layouted)?;
+                let page =
+                    finalize(engine, &mut counter, &mut tags, &mut carried, layouted)?;
                 pages.push(page);
             }
             Item::Tags(items) => {
@@ -233,6 +242,11 @@ fn layout_pages<'a>(
                 );
             }
         }
+    }
+
+    // Notes that don't fit on the last page stay there.
+    if let Some(last) = pages.make_mut().last_mut() {
+        place_leftover_notes(engine, &mut last.frame, carried)?;
     }
 
     // Add the remaining tags to the very end of the last page.

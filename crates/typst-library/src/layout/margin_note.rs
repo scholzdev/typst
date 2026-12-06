@@ -7,7 +7,8 @@ use crate::layout::{Alignment, Em, Length};
 /// The note appears in the margin next to the line in which `margin-note` is
 /// called. In the text itself, the call leaves no trace. When several notes on
 /// one side of a page would overlap, the later ones move down. A note that
-/// does not fit on its page anymore produces a warning.
+/// does not fit on its page anymore moves to the top of the next page. If it
+/// does not fit on the last page either, it produces a warning.
 ///
 /// = Example <example>
 /// ```example
