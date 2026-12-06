@@ -124,6 +124,7 @@ pub const ATOMIC_CODE_EXPR: SyntaxSet = syntax_set!(
     Bool,
     Numeric,
     Str,
+    InterpolatedStr,
     Label,
     Raw,
 );

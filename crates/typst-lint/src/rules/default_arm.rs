@@ -18,6 +18,10 @@ pub fn check(file: &File, sink: &mut Vec<SourceDiagnostic>) {
     let mut non_exhaustive: Option<Vec<Span>> = None;
     walk(&LinkedNode::new(file.source.root()), &mut |node| {
         let Some(expr) = node.cast::<ast::MatchExpr>() else { return };
+        // The arms of a match without a subject are conditions, not patterns.
+        if expr.scrutinee().is_none() {
+            return;
+        }
         let arms: Vec<ast::MatchArm> =
             expr.arms().filter(|arm| arm.guard().is_none()).collect();
         if arms.iter().any(|arm| catches_all(arm.pattern()))

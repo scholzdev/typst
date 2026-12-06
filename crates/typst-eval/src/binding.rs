@@ -270,22 +270,25 @@ fn collect_constructor<'a>(
     };
     let (items, sink) = constructor_items(&ty, pattern.fields())?;
 
-    let (content, elem) = match &value {
+    let styles = vm.context.styles().ok();
+    let field = match &value {
         Value::Content(content)
             if let Some(elem) = content.to_packed::<CustomElem>()
                 && elem.ty == ty =>
         {
-            (content, elem)
+            let ty = &ty;
+            Box::new(move |index: usize, span| {
+                let name = &ty.fields()[index].name;
+                elem.get(custom_field_id(index).unwrap(), styles)
+                    .map_err(|err| unknown_field(err, content, name))
+                    .at(span)
+            })
+                as Box<dyn Fn(usize, typst_syntax::Span) -> SourceResult<Value>>
         }
+        Value::Record(record) if record.ty == ty => Box::new(move |index: usize, _| {
+            SourceResult::Ok(record.values[index].clone())
+        }),
         _ => return Ok(Err(error!(pattern.span(), "value does not match"))),
-    };
-
-    let styles = vm.context.styles().ok();
-    let field = |index: usize, span| {
-        let name = &ty.fields()[index].name;
-        elem.get(custom_field_id(index).unwrap(), styles)
-            .map_err(|err| unknown_field(err, content, name))
-            .at(span)
     };
 
     for &(index, item) in &items {

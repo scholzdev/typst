@@ -55,6 +55,9 @@ pub struct CustomTypeDef {
     /// The enum the type is a variant of and the variant's index, if the type
     /// is a variant with fields.
     pub owner: Option<(EnumType, usize)>,
+    /// Whether the type is a record, whose instances are plain values instead
+    /// of content.
+    pub record: bool,
 }
 
 /// A field of a custom type.
@@ -145,6 +148,11 @@ impl CustomType {
             );
         }
         Ok(())
+    }
+
+    /// Whether the type is a record, declared with `record`.
+    pub fn is_record(&self) -> bool {
+        self.0.def.record
     }
 
     /// The span of the type's definition.
@@ -245,7 +253,7 @@ impl CustomType {
         &self,
         args: &mut Args,
         styles: Option<StyleChain>,
-    ) -> SourceResult<Content> {
+    ) -> SourceResult<Value> {
         self.check_declared().at(args.span)?;
 
         // A positional field can also be passed by name, and one typed as `T?`
@@ -279,7 +287,20 @@ impl CustomType {
             values.push(value);
         }
 
-        Ok(CustomElem::new(self.clone(), values).pack().spanned(args.span))
+        if self.is_record() {
+            // Fields with a default are plain defaults, not settable.
+            let values = self
+                .fields()
+                .iter()
+                .zip(values)
+                .map(|(field, value)| value.or_else(|| field.default.clone()).unwrap())
+                .collect();
+            return Ok(Value::Record(Record { ty: self.clone(), values }));
+        }
+
+        Ok(Value::Content(
+            CustomElem::new(self.clone(), values).pack().spanned(args.span),
+        ))
     }
 
     /// Creates the styles of a set rule on the type.
@@ -292,6 +313,13 @@ impl CustomType {
         styles: Option<StyleChain>,
     ) -> SourceResult<Styles> {
         self.check_declared().at(args.span)?;
+        if self.is_record() {
+            bail!(
+                args.span,
+                "records have no settable fields";
+                hint: "{} is a record, so it cannot be used in a set rule", self.name()
+            );
+        }
         let mut set = Styles::new();
         for (index, field) in self.fields().iter().enumerate() {
             if field.default.is_none() {
@@ -405,6 +433,57 @@ pub struct CustomElem {
     #[internal]
     #[ghost]
     pub property: Option<CustomProperty>,
+}
+
+/// An instance of a record: a plain, immutable value that holds the type and
+/// the values of its fields in definition order.
+#[derive(Clone, PartialEq, Hash)]
+pub struct Record {
+    /// The record type.
+    pub ty: CustomType,
+    /// The values of the fields.
+    pub values: EcoVec<Value>,
+}
+
+impl Record {
+    /// Reads a field by name.
+    pub fn field(&self, name: &str) -> StrResult<Value> {
+        match self.ty.field_index(name) {
+            Some(index) => Ok(self.values[index].clone()),
+            None => {
+                let fields: Vec<_> = self
+                    .ty
+                    .fields()
+                    .iter()
+                    .map(|f| eco_format!("`{}`", f.name))
+                    .collect();
+                bail!(
+                    "record {} does not have field `{name}` (it has {})",
+                    self.ty.name(),
+                    repr::separated_list(&fields, "and"),
+                )
+            }
+        }
+    }
+}
+
+impl Debug for Record {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        write!(f, "Record({})", self.ty.name())
+    }
+}
+
+impl Repr for Record {
+    fn repr(&self) -> EcoString {
+        let fields: Vec<_> = self
+            .ty
+            .fields()
+            .iter()
+            .zip(&self.values)
+            .map(|(field, value)| eco_format!("{}: {}", field.name, value.repr()))
+            .collect();
+        eco_format!("{}{}", self.ty.name(), repr::pretty_array_like(&fields, false))
+    }
 }
 
 /// A value set with a set rule on a field of a custom type.

@@ -14,8 +14,8 @@ use crate::diag::{HintedStrResult, HintedString};
 use crate::foundations::{
     Args, Array, AutoValue, BindingGuard, Bytes, CastInfo, Content, CustomElem, Datetime,
     Decimal, Dict, Duration, EnumVariant, Fold, FromValue, Func, IntoValue, Label,
-    Module, NativeElement, NativeType, NoneValue, Reflect, Repr, Resolve, Scope, Str,
-    Styles, Symbol, SymbolElem, Type, Version, fields, ops, repr,
+    Module, NativeElement, NativeType, NoneValue, Record, Reflect, Repr, Resolve, Scope,
+    Str, Styles, Symbol, SymbolElem, Type, Version, fields, ops, repr,
 };
 use crate::layout::{Abs, Angle, Em, Fr, Length, Ratio, Rel};
 use crate::text::{RawContent, RawElem, TextElem};
@@ -85,6 +85,8 @@ pub enum Value {
     Module(Module),
     /// A variant of an enum declared with `enum`: `art.info`.
     Variant(EnumVariant),
+    /// An instance of a record declared with `record`.
+    Record(Record),
     /// A dynamic value.
     Dyn(Dynamic),
 }
@@ -150,6 +152,7 @@ impl Value {
             Self::Type(_) => Type::of::<Type>(),
             Self::Module(_) => Type::of::<Module>(),
             Self::Variant(v) => Type::from(v.enum_type().clone()),
+            Self::Record(v) => Type::from(v.ty.clone()),
             Self::Dyn(v) => v.ty(),
         }
     }
@@ -171,6 +174,7 @@ impl Value {
             Self::Func(func) => func.field(field, guard)?.clone(),
             Self::Module(module) => module.field(field, guard)?.clone(),
             Self::Variant(variant) => variant.field(field)?,
+            Self::Record(record) => record.field(field)?,
             _ => fields::field(self, field)?,
         })
     }
@@ -256,6 +260,7 @@ impl Debug for Value {
             Self::Type(v) => Debug::fmt(v, f),
             Self::Module(v) => Debug::fmt(v, f),
             Self::Variant(v) => Debug::fmt(v, f),
+            Self::Record(v) => Debug::fmt(v, f),
             Self::Dyn(v) => Debug::fmt(v, f),
         }
     }
@@ -294,6 +299,7 @@ impl Repr for Value {
             Self::Type(v) => v.repr(),
             Self::Module(v) => v.repr(),
             Self::Variant(v) => v.repr(),
+            Self::Record(v) => v.repr(),
             Self::Dyn(v) => v.repr(),
         }
     }
@@ -345,6 +351,7 @@ impl Hash for Value {
             Self::Type(v) => v.hash(state),
             Self::Module(v) => v.hash(state),
             Self::Variant(v) => v.hash(state),
+            Self::Record(v) => v.hash(state),
             Self::Dyn(v) => v.hash(state),
         }
     }

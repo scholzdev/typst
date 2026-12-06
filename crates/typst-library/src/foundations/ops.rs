@@ -452,6 +452,7 @@ pub fn equal(lhs: &Value, rhs: &Value) -> bool {
         (Duration(a), Duration(b)) => a == b,
         (Dyn(a), Dyn(b)) => a == b,
         (Variant(a), Variant(b)) => a == b,
+        (Record(a), Record(b)) => a == b,
 
         // Some technically different things should compare equal.
         (&Int(i), &Float(f)) | (&Float(f), &Int(i)) => i as f64 == f,

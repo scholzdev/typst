@@ -21,6 +21,11 @@ pub(super) struct Lexer<'s> {
     mode: SyntaxMode,
     /// The edition, which decides which words are keywords.
     edition: Edition,
+    /// How deeply this lexer is nested in string interpolations.
+    nest: u8,
+    /// Whether this lexer only looks for the end of an interpolation, so that
+    /// nested interpolated strings are not parsed twice.
+    scan_only: bool,
     /// An error plus hints for the current token being produced. This is always
     /// `None` between calls to [`Lexer::next`].
     error: Option<(EcoString, EcoVec<EcoString>)>,
@@ -29,7 +34,19 @@ pub(super) struct Lexer<'s> {
 impl<'s> Lexer<'s> {
     /// Create a new lexer with the given mode and edition.
     pub fn new(text: &'s str, mode: SyntaxMode, edition: Edition) -> Self {
-        Self { s: Scanner::new(text), mode, edition, error: None }
+        Self::nested(text, mode, edition, 0)
+    }
+
+    /// Create a new lexer for the code of an interpolation at a nesting depth.
+    pub fn nested(text: &'s str, mode: SyntaxMode, edition: Edition, nest: u8) -> Self {
+        Self {
+            s: Scanner::new(text),
+            mode,
+            edition,
+            nest,
+            scan_only: false,
+            error: None,
+        }
     }
 
     /// Get the current lexing mode.
@@ -99,6 +116,11 @@ impl Lexer<'_> {
                 error
             }
             Some('`') if self.mode != SyntaxMode::Math => return self.raw(),
+            Some('"')
+                if self.mode == SyntaxMode::Code && self.edition == Edition::Fork =>
+            {
+                return self.interpolated_string(start);
+            }
             Some(c) => match self.mode {
                 SyntaxMode::Markup => self.markup(start, c),
                 SyntaxMode::Math => match self.math(start, c) {
@@ -1125,6 +1147,110 @@ impl Lexer<'_> {
         }
 
         SyntaxKind::Str
+    }
+}
+
+/// How deeply interpolations may nest in each other.
+const MAX_INTERPOLATION_NEST: u8 = 16;
+
+impl Lexer<'_> {
+    /// Lex a string in the fork edition after its opening quote. A string with
+    /// `\(` becomes an [`SyntaxKind::InterpolatedStr`] node, any other one stays
+    /// a plain [`SyntaxKind::Str`] leaf.
+    fn interpolated_string(&mut self, start: usize) -> (SyntaxKind, SyntaxNode) {
+        let text = self.s.string();
+        let mut children = vec![];
+        let mut part = start;
+        loop {
+            let mut open = None;
+            let mut closed = false;
+            while let Some(c) = self.s.eat() {
+                match c {
+                    '"' => {
+                        closed = true;
+                        break;
+                    }
+                    '\\' if self.s.eat_if('(') => {
+                        open = Some(self.s.cursor() - 2);
+                        break;
+                    }
+                    '\\' => {
+                        self.s.eat();
+                    }
+                    _ => {}
+                }
+            }
+
+            let Some(open) = open else {
+                if !closed {
+                    let node = SyntaxNode::error("unclosed string", &text[start..]);
+                    return (SyntaxKind::Error, node);
+                }
+                let end = self.s.cursor();
+                if children.is_empty() {
+                    return (
+                        SyntaxKind::Str,
+                        SyntaxNode::leaf(SyntaxKind::Str, &text[start..end]),
+                    );
+                }
+                children.push(SyntaxNode::leaf(SyntaxKind::StrPart, &text[part..end]));
+                return (
+                    SyntaxKind::InterpolatedStr,
+                    SyntaxNode::inner(SyntaxKind::InterpolatedStr, children),
+                );
+            };
+
+            let code = self.s.cursor();
+            let error = |message, end| {
+                let node = SyntaxNode::error(message, &text[start..end]);
+                (SyntaxKind::Error, node)
+            };
+            if self.nest >= MAX_INTERPOLATION_NEST {
+                return error("string interpolations are nested too deeply", code);
+            }
+
+            // Find the `)` that ends the interpolation by lexing its code.
+            let mut sub = Lexer {
+                s: self.s,
+                mode: SyntaxMode::Code,
+                edition: self.edition,
+                nest: self.nest + 1,
+                scan_only: true,
+                error: None,
+            };
+            let mut depth = 0;
+            let close = loop {
+                match sub.next().0 {
+                    SyntaxKind::LeftParen => depth += 1,
+                    SyntaxKind::RightParen if depth == 0 => break sub.cursor() - 1,
+                    SyntaxKind::RightParen => depth -= 1,
+                    SyntaxKind::End => {
+                        return error("unclosed string interpolation", code);
+                    }
+                    _ => {}
+                }
+            };
+
+            if !self.scan_only {
+                if part < open {
+                    children
+                        .push(SyntaxNode::leaf(SyntaxKind::StrPart, &text[part..open]));
+                }
+                children
+                    .push(SyntaxNode::leaf(SyntaxKind::InterpOpen, &text[open..code]));
+                children.push(crate::parser::parse_interpolation(
+                    &text[code..close],
+                    self.edition,
+                    self.nest + 1,
+                ));
+                children.push(SyntaxNode::leaf(SyntaxKind::RightParen, ")"));
+            } else {
+                // Keep `children` non-empty so that the result is never `Str`.
+                children.push(SyntaxNode::default());
+            }
+            self.s.jump(close + 1);
+            part = close + 1;
+        }
     }
 }
 

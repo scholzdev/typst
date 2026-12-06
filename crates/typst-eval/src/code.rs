@@ -1,11 +1,11 @@
 use std::ops::Range;
 
-use ecow::{EcoVec, eco_format, eco_vec};
+use ecow::{EcoString, EcoVec, eco_format, eco_vec};
 use typst_library::diag::{At, SourceDiagnostic, SourceResult, bail, error, warning};
 use typst_library::engine::Engine;
 use typst_library::foundations::{
     Array, Capturer, Closure, ClosureNode, Content, ContextElem, Dict, Func,
-    NativeElement, Selector, Str, Value, ops,
+    NativeElement, Selector, Str, ToStr, Value, ops, repr,
 };
 use typst_library::introspection::{Counter, State};
 use typst_syntax::ast::{self, AstNode};
@@ -167,6 +167,7 @@ impl Eval for ast::Expr<'_> {
             Self::Float(v) => v.eval(vm),
             Self::Numeric(v) => v.eval(vm),
             Self::Str(v) => v.eval(vm),
+            Self::InterpolatedStr(v) => v.eval(vm),
             Self::CodeBlock(v) => v.eval(vm),
             Self::ContentBlock(v) => v.eval(vm).map(Value::Content),
             Self::Array(v) => v.eval(vm).map(Value::Array),
@@ -278,6 +279,43 @@ impl Eval for ast::Str<'_> {
 
     fn eval(self, _: &mut Vm) -> SourceResult<Self::Output> {
         Ok(Value::Str(self.get().into()))
+    }
+}
+
+impl Eval for ast::InterpolatedStr<'_> {
+    type Output = Value;
+
+    fn eval(self, vm: &mut Vm) -> SourceResult<Self::Output> {
+        let mut out = EcoString::new();
+        for part in self.parts() {
+            match part {
+                ast::StrPart::Text(text) => out.push_str(&text),
+                ast::StrPart::Code(code) => {
+                    vm.scopes.enter();
+                    let value = code.eval(vm)?;
+                    vm.scopes.exit();
+                    // Convert like `str(value)`.
+                    match value.clone().cast::<ToStr>() {
+                        Ok(ToStr::Str(s)) => out.push_str(&s),
+                        Ok(ToStr::Int(n)) => {
+                            out.push_str(&repr::format_int_with_base(n, 10));
+                        }
+                        Err(_) => {
+                            let mut diag = error!(
+                                code.span(),
+                                "cannot interpolate {} into a string",
+                                value.ty()
+                            );
+                            if matches!(value, Value::None) {
+                                diag.hint("use `??` to provide a fallback, as in `\\(x ?? \"\")`");
+                            }
+                            return Err(eco_vec![diag]);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(Value::Str(out.into()))
     }
 }
 
@@ -419,7 +457,33 @@ fn eval_field_access(
     let Some(target) = eval_chain_link(vm, access.target())? else {
         return Ok(None);
     };
-    access_field_link(vm, target, access.field(), access.optional())
+    let shadowed = shadowed_enum(access.target(), &target, access.field().get());
+    access_field_link(vm, target, access.field(), access.optional()).map_err(
+        |mut errors| {
+            if let Some(name) = shadowed
+                && let Some(error) = errors.make_mut().first_mut()
+            {
+                error.hint(eco_format!(
+                    "`{name}` here is a value of the enum {name}, not the enum itself: \
+                 a parameter or variable of that name hides it"
+                ));
+                error.hint("rename the parameter or variable, or the enum");
+            }
+            errors
+        },
+    )
+}
+
+/// The name of an enum that a variable hides, if `target` is a variable named
+/// like the enum of its value and `field` is a variant of that enum, as in
+/// `degree.master` where the parameter `degree: degree` holds a variant.
+fn shadowed_enum(target: ast::Expr, value: &Value, field: &str) -> Option<EcoString> {
+    let (ast::Expr::Ident(ident), Value::Variant(variant)) = (target, value) else {
+        return None;
+    };
+    let ty = variant.enum_type();
+    (ident.get() == ty.name() && ty.variant_index(field).is_some())
+        .then(|| ident.get().clone())
 }
 
 /// Evaluates the target of a field access or the callee of a function call.

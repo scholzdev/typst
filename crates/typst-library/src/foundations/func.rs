@@ -567,7 +567,7 @@ impl Func {
             FuncInner::Custom(ty) => {
                 let value = ty.construct(&mut args, context.styles().ok())?;
                 args.finish()?;
-                Ok(Value::Content(value))
+                Ok(value)
             }
         }
     }

@@ -224,6 +224,10 @@ fn unset_rules() {
 fn type_definitions() {
     check(80, "#type  point( x ,y )", "#type point(x, y)\n");
     check(80, "#private  type  point( x ){}", "#private type point(x) {}\n");
+    check(80, "#record  point( x ,y ){}", "#record point(x, y) {}\n");
+    check(80, "#private  record  p( x )", "#private record p(x)\n");
+    // Without a name and parentheses, `record` stays an identifier.
+    check(80, "#let record=1\n#record", "#let record = 1\n#record\n");
     check(
         80,
         "#{type  point(x)\nlet p=point(1)}",
@@ -483,4 +487,22 @@ fn private_let() {
 #[test]
 fn math_attachments_keep_their_grouping() {
     check(80, "$f_i(x), 1/f_a(x), f_1', f'(x)$\n", "$f_i(x), 1/f_a(x), f_1', f'(x)$\n");
+}
+
+#[test]
+fn match_without_subject() {
+    check(
+        80,
+        "#let f(n)=match{n>1=>\"big\",_=>\"small\"}",
+        "#let f(n) = match { n > 1 => \"big\", _ => \"small\" }\n",
+    );
+}
+
+#[test]
+fn interpolated_strings_stay_verbatim() {
+    check(
+        80,
+        "#let s=\"a \\(  n*2 ) b \\(f( \"x\\(1 )\" ))\"",
+        "#let s = \"a \\(  n*2 ) b \\(f( \"x\\(1 )\" ))\"\n",
+    );
 }

@@ -167,6 +167,7 @@ pub fn named_items<T>(
             }
 
             if let Some(v) = parent.cast::<ast::MatchArm>()
+                && has_subject(parent)
                 && v.pattern().span() != node.span()
             {
                 for ident in v.pattern().bindings() {
@@ -382,6 +383,14 @@ pub enum DerefTarget<'a> {
     Label(LinkedNode<'a>),
     /// A reference expression.
     Ref(LinkedNode<'a>),
+}
+
+/// Whether the `match` that an arm belongs to has a subject, so that the arm
+/// starts with a pattern and not a condition.
+fn has_subject(arm: &LinkedNode) -> bool {
+    arm.parent()
+        .and_then(|m| m.cast::<ast::MatchExpr>())
+        .is_some_and(|m| m.scrutinee().is_some())
 }
 
 #[cfg(test)]

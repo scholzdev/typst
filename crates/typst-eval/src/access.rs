@@ -177,6 +177,10 @@ pub(crate) fn access_dict<'a>(
 fn dict_of(value: &mut Value, span: Span) -> SourceResult<&mut Dict> {
     match value {
         Value::Dict(dict) => Ok(dict),
+        Value::Record(record) => bail!(
+            span, "cannot assign to a field of a record";
+            hint: "create a new one with {}(..)", record.ty.name()
+        ),
         value => {
             let ty = value.ty();
             if matches!(

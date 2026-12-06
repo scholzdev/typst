@@ -180,6 +180,17 @@ Bindings from an arm are only visible in that arm's guard and body.
 
 When the value is a variant of an @reference:scripting:enums[enum], a match must handle it: if no arm fits, the match fails with an error that lists the variants without an arm, instead of yielding `{none}`. With `typst check --lint`, the `non-exhaustive-match` rule finds such a match before that variant arrives, as described for @reference:scripting:enums[enums].
 
+Without a value, `{match}` tries conditions: each arm's head is a boolean expression, the first one that holds wins, and `{_}` always applies. If no arm applies, the result is `{none}`. Arms of such a `{match}` cannot have guards, combine conditions with `{and}` instead.
+
+```example
+#let size(n) = match {
+  n > 100 => [large],
+  n > 10 => [medium],
+  _ => [small],
+}
+#size(500), #size(50), #size(1)
+```
+
 = Testing patterns <is-patterns>
 After `{is}`, you can also write a pattern in parentheses, as in `{pair is (a, b)}`. The test checks whether the value fits the pattern, exactly like a @reference:scripting:matching[match arm], and yields a boolean. When the test is the condition of an `{if}` or a `{while}`, the names in the pattern are bound in the body that runs when the value fits.
 
@@ -298,11 +309,12 @@ The colon has a different meaning in upstream Typst, where the parameter `{x: 1}
 - In the `fork` edition, a parameter `x: T` declares the type `T` and is named, `_ x: T` is positional, and `x = d` gives the default `d`, as described above. A call can pass a positional parameter by name, as in `{f(x: 1)}`.
 - The words `{match}`, `{revoke}` and `{is}` are keywords only in the `fork` edition. In the `typst` edition they are ordinary identifiers, so `{let match = 1}` works, and `{match x { .. }}`, `{revoke sel}` and `{x is T}` are not available.
 - In the `fork` edition, attachments in math bind tighter to a following call or prime: `{$f_i(x)$}` reads as `{$f_(i(x))$}` there, and `{$f_1'$}` and `{$f'(x)$}` group differently as well.
+- In the `fork` edition, `\(` in a string starts an interpolation, as in `{"\(n)rd"}`. In the `typst` edition, `\(` in a string stays a backslash followed by a parenthesis. `typst migrate` writes `\\(` for it.
 - In the `fork` edition, every single letter in math is wrapped in `{math.var}`. It renders the same, but code that inspects math content, like `.func()`, `.fields()` or `repr`, or a show rule on math, sees a `var` element.
 
 Files in @reference:scripting:packages[packages] use the `typst` edition, so that published packages keep working. All other files use the `fork` edition. A comment in the first line of a file overrides this: `// @edition typst` or `// @edition fork`. Everything else means the same in both editions.
 
-The command `typst migrate` rewrites files from the `typst` edition to the `fork` edition: every named parameter `x: d` becomes `x = d`. In every file, it also rewrites the old declarations `let type p(..) = { .. }` and `let enum e(..) = { .. }` to the current forms without `let` and `=`, and the old lint comments `// lint-allow: <rules>` to `// @allow <rules>`. It reads a file without an annotation in the `typst` edition, unless the file is already written for the `fork` edition: it only parses in the `fork` edition, or it declares a parameter with a type and a default, like `x: int = 1`. So running the command again changes nothing. A parameter whose default is a type stays a typed parameter, so a file whose only parameters with a colon are typed, like `x: int`, is left alone as well. A default counts as a type if it is the name of a built-in type or of a `{type}` or `{enum}` in the same file, or a union with `|` of names and literals that is not made of unknown names alone, like `{int | none}`, `{"a" | "b"}`, or `{lib.point | none}`. Such a union is a pattern, never a plain value; a union of unknown names alone may be a selector like `{heading | figure}`. A single literal, `{none}`, or any other name is a default. For each typed parameter it keeps, the command prints a note, in case the type was meant as a default; then write `x = int`. Annotate a file with `// @edition fork` to have the command skip its parameters entirely. The command also prints a warning, with a hint, for each equation whose attachments bind differently in the `fork` edition, since it cannot rewrite those. For a file with equations that also inspects content, it prints a note about `{math.var}`. A file that uses `{match}`, `{revoke}` or `{is}` as an identifier is not migrated; the error suggests a new name.
+The command `typst migrate` rewrites files from the `typst` edition to the `fork` edition: every named parameter `x: d` becomes `x = d`, and `\(` in a string becomes `\\(`. In every file, it also rewrites the old declarations `let type p(..) = { .. }` and `let enum e(..) = { .. }` to the current forms without `let` and `=`, and the old lint comments `// lint-allow: <rules>` to `// @allow <rules>`. It reads a file without an annotation in the `typst` edition, unless the file is already written for the `fork` edition: it only parses in the `fork` edition, or it declares a parameter with a type and a default, like `x: int = 1`. So running the command again changes nothing. A parameter whose default is a type stays a typed parameter, so a file whose only parameters with a colon are typed, like `x: int`, is left alone as well. A default counts as a type if it is the name of a built-in type or of a `{type}` or `{enum}` in the same file, or a union with `|` of names and literals that is not made of unknown names alone, like `{int | none}`, `{"a" | "b"}`, or `{lib.point | none}`. Such a union is a pattern, never a plain value; a union of unknown names alone may be a selector like `{heading | figure}`. A single literal, `{none}`, or any other name is a default. For each typed parameter it keeps, the command prints a note, in case the type was meant as a default; then write `x = int`. Annotate a file with `// @edition fork` to have the command skip its parameters entirely. The command also prints a warning, with a hint, for each equation whose attachments bind differently in the `fork` edition, since it cannot rewrite those. For a file with equations that also inspects content, it prints a note about `{math.var}`. A file that uses `{match}`, `{revoke}` or `{is}` as an identifier is not migrated; the error suggests a new name.
 
 = Custom types <custom-types>
 With a `{type}` declaration, you can define your own type. It consists of the `{type}` keyword, the type's name, and a parameter list that declares the type's _fields._ Calling the type creates an _instance_ of it, which is content and can be placed in the document like any other element.
@@ -384,6 +396,22 @@ Types and enums are _hoisted_: they are available in the whole block or file tha
 
 #let ada = person("Ada", pet: animal("Rex"))
 #ada.pet.name
+```
+
+= Records <records>
+A record is a @reference:scripting:custom-types[custom type] whose instances are plain, immutable values instead of content. Declare one with `{record}` instead of `{type}`. Its fields are readable directly, without `{context}`, since no set rule can change them. Fields with a default value are plain defaults, and a field typed as `{T?}` is `{none}` if left out. A record has no settable fields, so a set rule on it is an error, and so is assigning to one of its fields: create a new record instead.
+
+Bindings in the body are methods, as for enums. Records are equal if they have the same type and equal fields, work with `{is}` and constructor patterns like other custom types, and are shown as their representation, like a dictionary.
+
+```example
+#record person(name: str, id: str, advisor: str?, city: str = "Bremen") {
+  let label(_ p: person) -> str = p.name + " (" + p.id + ")"
+}
+#let p = person(name: "A", id: "1")
+#p.label() \
+#p.advisor \
+#(p == person(name: "A", id: "1")) \
+#match p { person(name: n, ..) => n }
 ```
 
 = Enums <enums>

@@ -1492,8 +1492,17 @@ impl<'a> CapturesVisitor<'a> {
             // Each match arm binds the names in its pattern. These are active in
             // the arm's guard and body.
             Some(ast::Expr::Match(expr)) => {
-                self.visit(expr.scrutinee().to_untyped());
+                if let Some(scrutinee) = expr.scrutinee() {
+                    self.visit(scrutinee.to_untyped());
+                }
                 for arm in expr.arms() {
+                    if expr.scrutinee().is_none() {
+                        if let Some(condition) = arm.condition() {
+                            self.visit(condition.to_untyped());
+                        }
+                        self.visit(arm.body().to_untyped());
+                        continue;
+                    }
                     self.visit_pattern_exprs(arm.pattern());
                     self.internal.enter();
                     for ident in arm.pattern().bindings() {

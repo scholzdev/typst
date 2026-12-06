@@ -315,6 +315,10 @@ Within code blocks and expressions, new expressions can start without a leading 
   [`{type point(x, y)}`],
   [@reference:scripting:custom-types[Scripting]],
 
+  [Record declaration],
+  [`{record person(name: str)}`],
+  [@reference:scripting:records[Scripting]],
+
   [Enum declaration],
   [`{enum art(info, error)}`],
   [@reference:scripting:enums[Scripting]],

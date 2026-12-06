@@ -237,6 +237,10 @@ fn complete_field_accesses(ctx: &mut CompletionContext) -> bool {
         && ctx.leaf.leaf_text() == "."
         && let Some(arm) = ctx.leaf.prev_sibling()
         && arm.kind() == SyntaxKind::MatchArm
+        && arm
+            .parent()
+            .and_then(|m| m.cast::<ast::MatchExpr>())
+            .is_some_and(|m| m.scrutinee().is_some())
         && let Some(pattern) = arm.children().rev().find(|c| c.is::<ast::Expr>())
         && pattern.range().end == ctx.leaf.range().start
         && match_path_completions(ctx, &pattern)
@@ -502,6 +506,11 @@ fn return_types(info: &CastInfo, out: &mut Vec<Type>) {
 fn is_arm_pattern(node: Option<&LinkedNode>) -> bool {
     node.is_some_and(|node| {
         node.parent()
+            .filter(|arm| {
+                arm.parent()
+                    .and_then(|m| m.cast::<ast::MatchExpr>())
+                    .is_some_and(|m| m.scrutinee().is_some())
+            })
             .and_then(|arm| arm.cast::<ast::MatchArm>())
             .is_some_and(|arm| arm.pattern().to_untyped().span() == node.span())
     })
@@ -683,7 +692,8 @@ fn field_access_completions(
     let value_ty = value.ty();
     let content_ty = Type::of::<Content>();
     let custom = matches!(value, Value::Content(content) if content.is::<CustomElem>());
-    let variant = matches!(value, Value::Variant(_));
+    // Records also have no native methods.
+    let variant = matches!(value, Value::Variant(_) | Value::Record(_));
     let scopes = {
         // Instances of custom types have the methods of content and enum
         // variants have no native methods. The functions in their type's scope
@@ -747,6 +757,11 @@ fn field_access_completions(
         Value::Variant(variant) => {
             if let Ok(name) = variant.field("name") {
                 ctx.value_completion("name", &name);
+            }
+        }
+        Value::Record(record) => {
+            for (field, value) in record.ty.fields().iter().zip(&record.values) {
+                ctx.value_completion(field.name.clone(), value);
             }
         }
         Value::Symbol(symbol) => {
@@ -2498,6 +2513,13 @@ mod tests {
         let world = world.borrow();
         let (source, cursor) = pos.resolve(world);
         autocomplete(world, output, &source, cursor, explicit)
+    }
+
+    #[test]
+    fn test_autocomplete_string_interpolation() {
+        test("#let value = 1\n#\"a \\(va)\"", -3).must_include(["value"]);
+        test("#\"a \\(\"b \\(i)\")\"", -5).must_include(["int"]);
+        test("#\"a \\(1", 0);
     }
 
     #[test]

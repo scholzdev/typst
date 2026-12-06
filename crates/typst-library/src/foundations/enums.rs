@@ -114,6 +114,7 @@ impl EnumType {
                         captured: Scope::new(),
                         group: 0,
                         owner: Some((ty.clone(), index)),
+                        record: false,
                     })
                 });
                 let value = match &custom {

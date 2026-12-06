@@ -187,8 +187,17 @@ impl Resolver {
             }
 
             Some(ast::Expr::Match(expr)) => {
-                self.visit(expr.scrutinee().to_untyped());
+                if let Some(scrutinee) = expr.scrutinee() {
+                    self.visit(scrutinee.to_untyped());
+                }
                 for arm in expr.arms() {
+                    if expr.scrutinee().is_none() {
+                        if let Some(condition) = arm.condition() {
+                            self.visit(condition.to_untyped());
+                        }
+                        self.visit(arm.body().to_untyped());
+                        continue;
+                    }
                     self.visit_pattern_exprs(arm.pattern());
                     self.enter();
                     self.define_all(arm.pattern(), Kind::Other);

@@ -134,7 +134,7 @@ impl AttrStore {
                 SyntaxKind::BlockComment => {
                     is_multiline |= child.leaf_text().has_linebreak();
                 }
-                SyntaxKind::Str => {
+                SyntaxKind::Str | SyntaxKind::StrPart => {
                     has_multiline_str |= child.leaf_text().has_linebreak();
                 }
                 SyntaxKind::Raw => {

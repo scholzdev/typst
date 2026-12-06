@@ -152,7 +152,8 @@ impl<'a> Names<'a> {
     /// exactly one enum of the file, or if it is unclear what they handle.
     fn missing(&self, expr: ast::MatchExpr) -> Option<Vec<EcoString>> {
         // A literal is no variant, so the match yields `none` for it.
-        if is_literal(expr.scrutinee()) {
+        let scrutinee = expr.scrutinee()?;
+        if is_literal(scrutinee) {
             return None;
         }
 
@@ -167,7 +168,7 @@ impl<'a> Names<'a> {
         // A show rule on the enum only receives instances of its variants
         // with fields. Other show rules receive a part of those, or content
         // that is no variant at all.
-        let only_fields = match self.shown(expr.scrutinee()) {
+        let only_fields = match self.shown(scrutinee) {
             None => false,
             Some(Shown::Body(shown)) if shown == enum_ => true,
             Some(Shown::Selector(ident)) if self.targets.get(&ident) == Some(&enum_) => {
@@ -374,6 +375,7 @@ fn is_literal(expr: ast::Expr) -> bool {
             | ast::Expr::Float(_)
             | ast::Expr::Numeric(_)
             | ast::Expr::Str(_)
+            | ast::Expr::InterpolatedStr(_)
             | ast::Expr::Array(_)
             | ast::Expr::Dict(_)
             | ast::Expr::ContentBlock(_)

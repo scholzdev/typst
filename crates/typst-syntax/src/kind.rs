@@ -242,6 +242,9 @@ pub enum SyntaxKind {
     /// The contextual `enum` keyword. The lexer produces an identifier for it,
     /// which the parser converts when it starts an enum declaration.
     Enum,
+    /// The contextual `record` keyword. The lexer produces an identifier for
+    /// it, which the parser converts when it starts a record declaration.
+    Record,
     /// The contextual `try` keyword. The lexer produces an identifier for it,
     /// which the parser converts when it starts a `try` expression.
     Try,
@@ -294,6 +297,15 @@ pub enum SyntaxKind {
     Numeric,
     /// A quoted string: `"..."`.
     Str,
+    /// A quoted string with interpolations: `"a \(b) c"`. Its children are
+    /// string parts, the `\(` that opens an interpolation, the code inside it
+    /// and the `)` that closes it.
+    InterpolatedStr,
+    /// A run of text in an interpolated string. The first part starts with the
+    /// opening quote and the last part ends with the closing quote.
+    StrPart,
+    /// The `\(` that opens an interpolation in a string.
+    InterpOpen,
     /// A code block: `{ let x = 1; x + 2 }`.
     CodeBlock,
     /// A content block: `[*Hi* there!]`.
@@ -462,6 +474,7 @@ impl SyntaxKind {
                 | Self::Private
                 | Self::Type
                 | Self::Enum
+                | Self::Record
                 | Self::Try
                 | Self::Catch
                 | Self::With
@@ -614,6 +627,7 @@ impl SyntaxKind {
             Self::Private => "keyword `private`",
             Self::Type => "keyword `type`",
             Self::Enum => "keyword `enum`",
+            Self::Record => "keyword `record`",
             Self::Try => "keyword `try`",
             Self::Catch => "keyword `catch`",
             Self::With => "keyword `with`",
@@ -639,6 +653,9 @@ impl SyntaxKind {
             Self::Float => "float",
             Self::Numeric => "numeric value",
             Self::Str => "string",
+            Self::InterpolatedStr => "interpolated string",
+            Self::StrPart => "string part",
+            Self::InterpOpen => "string interpolation",
             Self::CodeBlock => "code block",
             Self::ContentBlock => "content block",
             Self::Parenthesized => "group",
@@ -851,6 +868,7 @@ impl SyntaxKind {
             Self::Private => Known(Code),
             Self::Type => Known(Code),
             Self::Enum => Known(Code),
+            Self::Record => Known(Code),
             Self::Try => Known(Code),
             Self::Catch => Known(Code),
             Self::With => Known(Code),
@@ -876,7 +894,10 @@ impl SyntaxKind {
             Self::Int => Known(Code),
             Self::Float => Known(Code),
             Self::Numeric => Known(Code),
-            Self::Str => Embeddable, // code/math: expr
+            Self::Str => Embeddable,             // code/math: expr
+            Self::InterpolatedStr => Embeddable, // code: expr
+            Self::StrPart => Parent,             // code: InterpolatedStr
+            Self::InterpOpen => Known(Code),
             Self::CodeBlock => Known(Code),
             Self::ContentBlock => Embeddable, // code: expr | markup: Ref
             Self::Parenthesized => Known(Code),

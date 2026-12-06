@@ -341,6 +341,8 @@ pub enum Expr<'a> {
     Numeric(Numeric<'a>),
     /// A quoted string: `"..."`.
     Str(Str<'a>),
+    /// A quoted string with interpolations: `"a \(b) c"`.
+    InterpolatedStr(InterpolatedStr<'a>),
     /// A code block: `{ let x = 1; x + 2 }`.
     CodeBlock(CodeBlock<'a>),
     /// A content block: `[*Hi* there!]`.
@@ -467,6 +469,9 @@ impl<'a> AstNode<'a> for Expr<'a> {
             SyntaxKind::Float => Some(Self::Float(Float(node))),
             SyntaxKind::Numeric => Some(Self::Numeric(Numeric(node))),
             SyntaxKind::Str => Some(Self::Str(Str(node))),
+            SyntaxKind::InterpolatedStr => {
+                Some(Self::InterpolatedStr(InterpolatedStr(node)))
+            }
             SyntaxKind::CodeBlock => Some(Self::CodeBlock(CodeBlock(node))),
             SyntaxKind::ContentBlock => Some(Self::ContentBlock(ContentBlock(node))),
             SyntaxKind::Parenthesized => Some(Self::Parenthesized(Parenthesized(node))),
@@ -549,6 +554,7 @@ impl<'a> AstNode<'a> for Expr<'a> {
             Self::Float(v) => v.to_untyped(),
             Self::Numeric(v) => v.to_untyped(),
             Self::Str(v) => v.to_untyped(),
+            Self::InterpolatedStr(v) => v.to_untyped(),
             Self::CodeBlock(v) => v.to_untyped(),
             Self::ContentBlock(v) => v.to_untyped(),
             Self::Array(v) => v.to_untyped(),
@@ -602,6 +608,7 @@ impl Expr<'_> {
                 | Self::Float(_)
                 | Self::Numeric(_)
                 | Self::Str(_)
+                | Self::InterpolatedStr(_)
                 | Self::CodeBlock(_)
                 | Self::ContentBlock(_)
                 | Self::Array(_)
@@ -1670,7 +1677,13 @@ impl Str<'_> {
     /// Get the string value with resolved escape sequences.
     pub fn get(self) -> EcoString {
         let text = self.0.leaf_text();
-        let unquoted = &text[1..text.len() - 1];
+        unescape(&text[1..text.len() - 1])
+    }
+}
+
+/// Resolve the escape sequences in the text of a string.
+fn unescape(unquoted: &str) -> EcoString {
+    {
         if !unquoted.contains('\\') {
             return unquoted.into();
         }
@@ -1706,6 +1719,42 @@ impl Str<'_> {
         }
 
         out
+    }
+}
+
+node! {
+    /// A quoted string with interpolations: `"a \(b) c"`.
+    struct InterpolatedStr
+}
+
+/// A part of an [interpolated string](InterpolatedStr).
+#[derive(Debug, Clone)]
+pub enum StrPart<'a> {
+    /// Literal text with resolved escape sequences.
+    Text(EcoString),
+    /// The code of an interpolation.
+    Code(Code<'a>),
+}
+
+impl<'a> InterpolatedStr<'a> {
+    /// The text and code parts in order.
+    pub fn parts(self) -> impl Iterator<Item = StrPart<'a>> {
+        let last = self.0.children().len().saturating_sub(1);
+        self.0
+            .children()
+            .enumerate()
+            .filter_map(move |(i, child)| match child.kind() {
+                // The first part starts with the opening quote and the last part
+                // ends with the closing quote.
+                SyntaxKind::StrPart => {
+                    let text = child.leaf_text().as_str();
+                    let text = if i == 0 { &text[1..] } else { text };
+                    let text = if i == last { &text[..text.len() - 1] } else { text };
+                    Some(StrPart::Text(unescape(text)))
+                }
+                SyntaxKind::Code => child.cast().map(StrPart::Code),
+                _ => Option::None,
+            })
     }
 }
 
@@ -2838,6 +2887,11 @@ impl<'a> TypeDef<'a> {
         self.0.cast_first()
     }
 
+    /// Whether the declaration is a record, written with `record`.
+    pub fn is_record(self) -> bool {
+        self.0.children().any(|child| child.kind() == SyntaxKind::Record)
+    }
+
     /// Whether the declaration is marked `private`, which keeps the type out
     /// of the file's exports.
     pub fn private(self) -> bool {
@@ -3103,9 +3157,10 @@ node! {
 }
 
 impl<'a> MatchExpr<'a> {
-    /// The value to match against the arms' patterns.
-    pub fn scrutinee(self) -> Expr<'a> {
-        self.0.cast_first()
+    /// The value to match against the arms' patterns. Absent in a `match`
+    /// without a subject, whose arms are conditions.
+    pub fn scrutinee(self) -> Option<Expr<'a>> {
+        self.0.children().find_map(SyntaxNode::cast)
     }
 
     /// The arms, in the order they are tried.
@@ -3123,6 +3178,15 @@ impl<'a> MatchArm<'a> {
     /// The pattern the value must match.
     pub fn pattern(self) -> Pattern<'a> {
         self.0.cast_first()
+    }
+
+    /// The condition of an arm of a `match` without a subject. Absent for
+    /// `_`, which always applies.
+    pub fn condition(self) -> Option<Expr<'a>> {
+        self.0
+            .children()
+            .take_while(|&c| c.kind() != SyntaxKind::Arrow)
+            .find_map(SyntaxNode::cast)
     }
 
     /// The condition that must additionally hold, with the pattern's bindings

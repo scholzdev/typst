@@ -450,3 +450,48 @@
 --- match-element-sink-binding-error eval ---
 // Error: 22-28 cannot bind the remaining fields of an element
 #match [A] { heading(..rest) => 1, _ => 0 }
+
+--- match-subjectless eval ---
+#let size(n) = match {
+  n > 100 => "large",
+  n > 10 => "medium",
+  _ => "small",
+}
+#test(size(500), "large")
+#test(size(50), "medium")
+#test(size(1), "small")
+
+--- match-subjectless-first-true-wins eval ---
+#test(match { true => 1, true => 2 }, 1)
+#test(match { 1 > 2 => 1, 2 > 1 => 2, _ => 3 }, 2)
+
+--- match-subjectless-no-match eval ---
+#test(match { false => 1 }, none)
+#test(match { }, none)
+
+--- match-subjectless-nested eval ---
+#let f(a, b) = match {
+  a > 0 => match {
+    b > 0 => "both",
+    _ => "a",
+  },
+  _ => "none",
+}
+#test(f(1, 1), "both")
+#test(f(1, 0), "a")
+#test(f(0, 1), "none")
+
+--- match-subjectless-closure-capture eval ---
+#let limit = 5
+#let f = n => match { n > limit => "over", _ => "under" }
+#test(f(6), "over")
+#test(f(1), "under")
+
+--- match-subjectless-condition-not-bool eval ---
+// Error: 10-11 expected boolean, found integer
+#match { 1 => 2 }
+
+--- match-subjectless-guard eval ---
+// Error: 15-17 unexpected keyword `if`
+// Hint: 15-17 a `match` without a subject has no guards, combine the conditions with `and`
+#match { true if true => 1 }

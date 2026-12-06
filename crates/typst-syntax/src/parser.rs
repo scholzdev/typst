@@ -41,6 +41,14 @@ pub fn parse_code(text: &str) -> SyntaxNode {
     p.finish_into(SyntaxKind::Code)
 }
 
+/// Parses the code of an interpolation in a string at a nesting depth.
+pub(super) fn parse_interpolation(text: &str, edition: Edition, nest: u8) -> SyntaxNode {
+    let lexer = Lexer::nested(text, SyntaxMode::Code, edition, nest);
+    let mut p = Parser::with_lexer(text, 0, lexer, edition);
+    code_exprs(&mut p, syntax_set!(End));
+    p.finish_into(SyntaxKind::Code)
+}
+
 /// Parses top-level math in the edition that its first line selects, or else
 /// in the default edition.
 pub fn parse_math(text: &str) -> SyntaxNode {
@@ -908,7 +916,8 @@ fn code_primary(p: &mut Parser, atomic: bool) {
             p.eat();
             if text == "unset" && p.at(SyntaxKind::Ident) && !p.had_newline() {
                 unset_rule(p, m);
-            } else if matches!(text, "type" | "enum") && at_declaration_name(p) {
+            } else if matches!(text, "type" | "enum" | "record") && at_declaration_name(p)
+            {
                 declaration(p, m, m);
             } else if text == "private" && p.at(SyntaxKind::Let) && !p.had_newline() {
                 p[m].convert_to_kind(SyntaxKind::Private);
@@ -968,6 +977,7 @@ fn code_primary(p: &mut Parser, atomic: bool) {
         | SyntaxKind::Bool
         | SyntaxKind::Numeric
         | SyntaxKind::Str
+        | SyntaxKind::InterpolatedStr
         | SyntaxKind::Label => p.eat(),
 
         // Consume erroneous tokens for things like `#12p`, `#]`, or `#"abc\"`.
@@ -1067,6 +1077,7 @@ fn let_binding(p: &mut Parser, m: Marker) {
     if at_declaration(p) {
         let message = match p.current_text() {
             "type" => "`let` cannot declare a type",
+            "record" => "`let` cannot declare a record",
             _ => "`let` cannot declare an enum",
         };
         p[keyword].convert_to_error(message);
@@ -1136,7 +1147,9 @@ fn at_declaration_name(p: &Parser) -> bool {
 /// Whether the parser is at a `type` or `enum` identifier that starts a
 /// declaration.
 fn at_declaration(p: &mut Parser) -> bool {
-    if !(p.at(SyntaxKind::Ident) && matches!(p.current_text(), "type" | "enum")) {
+    if !(p.at(SyntaxKind::Ident)
+        && matches!(p.current_text(), "type" | "enum" | "record"))
+    {
         return false;
     }
     let checkpoint = p.checkpoint();
@@ -1166,7 +1179,12 @@ fn private_declaration(p: &mut Parser, m: Marker) -> bool {
 /// keyword if the declaration has one.
 fn declaration(p: &mut Parser, m: Marker, keyword: Marker) {
     let is_enum = p[keyword].leaf_text() == "enum";
-    p[keyword].convert_to_kind(if is_enum { SyntaxKind::Enum } else { SyntaxKind::Type });
+    let kind = match p[keyword].leaf_text().as_str() {
+        "enum" => SyntaxKind::Enum,
+        "record" => SyntaxKind::Record,
+        _ => SyntaxKind::Type,
+    };
+    p[keyword].convert_to_kind(kind);
     p.assert(SyntaxKind::Ident);
     if is_enum {
         enum_variants(p);
@@ -1389,7 +1407,11 @@ fn condition(p: &mut Parser) {
 fn match_expr(p: &mut Parser) {
     let m = p.marker();
     p.assert(SyntaxKind::Match);
-    code_expr(p);
+    // Without a subject, the arms are conditions: `match { x > 1 => "big" }`.
+    let subjectless = p.at(SyntaxKind::LeftBrace);
+    if !subjectless {
+        code_expr(p);
+    }
 
     if p.at(SyntaxKind::LeftBrace) {
         let open = p.marker();
@@ -1397,12 +1419,19 @@ fn match_expr(p: &mut Parser) {
             p.assert(SyntaxKind::LeftBrace);
 
             while !p.current().is_terminator() {
-                if !p.at_set(set::MATCH_PATTERN) {
-                    p.unexpected();
-                    continue;
+                if subjectless {
+                    if !p.at_set(set::CODE_EXPR.add(SyntaxKind::Underscore)) {
+                        p.unexpected();
+                        continue;
+                    }
+                    subjectless_arm(p);
+                } else {
+                    if !p.at_set(set::MATCH_PATTERN) {
+                        p.unexpected();
+                        continue;
+                    }
+                    match_arm(p);
                 }
-
-                match_arm(p);
 
                 if !p.current().is_terminator() {
                     p.expect(SyntaxKind::Comma);
@@ -1430,6 +1459,34 @@ fn match_arm(p: &mut Parser) {
     }
 
     // Parse the body even without an arrow, assuming it was forgotten.
+    if p.expect(SyntaxKind::Arrow) || at_code_expr(p, set::CODE_EXPR) {
+        code_expr(p);
+    }
+
+    p.wrap(m, SyntaxKind::MatchArm);
+}
+
+/// Parses an arm of a match without a subject: `n > 0 => "positive"` or
+/// `_ => "other"`.
+fn subjectless_arm(p: &mut Parser) {
+    let m = p.marker();
+    if p.at(SyntaxKind::Underscore) {
+        p.eat();
+    } else {
+        p.arrow_ends_expr = true;
+        code_expr(p);
+        p.arrow_ends_expr = false;
+    }
+
+    if p.at(SyntaxKind::If) {
+        let node = p.eat_and_get();
+        node.unexpected();
+        node.hint("a `match` without a subject has no guards, combine the conditions with `and`");
+        p.arrow_ends_expr = true;
+        code_expr(p);
+        p.arrow_ends_expr = false;
+    }
+
     if p.expect(SyntaxKind::Arrow) || at_code_expr(p, set::CODE_EXPR) {
         code_expr(p);
     }
@@ -2603,7 +2660,16 @@ impl IndexMut<Marker> for Parser<'_> {
 impl<'s> Parser<'s> {
     /// Create a new parser starting from the given text offset and syntax mode.
     fn new(text: &'s str, offset: usize, mode: SyntaxMode, edition: Edition) -> Self {
-        let mut lexer = Lexer::new(text, mode, edition);
+        Self::with_lexer(text, offset, Lexer::new(text, mode, edition), edition)
+    }
+
+    /// Create a new parser that uses a prepared lexer.
+    fn with_lexer(
+        text: &'s str,
+        offset: usize,
+        mut lexer: Lexer<'s>,
+        edition: Edition,
+    ) -> Self {
         lexer.jump(offset);
         let nl_mode = AtNewline::Continue;
         let mut nodes = vec![];

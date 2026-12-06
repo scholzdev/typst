@@ -1,5 +1,5 @@
-use ecow::{EcoVec, eco_format, eco_vec};
-use typst_library::diag::{At, SourceDiagnostic, SourceResult, bail, error};
+use ecow::{EcoString, EcoVec, eco_format, eco_vec};
+use typst_library::diag::{At, SourceDiagnostic, SourceResult, bail, error, warning};
 use typst_library::foundations::{
     Array, CustomElem, CustomType, Dict, EnumType, IntoValue, Pattern, Repr, Str, Value,
     dict, ops, repr,
@@ -120,7 +120,11 @@ impl Eval for ast::MatchExpr<'_> {
     type Output = Value;
 
     fn eval(self, vm: &mut Vm) -> SourceResult<Self::Output> {
-        let value = self.scrutinee().eval(vm)?;
+        let Some(scrutinee) = self.scrutinee() else {
+            return eval_subjectless(vm, self);
+        };
+        let value = scrutinee.eval(vm)?;
+        warn_uncovered(vm, self, &value);
         let mut output = None;
 
         for arm in self.arms() {
@@ -152,18 +156,110 @@ impl Eval for ast::MatchExpr<'_> {
         // An enum variant that no arm handles is a mistake, unlike other
         // values, for which the match yields `none`.
         match &value {
-            Value::Variant(variant) => {
-                Err(unmatched_variant(vm, self, variant.enum_type(), &value)?)
-            }
+            Value::Variant(variant) => Err(unmatched_variant(
+                vm,
+                scrutinee.span(),
+                self,
+                variant.enum_type(),
+                &value,
+            )?),
             Value::Content(content)
                 if let Some(elem) = content.to_packed::<CustomElem>()
                     && let Some((enum_, _)) = elem.ty.owner() =>
             {
-                Err(unmatched_variant(vm, self, &enum_.clone(), &value)?)
+                Err(unmatched_variant(
+                    vm,
+                    scrutinee.span(),
+                    self,
+                    &enum_.clone(),
+                    &value,
+                )?)
             }
             _ => Ok(Value::None),
         }
     }
+}
+
+/// Evaluates a match without a subject: the first arm whose condition holds
+/// applies, and `_` always does.
+fn eval_subjectless(vm: &mut Vm, expr: ast::MatchExpr) -> SourceResult<Value> {
+    for arm in expr.arms() {
+        if let Some(condition) = arm.condition()
+            && !condition.eval(vm)?.cast::<bool>().at(condition.span())?
+        {
+            continue;
+        }
+        let value = arm.body().eval(vm)?;
+        // Mark the return as conditional.
+        if let Some(FlowEvent::Return(_, _, conditional)) = &mut vm.flow {
+            *conditional = true;
+        }
+        return Ok(value);
+    }
+    Ok(Value::None)
+}
+
+/// The variants of an enum that no unguarded arm handles completely, as
+/// patterns. Empty if an arm matches anything.
+fn missing_variants(
+    vm: &mut Vm,
+    expr: ast::MatchExpr,
+    enum_: &EnumType,
+    only_fields: bool,
+) -> SourceResult<Vec<EcoString>> {
+    let mut handled = vec![false; enum_.variants().len()];
+    for arm in expr.arms().filter(|arm| arm.guard().is_none()) {
+        if irrefutable(arm.pattern()) {
+            return Ok(vec![]);
+        }
+        mark_handled(vm, arm.pattern(), enum_, &mut handled)?;
+    }
+
+    Ok((0..handled.len())
+        .filter(|&index| !handled[index])
+        .filter(|&index| !only_fields || enum_.variants()[index].has_fields)
+        .map(|index| eco_format!("`{}`", enum_.variant_pattern(index)))
+        .collect())
+}
+
+/// Warns if a match on an enum from another file has no arm for some variant.
+/// The linter finds the matches on enums of the same file.
+fn warn_uncovered(vm: &mut Vm, expr: ast::MatchExpr, value: &Value) {
+    let enum_ = match value {
+        Value::Variant(variant) => variant.enum_type().clone(),
+        Value::Content(content)
+            if let Some(elem) = content.to_packed::<CustomElem>()
+                && let Some((enum_, _)) = elem.ty.owner() =>
+        {
+            enum_.clone()
+        }
+        _ => return,
+    };
+
+    let span = expr.to_untyped().children().find(|c| c.kind() == SyntaxKind::Match);
+    let span = span.map_or(expr.span(), |keyword| keyword.span());
+    if enum_.span().id() == span.id() {
+        return;
+    }
+
+    // A variant with fields arrives as content, as in a show rule on the
+    // enum, where the variants without fields never arrive.
+    let only_fields = matches!(value, Value::Content(_));
+    let Ok(missing) = missing_variants(vm, expr, &enum_, only_fields) else { return };
+    if missing.is_empty() {
+        return;
+    }
+
+    let list = repr::separated_list(&missing, "and");
+    let (arm, arms, these, them) = match missing.len() {
+        1 => ("arm", "an arm", "this variant", "it"),
+        _ => ("arms", "arms", "one of these variants", "them"),
+    };
+    vm.engine.sink.warn(warning!(
+        span, "`match` has no {arm} for {list}";
+        hint: "the `match` fails when {these} arrives";
+        hint: "add {arms} for {them}, or a `_ => ..` arm";
+    ));
 }
 
 /// The error for a value of an enum that no arm of a match handles. It lists
@@ -172,28 +268,17 @@ impl Eval for ast::MatchExpr<'_> {
 #[inline(never)]
 fn unmatched_variant(
     vm: &mut Vm,
+    span: Span,
     expr: ast::MatchExpr,
     enum_: &EnumType,
     value: &Value,
 ) -> SourceResult<EcoVec<SourceDiagnostic>> {
-    let mut handled = vec![false; enum_.variants().len()];
-    for arm in expr.arms().filter(|arm| arm.guard().is_none()) {
-        mark_handled(vm, arm.pattern(), enum_, &mut handled)?;
-    }
-
-    let missing: Vec<_> = (0..handled.len())
-        .filter(|&index| !handled[index])
-        .map(|index| eco_format!("`{}`", enum_.variant_pattern(index)))
-        .collect();
+    let missing = missing_variants(vm, expr, enum_, false)?;
     let arms = if missing.len() == 1 { "an arm" } else { "arms" };
-    Ok(eco_vec![
-        error!(expr.scrutinee().span(), "no arm matches {}", value.repr()).with_hint(
-            eco_format!(
-                "add {arms} for {}, or a `_ => ..` arm",
-                repr::separated_list(&missing, "and"),
-            )
-        )
-    ])
+    Ok(eco_vec![error!(span, "no arm matches {}", value.repr()).with_hint(eco_format!(
+        "add {arms} for {}, or a `_ => ..` arm",
+        repr::separated_list(&missing, "and"),
+    ))])
 }
 
 /// Marks the variants of an enum that a pattern handles completely: unit

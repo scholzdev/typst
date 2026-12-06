@@ -3,7 +3,7 @@ use std::ops::Range;
 
 use ecow::{EcoString, eco_format};
 
-use crate::{Edition, LinkedNode, SyntaxKind, ast, parse_edition};
+use crate::{Edition, LinkedNode, SyntaxKind, SyntaxMode, ast, parse_edition};
 
 /// Rewrites a file from the [`Typst`](Edition::Typst) edition to the
 /// [`Fork`](Edition::Fork) edition.
@@ -75,6 +75,7 @@ pub fn migrate(text: &str, annotate: bool) -> Result<Migration, MigrateError> {
     let mut types = vec![];
     collect_types(&root, &mut types);
     let mut notes = vec![];
+    collect_strings(&root, text, &mut edits);
     let before = edits.len();
     collect_defaults(&root, text, &types, &mut edits, &mut notes);
     let params = edits.len() - before;
@@ -474,6 +475,31 @@ fn collect_declarations(
     count
 }
 
+/// Finds the strings in code with a `\(`, which starts an interpolation in the
+/// `fork` edition, and escapes its backslash to keep the text.
+fn collect_strings(
+    node: &LinkedNode,
+    text: &str,
+    edits: &mut Vec<(Range<usize>, String)>,
+) {
+    if node.kind() == SyntaxKind::Str && node.mode_after() == Some(SyntaxMode::Code) {
+        let range = node.range();
+        let mut chars = text[range.clone()].char_indices();
+        while let Some((i, c)) = chars.next() {
+            if c != '\\' {
+                continue;
+            }
+            if let Some((_, '(')) = chars.next() {
+                let start = range.start + i;
+                edits.push((start..start + 2, "\\\\(".into()));
+            }
+        }
+    }
+    for child in node.children() {
+        collect_strings(&child, text, edits);
+    }
+}
+
 /// Finds the replacements that turn each `// lint-allow: <ids>` comment into
 /// `// @allow <ids>`. Returns how many comments it found.
 fn collect_allows(
@@ -706,6 +732,23 @@ mod tests {
             assert_eq!(migration.text, text);
             assert_eq!(migration.notes, []);
         }
+    }
+
+    #[test]
+    fn test_migrate_escapes_interpolation() {
+        let text = "#let s = \"a \\(b) \\\\(c) \\n\\(d)\"\n$\"x\\(y)\"$ #\"z\\(w)\"";
+        let migrated = migrate(text, false).unwrap().text;
+        assert_eq!(
+            migrated,
+            "#let s = \"a \\\\(b) \\\\(c) \\n\\\\(d)\"\n$\"x\\(y)\"$ #\"z\\\\(w)\""
+        );
+        assert_eq!(migrate(&migrated, false).unwrap().text, migrated);
+        // The meaning stays the same.
+        let old = parse_edition(text, Edition::Typst);
+        let new = parse_edition(&migrated, Edition::Fork);
+        assert!(first_error(&LinkedNode::new(&new)).is_none());
+        assert!(!format!("{new:?}").contains("InterpolatedStr"));
+        assert!(format!("{old:?}").contains("Str"));
     }
 
     #[test]

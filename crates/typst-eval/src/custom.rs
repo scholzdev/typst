@@ -281,6 +281,7 @@ fn create(decl: ast::Expr<'_>, captured: Scope, group: u128) -> (ast::Ident<'_>,
                 captured,
                 group,
                 owner: None,
+                record: def.is_record(),
             });
             (def.name(), Type::from(ty))
         }

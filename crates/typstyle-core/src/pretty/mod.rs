@@ -255,6 +255,18 @@ impl<'a> PrettyPrinter<'a> {
             Expr::Float(f) => self.convert_trivia(f),
             Expr::Numeric(n) => self.convert_trivia(n),
             Expr::Str(s) => self.convert_trivia(s),
+            Expr::InterpolatedStr(s) => {
+                // Keep the source text, the code in interpolations included.
+                fn push(node: &SyntaxNode, out: &mut String) {
+                    if node.children().len() == 0 {
+                        out.push_str(node.leaf_text());
+                    }
+                    node.children().for_each(|child| push(child, out));
+                }
+                let mut text = String::new();
+                push(s.to_untyped(), &mut text);
+                self.arena.text(text)
+            }
             Expr::CodeBlock(c) => self.convert_code_block(ctx, c),
             Expr::ContentBlock(c) => self.convert_content_block(ctx, c),
             Expr::Parenthesized(p) => self.convert_parenthesized(ctx, p),

@@ -601,6 +601,27 @@ mod tests {
         test("some content", Edit::After("some content"), " do it", All);
     }
 
+    /// Test that edits in and around interpolated strings match a full parse.
+    #[test]
+    fn test_reparse_interpolation() {
+        use Reparse::*;
+        let text = "#let a = [x]\n#{ let s = \"a \\(b + (1)) c\"; s }\n#[tail]";
+        test(
+            text,
+            Edit::Match("b + (1)"),
+            "b + (22)",
+            Incr("{ let s = \"a \\(b + (22)) c\"; s }"),
+        );
+        test(text, Edit::Match("b + (1)"), "b + (1", All);
+        test(text, Edit::Match("a \\("), "a ", Incr("{ let s = \"a b + (1)) c\"; s }"));
+        test(
+            text,
+            Edit::Match("\\(b"),
+            "\\\\(b",
+            Incr("{ let s = \"a \\\\(b + (1)) c\"; s }"),
+        );
+    }
+
     /// Test that an edit of the edition annotation reparses the whole file
     /// and that other edits keep the annotated edition.
     #[test]

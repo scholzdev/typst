@@ -390,6 +390,23 @@ fn test_type_body_sees_a_changed_let() {
 }
 
 #[test]
+fn test_record_body_sees_a_changed_let() {
+    let lib = |n| {
+        format!(
+            "// @edition fork\n#let x = {n}\n#record stale-rec(_ v: int) {{\n  let base() -> int = x\n}}\n"
+        )
+    };
+    let (v1, v2) = (lib(1), lib(2));
+    compile_versions(
+        "// @edition fork\n#import \"lib.typ\": stale-rec\n#import \"n.typ\": n\n#assert.eq(stale-rec.base(), n)\n",
+        &[
+            &[("lib.typ", &v1), ("n.typ", "#let n = 1")],
+            &[("lib.typ", &v2), ("n.typ", "#let n = 2")],
+        ],
+    );
+}
+
+#[test]
 fn test_enum_naming_an_earlier_enum_sees_a_changed_let() {
     let lib = |n| {
         format!(
@@ -421,4 +438,53 @@ fn test_enum_using_a_function_group_sees_a_changed_let() {
             &[("lib.typ", &v2), ("n.typ", "#let n = 2")],
         ],
     );
+}
+
+/// The messages of the warnings that compiling `main` yields.
+#[cfg(test)]
+fn warnings(main: &str, files: &[(&str, &str)]) -> Vec<String> {
+    use typst_layout::PagedDocument;
+    let world = files
+        .iter()
+        .fold(TestWorld::new(main), |world, (path, text)| world.with_source(path, text));
+    let warned = typst::compile::<PagedDocument>(&world);
+    warned.output.unwrap();
+    warned.warnings.iter().map(|w| w.message.to_string()).collect()
+}
+
+#[test]
+fn test_match_warns_for_uncovered_imported_enum() {
+    let lib = "// @edition fork\n#enum shade(dark, light, mid)\n";
+    let main = |arms: &str| {
+        format!(
+            "// @edition fork\n#import \"e.typ\": shade\n#for s in (shade.dark, shade.light) {{ [#match s {{ {arms} }}] }}\n"
+        )
+    };
+    let run = |arms: &str| warnings(&main(arms), &[("e.typ", lib)]);
+    assert_eq!(
+        run("shade.dark => 1, shade.light => 2, shade.mid => 3"),
+        Vec::<String>::new()
+    );
+    assert_eq!(run("shade.dark => 1, _ => 2"), Vec::<String>::new());
+    assert_eq!(run("shade.dark => 1, s => 2"), Vec::<String>::new());
+    // One warning, though the match runs twice.
+    assert_eq!(
+        run("shade.dark => 1, shade.light => 2, s if true => 3"),
+        ["`match` has no arm for `shade.mid`"]
+    );
+}
+
+#[test]
+fn test_match_does_not_warn_for_enum_of_same_file() {
+    let main = "// @edition fork\n#enum shade(dark, light)\n#match shade.dark { shade.dark => 1, shade.light => 2 }\n#match shade.dark { shade.dark => 1, _ => 2 }\n";
+    assert_eq!(warnings(main, &[]), Vec::<String>::new());
+}
+
+// A show rule on an enum only receives the variants with fields, so a match
+// there needs no arm for the variants without them.
+#[test]
+fn test_match_in_show_rule_of_imported_enum_needs_no_unit_arms() {
+    let lib = "// @edition fork\n#enum figure-shape(circle(r: length), square(a: length), none-shape)\n";
+    let main = "// @edition fork\n#import \"lib.typ\": figure-shape\n#show figure-shape: it => match it {\n  figure-shape.circle(r: r) => [c],\n  figure-shape.square(a: a) => [s],\n}\n#figure-shape.circle(r: 1pt)\n";
+    assert_eq!(warnings(main, &[("lib.typ", lib)]), Vec::<String>::new());
 }

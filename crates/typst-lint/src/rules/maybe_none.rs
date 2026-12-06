@@ -458,9 +458,10 @@ impl Walker<'_> {
 
     fn match_expr(&mut self, expr: ast::MatchExpr) {
         let scrutinee = expr.scrutinee();
-        let maybe = self.expr(scrutinee) == Null::Maybe;
+        let maybe =
+            scrutinee.is_some_and(|scrutinee| self.expr(scrutinee) == Null::Maybe);
         let name = match scrutinee {
-            ast::Expr::Ident(ident) => Some(ident.get().clone()),
+            Some(ast::Expr::Ident(ident)) => Some(ident.get().clone()),
             _ => None,
         };
         let start = self.maybe.clone();
@@ -468,6 +469,15 @@ impl Walker<'_> {
         let mut seen_none = false;
         for arm in expr.arms() {
             self.maybe = start.clone();
+            if scrutinee.is_none() {
+                let end = self.branch(|w| {
+                    let facts = arm.condition().map(|c| w.cond(c)).unwrap_or_default();
+                    w.narrow(&facts.yes);
+                    w.expr(arm.body());
+                });
+                ends.push((end, arm.body()));
+                continue;
+            }
             let pattern = arm.pattern();
             if let Some(name) = &name
                 && (seen_none || excludes_none(pattern))
@@ -802,6 +812,7 @@ fn is_literal(expr: ast::Expr) -> bool {
             | ast::Expr::Float(_)
             | ast::Expr::Numeric(_)
             | ast::Expr::Str(_)
+            | ast::Expr::InterpolatedStr(_)
             | ast::Expr::Bool(_)
             | ast::Expr::Auto(_)
             | ast::Expr::Label(_)

@@ -71,6 +71,24 @@ pub use crate::__format_str as format_str;
 /// - `[\r]` for a carriage return
 /// - `[\t]` for a tab
 /// - `[\u{1f600}]` for a hexadecimal Unicode escape sequence
+///
+/// = Interpolation <interpolation>
+/// In the `fork` edition, `[\(]` followed by an expression and `[)]` inserts the
+/// value of the expression into the string. The value is converted like
+/// `{str(value)}` does, so integers, floats, decimals, versions, labels and
+/// strings work. `{none}`, content and other values are an error. Use `{??}`
+/// to give a fallback for a value that can be `{none}`. Strings and
+/// interpolations can nest. Write `[\\(]` for a backslash followed by a
+/// parenthesis. Strings in math do not interpolate, and neither do strings in
+/// the `typst` edition, where `[\(]` stays as it is.
+///
+/// ```example
+/// #let n = 3
+/// #"\(n)rd" \
+/// #"total: \(n * 2) items" \
+/// #"nested \("inner \(n)")" \
+/// #"literal \\(n)"
+/// ```
 #[ty(scope, cast, title = "String", since = "forever")]
 #[derive(Default, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
 #[derive(Serialize, Deserialize)]

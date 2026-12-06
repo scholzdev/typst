@@ -277,3 +277,12 @@
 // Error: 19-20 the body of an enum can only define bindings
 // Hint: 19-20 this expression produces a value of type integer
 #enum art(info) { 1 }
+
+--- enum-type-hidden-by-parameter eval ---
+// A parameter named like its enum hides the enum in the function's body.
+#enum degree(bachelor, master)
+// Error: 59-67 enum variant degree.master does not have field `bachelor`
+// Hint: 59-67 `degree` here is a value of the enum degree, not the enum itself: a parameter or variable of that name hides it
+// Hint: 59-67 rename the parameter or variable, or the enum
+#let f(degree: degree = degree.master) = degree == degree.bachelor
+#f()

@@ -776,3 +776,20 @@ fn test_non_exhaustive_match_config() {
     let lints = lint_file(&main, true, &config);
     assert_eq!(lints[0].diagnostic.severity, Severity::Error);
 }
+
+#[test]
+fn test_match_without_subject() {
+    let text = "#let n = 2\n#match { n > 1 => \"big\", n > 0 => \"small\" }";
+    assert_eq!(lint(text), []);
+    assert_eq!(lint("#let n = 2\n#match { n > 1 => n, _ => none }"), []);
+    assert_eq!(lint("#let x = none\n#match { x == none => 0, _ => x.len() }"), []);
+}
+
+#[test]
+fn test_interpolation_uses_binding() {
+    assert_eq!(lint("#{ let x = 1; let s = \"a \\(x) b\"; s }"), []);
+    assert_eq!(
+        lint("#{ let x = 1; let s = \"a b\"; s }"),
+        [lint_found("unused-binding", "x")]
+    );
+}
