@@ -55,3 +55,12 @@
 
 --- if-let-and eval ---
 #test(if let x = true and false { x } else { 0 }, false)
+
+--- if-let-content-body eval ---
+#let name(x) = x
+#let s = "a"
+#test(if let t = s [#t], [#s])
+#test(if let s [#s] else [none], [#"a"])
+#test(if let t = name(s) [#t], [#s])
+#let s = none
+#test(if let s [x] else [none], [none])

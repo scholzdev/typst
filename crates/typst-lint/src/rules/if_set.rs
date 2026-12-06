@@ -20,7 +20,9 @@ pub fn check(file: &File, sink: &mut Vec<SourceDiagnostic>) {
         let else_body = conditional.else_body();
         // A condition that binds names can't move into a `set .. if`.
         let condition = Some(conditional.condition()).filter(|&condition| {
-            else_body.is_none() && ast::condition_patterns(condition).is_empty()
+            else_body.is_none()
+                && conditional.unwrap().is_none()
+                && ast::condition_patterns(condition).is_empty()
         });
         inspect(conditional.if_body(), condition, sink);
         if let Some(body) = else_body {

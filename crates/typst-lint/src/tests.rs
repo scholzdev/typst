@@ -61,6 +61,8 @@ fn test_if_set() {
         [lint_found("if-set", "set text(red)")]
     );
     assert_eq!(hints("#if draft { set text(red) }"), ["use `set text(red) if draft`"]);
+    // An `if let` can't become a `set .. if`, as its condition is not a boolean.
+    assert!(hints("#if let c = color { set text(c) }").iter().all(|h| !h.contains(" if ")));
     assert_eq!(
         lint("#if a [#show: emph] else { set text(red); show: strong }"),
         [
