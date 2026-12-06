@@ -140,6 +140,12 @@ pub static CASES: &[Case] = &[
         scenarios: COLD,
     },
     Case {
+        name: "map",
+        issue: None,
+        kind: CaseKind::Generated { generate: map },
+        scenarios: COLD,
+    },
+    Case {
         name: "images",
         issue: Some("#8984"),
         kind: CaseKind::Generated { generate: images },
@@ -355,6 +361,20 @@ fn table(dir: &Path, size: Size) -> io::Result<()> {
            table.header(..rows.first()),\n  \
            ..rows.slice(1).flatten(),\n\
          )\n",
+    )
+}
+
+/// A large array mapped with a closure that does real work per item.
+fn map(dir: &Path, size: Size) -> io::Result<()> {
+    let items = size.pick(5_000, 50_000);
+    write(
+        dir,
+        MAIN,
+        &format!(
+            "#let f(i) = range(300).fold(0, (a, j) => calc.rem(a * 31 + i + j, 10007))\n\
+             #let xs = range({items}).map(f)\n\
+             #xs.sum()\n"
+        ),
     )
 }
 
