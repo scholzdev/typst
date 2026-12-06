@@ -57,30 +57,30 @@ $func(1^2_, 1/; , , √ )$
 // Function arguments in math.
 #let args(..body) = body
 #let check(it, r) = test-repr(it.body.text, r)
-#check($args(a)$, "arguments([a])")
-#check($args(a,)$, "arguments([a])")
-#check($args(a,b)$, "arguments([a], [b])")
-#check($args(a,b,)$, "arguments([a], [b])")
+#check($args(a)$, "arguments(var(body: [a]))")
+#check($args(a,)$, "arguments(var(body: [a]))")
+#check($args(a,b)$, "arguments(var(body: [a]), var(body: [b]))")
+#check($args(a,b,)$, "arguments(var(body: [a]), var(body: [b]))")
 
 --- math-call-empty-args eval ---
 #let args(..body) = body
 #let check(it, r) = test-repr(it.body.text, r)
-#check($args(,x,,y,,)$, "arguments([], [x], [], [y], [])")
+#check($args(,x,,y,,)$, "arguments([], var(body: [x]), [], var(body: [y]), [])")
 // with whitespace/trivia:
-#check($args( ,/**/x/**/, , /**/y, ,/**/, )$, "arguments([], [x], [], [y], [], [])")
+#check($args( ,/**/x/**/, , /**/y, ,/**/, )$, "arguments([], var(body: [x]), [], var(body: [y]), [], [])")
 
 --- math-call-escape eval ---
 // Escaped characters in calls.
 #let args(..body) = body
 #let check(it, r) = test-repr(it.body.text, r)
-#check($args(a\;b)$, "arguments(sequence([a], [;], [b]))")
-#check($args(a\,b;c)$, "arguments((sequence([a], [,], [b]),), ([c],))")
-#check($args(b\;c\,d;e)$, "arguments((sequence([b], [;], [c], [,], [d]),), ([e],))")
-#check($args(a\: b)$, "arguments(sequence([a], [:], [ ], [b]))")
-#check($args(a : b)$, "arguments(sequence([a], [ ], [:], [ ], [b]))")
-#check($args(\..a)$, "arguments(sequence([.], [.], [a]))")
-#check($args(.. a)$, "arguments(sequence([.], [.], [ ], [a]))")
-#check($args(a..b)$, "arguments(sequence([a], [.], [.], [b]))")
+#check($args(a\;b)$, "arguments(sequence(var(body: [a]), [;], var(body: [b])))")
+#check($args(a\,b;c)$, "arguments(\n  (sequence(var(body: [a]), [,], var(body: [b])),),\n  (var(body: [c]),),\n)")
+#check($args(b\;c\,d;e)$, "arguments(\n  (\n    sequence(\n      var(body: [b]),\n      [;],\n      var(body: [c]),\n      [,],\n      var(body: [d]),\n    ),\n  ),\n  (var(body: [e]),),\n)")
+#check($args(a\: b)$, "arguments(sequence(var(body: [a]), [:], [ ], var(body: [b])))")
+#check($args(a : b)$, "arguments(\n  sequence(var(body: [a]), [ ], [:], [ ], var(body: [b])),\n)")
+#check($args(\..a)$, "arguments(sequence([.], [.], var(body: [a])))")
+#check($args(.. a)$, "arguments(sequence([.], [.], [ ], var(body: [a])))")
+#check($args(a..b)$, "arguments(sequence(var(body: [a]), [.], [.], var(body: [b])))")
 
 --- math-call-pass-to-box paged ---
 // When passing to a function, we lose the italic styling if we wrap the content
@@ -102,16 +102,16 @@ $
 // Named arguments in math.
 #let args(..body) = body
 #let check(it, r) = test-repr(it.body.text, r)
-#check($args(_a: a)$, "arguments(_a: [a])")
-#check($args(_a-b: a)$, "arguments(_a-b: [a])")
-#check($args(a-b: a)$, "arguments(a-b: [a])")
-#check($args(a-b-c: a)$, "arguments(a-b-c: [a])")
-#check($args(a--c: a)$, "arguments(a--c: [a])")
-#check($args(a: a-b)$, "arguments(a: sequence([a], [−], [b]))")
-#check($args(a: a:b)$, "arguments(a: sequence([a], [:], [b]))")
-#check($args(a: a : b)$, "arguments(a: sequence([a], [ ], [:], [ ], [b]))")
-#check($args(a-b: a-b)$, "arguments(a-b: sequence([a], [−], [b]))")
-#check($args(a-b)$, "arguments(sequence([a], [−], [b]))")
+#check($args(_a: a)$, "arguments(_a: var(body: [a]))")
+#check($args(_a-b: a)$, "arguments(_a-b: var(body: [a]))")
+#check($args(a-b: a)$, "arguments(a-b: var(body: [a]))")
+#check($args(a-b-c: a)$, "arguments(a-b-c: var(body: [a]))")
+#check($args(a--c: a)$, "arguments(a--c: var(body: [a]))")
+#check($args(a: a-b)$, "arguments(a: sequence(var(body: [a]), [−], var(body: [b])))")
+#check($args(a: a:b)$, "arguments(a: sequence(var(body: [a]), [:], var(body: [b])))")
+#check($args(a: a : b)$, "arguments(\n  a: sequence(var(body: [a]), [ ], [:], [ ], var(body: [b])),\n)")
+#check($args(a-b: a-b)$, "arguments(\n  a-b: sequence(var(body: [a]), [−], var(body: [b])),\n)")
+#check($args(a-b)$, "arguments(sequence(var(body: [a]), [−], var(body: [b])))")
 
 --- math-call-named-no-expr eval ---
 #let func(m = none) = m
@@ -235,14 +235,14 @@ $func(a: #2, ..dict, a: #3)$
 // Two-dimensional arguments in math. More tests can be found in `mat.typ`.
 #let args(..body) = body
 #let check(it, r) = test-repr(it.body.text, r)
-#check($args(a;b)$, "arguments(([a],), ([b],))")
-#check($args(a,b;c)$, "arguments(([a], [b]), ([c],))")
-#check($args(a,b;c,d;e,f)$, "arguments(([a], [b]), ([c], [d]), ([e], [f]))")
-#check($args( a; b; )$, "arguments(([a],), ([b],))")
-#check($args(a;  ; c)$, "arguments(([a],), ([],), ([c],))")
-#check($args(a b,/**/; b)$, "arguments((sequence([a], [ ], [b]), []), ([b],))")
-#check($args(a/**/b, ; b)$, "arguments((sequence([a], [b]), []), ([b],))")
-#check($args( ;/**/a/**/b/**/; )$, "arguments(([],), (sequence([a], [b]),))")
+#check($args(a;b)$, "arguments((var(body: [a]),), (var(body: [b]),))")
+#check($args(a,b;c)$, "arguments(\n  (var(body: [a]), var(body: [b])),\n  (var(body: [c]),),\n)")
+#check($args(a,b;c,d;e,f)$, "arguments(\n  (var(body: [a]), var(body: [b])),\n  (var(body: [c]), var(body: [d])),\n  (var(body: [e]), var(body: [f])),\n)")
+#check($args( a; b; )$, "arguments((var(body: [a]),), (var(body: [b]),))")
+#check($args(a;  ; c)$, "arguments((var(body: [a]),), ([],), (var(body: [c]),))")
+#check($args(a b,/**/; b)$, "arguments(\n  (sequence(var(body: [a]), [ ], var(body: [b])), []),\n  (var(body: [b]),),\n)")
+#check($args(a/**/b, ; b)$, "arguments(\n  (sequence(var(body: [a]), var(body: [b])), []),\n  (var(body: [b]),),\n)")
+#check($args( ;/**/a/**/b/**/; )$, "arguments(([],), (sequence(var(body: [a]), var(body: [b])),))")
 #check($args( ; , ; )$, "arguments(([],), ([], []))")
 #check($args(/**/; // funky whitespace/trivia
     ,   /**/  ;/**/)$, "arguments(([],), ([], []))")
@@ -261,24 +261,24 @@ $func(a: #2, ..dict, a: #3)$
 // Two-dimensional args with named args.
 #let args(..body) = (body.pos(), body.named())
 #let check(it, r) = test-repr(it.body.text, r)
-#check($args(a: b)$, "((), (a: [b]))")
-#check($args(a: b,)$, "((), (a: [b]))")
-#check($args(a: b;)$, "(((),), (a: [b]))")
+#check($args(a: b)$, "((), (a: var(body: [b])))")
+#check($args(a: b,)$, "((), (a: var(body: [b])))")
+#check($args(a: b;)$, "(((),), (a: var(body: [b])))")
 #check($args(1, 2; 3, 4)$, "((([1], [2]), ([3], [4])), (:))")
 
 // This set should all be the same.
-#check($args(a: b, 1, 2; 3, 4)$, "((([1], [2]), ([3], [4])), (a: [b]))")
-#check($args(1, a: b, 2; 3, 4)$, "((([1], [2]), ([3], [4])), (a: [b]))")
-#check($args(1, 2, a: b; 3, 4)$, "((([1], [2]), ([3], [4])), (a: [b]))")
-#check($args(1, 2; a: b, 3, 4)$, "((([1], [2]), ([3], [4])), (a: [b]))")
-#check($args(1, 2; 3, a: b, 4)$, "((([1], [2]), ([3], [4])), (a: [b]))")
-#check($args(1, 2; 3, 4, a: b)$, "((([1], [2]), ([3], [4])), (a: [b]))")
-#check($args(1, 2; 3, 4; a: b)$, "((([1], [2]), ([3], [4])), (a: [b]))")
+#check($args(a: b, 1, 2; 3, 4)$, "((([1], [2]), ([3], [4])), (a: var(body: [b])))")
+#check($args(1, a: b, 2; 3, 4)$, "((([1], [2]), ([3], [4])), (a: var(body: [b])))")
+#check($args(1, 2, a: b; 3, 4)$, "((([1], [2]), ([3], [4])), (a: var(body: [b])))")
+#check($args(1, 2; a: b, 3, 4)$, "((([1], [2]), ([3], [4])), (a: var(body: [b])))")
+#check($args(1, 2; 3, a: b, 4)$, "((([1], [2]), ([3], [4])), (a: var(body: [b])))")
+#check($args(1, 2; 3, 4, a: b)$, "((([1], [2]), ([3], [4])), (a: var(body: [b])))")
+#check($args(1, 2; 3, 4; a: b)$, "((([1], [2]), ([3], [4])), (a: var(body: [b])))")
 
-#check($args(a: b, 1, 2, 3, c: d)$, "(([1], [2], [3]), (a: [b], c: [d]))")
-#check($args(1, 2, 3; a: b)$, "((([1], [2], [3]),), (a: [b]))")
-#check($args(a-b: a,, e:f;; d)$, "((([],), ([],), ([d],)), (a-b: [a], e: [f]))")
-#check($args(a: b, ..#range(0, 4))$, "((0, 1, 2, 3), (a: [b]))")
+#check($args(a: b, 1, 2, 3, c: d)$, "(\n  ([1], [2], [3]),\n  (a: var(body: [b]), c: var(body: [d])),\n)")
+#check($args(1, 2, 3; a: b)$, "((([1], [2], [3]),), (a: var(body: [b])))")
+#check($args(a-b: a,, e:f;; d)$, "(\n  (([],), ([],), (var(body: [d]),)),\n  (a-b: var(body: [a]), e: var(body: [f])),\n)")
+#check($args(a: b, ..#range(0, 4))$, "((0, 1, 2, 3), (a: var(body: [b])))")
 
 --- math-call-2d-spread-pos eval ---
 // Two-dimensional args with positional spreading.

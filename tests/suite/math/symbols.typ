@@ -2,7 +2,7 @@
 
 --- math-symbol-basic eval ---
 #let sym = symbol("s", ("basic", "s"))
-#test($sym.basic$, $s$)
+#test($sym.basic$, $#sym$)
 
 --- math-symbol-underscore eval ---
 #let sym = symbol("s", ("test_underscore", "s"))
@@ -16,7 +16,7 @@ $sym.test-dash$
 
 --- math-symbol-double eval ---
 #let sym = symbol("s", ("test.basic", "s"))
-#test($sym.test.basic$, $s$)
+#test($sym.test.basic$, $#sym$)
 
 --- math-symbol-double-underscore eval ---
 #let sym = symbol("s", ("one.test_underscore", "s"))

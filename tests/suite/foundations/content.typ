@@ -57,7 +57,9 @@
   let vars = vars.named()
   let f(elem) = {
     let func = elem.func()
-    if elem.has("text") {
+    if func == math.var {
+      f(elem.body)
+    } else if elem.has("text") {
       let text = elem.text
       if regex("^\\d+$") in text {
         int(text)

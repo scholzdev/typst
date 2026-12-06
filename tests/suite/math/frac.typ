@@ -76,7 +76,7 @@ $
 #assert("℘".contains(xid-start))
 #let eqn = $ ℘()/2  $
 #test(repr(eqn.body), "frac(
-  num: sequence([℘], lr(body: sequence([(], [)]))),
+  num: sequence(var(body: [℘]), lr(body: sequence([(], [)]))),
   denom: [2],
 )")
 

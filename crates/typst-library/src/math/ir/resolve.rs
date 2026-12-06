@@ -289,6 +289,10 @@ fn resolve_realized<'a>(
         ctx.push(MathItem::Space);
     } else if let Some(elem) = elem.to_packed::<TextElem>() {
         resolve_text(elem, ctx, styles)?;
+    } else if let Some(elem) = elem.to_packed::<VarElem>() {
+        // A variable resolves like its body, with the styles that rules for
+        // the variable set.
+        ctx.resolve_into_self(&elem.body, styles)?;
     } else if let Some(elem) = elem.to_packed::<AttachElem>() {
         resolve_attach(elem, ctx, styles)?;
     } else if let Some(elem) = elem.to_packed::<MultiscriptsElem>() {

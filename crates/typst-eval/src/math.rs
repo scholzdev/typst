@@ -3,11 +3,11 @@ use typst_library::diag::{At, SourceResult, warning};
 use typst_library::foundations::{Content, NativeElement, Symbol, SymbolElem, Value};
 use typst_library::math::{
     AlignPointElem, AttachElem, EquationElem, EquationLine, FracElem, LrElem, PrimesElem,
-    RootElem,
+    RootElem, VarElem,
 };
 use typst_library::text::{SpaceElem, TextElem};
-use typst_syntax::SyntaxKind;
 use typst_syntax::ast::{self, AstNode};
+use typst_syntax::{Span, SyntaxKind};
 
 use crate::{Eval, Vm};
 
@@ -69,8 +69,14 @@ impl Eval for ast::MathLetter<'_> {
     type Output = Content;
 
     fn eval(self, _: &mut Vm) -> SourceResult<Self::Output> {
-        Ok(SymbolElem::packed(self.get().clone()))
+        Ok(var(SymbolElem::packed(self.get().clone()), self.span()))
     }
+}
+
+/// Wraps a letter in a variable element.
+#[inline(never)]
+fn var(letter: Content, span: Span) -> Content {
+    VarElem::new(letter.spanned(span)).pack().spanned(span)
 }
 
 impl Eval for ast::MathSymbol<'_> {

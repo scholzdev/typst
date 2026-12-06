@@ -1657,6 +1657,11 @@ f5a644d506c0a40b08be41751b7bb36c math-underover-line-superscript
 1ce43fc329650670bdea611e5d76c9e6 math-underover-parens
 69eed72f11a51a359c7041bd7b555c06 math-underover-shells
 8d9319aa8817a95f8879b94db8a84184 math-unicode
+1cbffb941a3214a4f77362a2b188218b math-var-in-box
+ee32a61cd242160bb0053c13841bf2b4 math-var-long-name
+645c9897e540cdabf2b9e119733f3253 math-var-show-rule
+e79e35de407475507bf7da9ddfaef7e1 math-var-show-set
+cb0b641e535b463a3e0eacafab158183 math-var-show-set-text-font
 7d83beceb39ddf888a83a7b736b99f22 math-vec-align
 fb01bd12e0cb3ea33ed52a146e2dd957 math-vec-align-explicit-alternating
 65ca402aaa70e6c7b478ba82c4a5186a math-vec-delim-class

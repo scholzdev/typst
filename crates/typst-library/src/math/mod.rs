@@ -79,6 +79,7 @@ pub fn module() -> Module {
     math.define_elem::<ChooseElem>();
     math.define_elem::<OpElem>();
     math.define_elem::<PrimesElem>();
+    math.define_elem::<VarElem>();
     math.define_func::<abs>();
     math.define_func::<norm>();
     math.define_func::<round>();
@@ -282,6 +283,38 @@ pub struct ClassElem {
     pub class: MathClass,
 
     /// The content to which the class is applied.
+    #[required]
+    pub body: Content,
+}
+
+/// A variable in math: a single letter or a longer name.
+///
+/// Single letters in math are wrapped in this element automatically, so that
+/// you can style variables on their own. For instance, a show-set rule sets the
+/// font of all variables without changing strings, operators, or the equation
+/// number:
+///
+/// ```example
+/// #show math.var: set text(font: "Libertinus Serif")
+///
+/// $ "sum of" sum_i x_i = a + b $
+/// ```
+///
+/// To make a longer name behave as a single variable, wrap it yourself. The
+/// element does not change how its body is laid out, apart from the styles
+/// that rules for it set.
+///
+/// ```example
+/// #show math.var: set text(fill: blue)
+///
+/// $ x + var("speed") $
+/// ```
+///
+/// To style text within an equation instead, see the
+/// @math.equation.text-font[`text-font`] setting of the equation.
+#[elem(since = "unreleased")]
+pub struct VarElem {
+    /// The content of the variable.
     #[required]
     pub body: Content,
 }

@@ -27,7 +27,7 @@ use typst_library::introspection::{LocationKey, SplitLocator, Tag, TagElem, TagF
 use typst_library::layout::{
     AlignElem, BoxElem, HElem, InlineElem, PageElem, PagebreakElem, VElem,
 };
-use typst_library::math::{EquationElem, Mathy};
+use typst_library::math::{EquationElem, Mathy, VarElem};
 use typst_library::model::{
     CiteElem, CiteGroup, DocumentElem, EnumElem, ListElem, ListItemLike, ListLike,
     ParElem, ParbreakElem, TermsElem,
@@ -349,6 +349,12 @@ fn visit_kind_rules<'a>(
         if content.can::<dyn Mathy>() && !content.is::<EquationElem>() {
             let eq = EquationElem::new(content.clone()).pack().spanned(content.span());
             visit(s, s.store(eq), styles)?;
+            return Ok(true);
+        }
+
+        // Variables outside of math are just their body.
+        if let Some(elem) = content.to_packed::<VarElem>() {
+            visit(s, &elem.body, styles)?;
             return Ok(true);
         }
 

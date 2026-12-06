@@ -24,7 +24,7 @@
 
 --- math-field-call-accent-accent eval ---
 // Test math method call for an accent symbol.
-#test($arrow.l.r(x)$, $#math.arrow.l.r[\x]$)
+#test($arrow.l.r(x)$, $#math.arrow.l.r(math.var[\x])$)
 
 --- math-field-call-accent-non-func eval ---
 // Test calling a symbol whose field isn't an accent.
