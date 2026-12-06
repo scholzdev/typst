@@ -1215,15 +1215,30 @@ fn show_rule(p: &mut Parser) {
     p.wrap(m, SyntaxKind::ShowRule);
 }
 
-/// Parses a revoke rule: `revoke raw`.
+/// Parses a revoke rule: `revoke raw` or `revoke raw with builtin`.
 fn revoke_rule(p: &mut Parser) {
     let m = p.marker();
     p.assert(SyntaxKind::Revoke);
     code_expr(p);
+    // `with` and `builtin` are no keywords, so that they stay usable as
+    // identifiers. They only count on the same line as the selector.
+    if at_contextual(p, "with") {
+        p.convert_and_eat(SyntaxKind::With);
+        if at_contextual(p, "builtin") {
+            p.convert_and_eat(SyntaxKind::Builtin);
+        } else {
+            p.expected("keyword `builtin`");
+        }
+    }
     if p.eat_if(SyntaxKind::If) {
         code_expr(p);
     }
     p.wrap(m, SyntaxKind::RevokeRule);
+}
+
+/// Whether the current token is the identifier `word` on the same line.
+fn at_contextual(p: &Parser, word: &str) -> bool {
+    p.at(SyntaxKind::Ident) && !p.had_newline() && p.current_text() == word
 }
 
 /// Parses the rest of an unset rule after the `unset` identifier, which the

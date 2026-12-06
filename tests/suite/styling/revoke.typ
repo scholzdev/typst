@@ -165,3 +165,37 @@ _default_
 --- revoke-missing-selector eval ---
 // Error: 8 expected expression
 #revoke
+
+--- revoke-builtin-raw paged ---
+// Revoking the built-in rules drops the monospace font.
+`mono` \
+#[
+  #revoke raw with builtin
+  `proportional`
+]
+`mono again`
+
+--- revoke-builtin-heading paged ---
+// The built-in size and weight of headings are gone, the numbering stays.
+#set heading(numbering: "1.")
+= Big
+#[
+  #revoke heading with builtin
+  = Plain
+]
+
+--- revoke-builtin-in-show-rule paged ---
+// Only the show rule's output is affected.
+#show emph: it => {
+  revoke raw with builtin
+  `proportional`
+}
+`mono` _x_ `mono again`
+
+--- revoke-builtin-not-element eval ---
+// Error: 9-17 `with builtin` requires an element function or `where` selector
+#revoke "string" with builtin
+
+--- revoke-builtin-missing-keyword eval ---
+// Error: 17 expected keyword `builtin`
+#revoke raw with

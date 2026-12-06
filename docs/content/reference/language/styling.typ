@@ -143,7 +143,12 @@ The selector decides which elements the rules are revoked for, not which rules a
 
 A revoke rule in a show-set rule like `{show link: revoke strong}` also switches off the earlier rules for the matched element itself. In a show rule with a function like `{show link: it => { revoke strong; it }}`, the revoke rule only affects the content the function returns: The element `it` already has the styles of earlier show-set rules applied.
 
-Like set rules, revoke rules can be made conditional with `{if}`: `{revoke raw if plain}`. They never switch off the built-in styling of an element: A heading stays bold and raw text stays monospaced after `{revoke heading}` and `{revoke raw}`. To switch off set rules instead, use an @reference:styling:unset-rules[unset rule].
+Like set rules, revoke rules can be made conditional with `{if}`: `{revoke raw if plain}`. A revoke rule never switches off the built-in styling of an element by default: A heading stays bold and raw text stays monospaced after `{revoke heading}` and `{revoke raw}`. To also switch off the built-in show-set rules, like the monospaced font of raw text or the size and weight of headings, add `{with builtin}`, as in the example below. This only works with element functions, optionally with `{where}`. The built-in show rule that produces the element's output always stays, and so does the built-in styling that is part of it, like the weight of `{strong}`. To switch off set rules instead, use an @reference:styling:unset-rules[unset rule].
+
+```example
+#revoke raw with builtin
+`proportional`
+```
 
 = Unset rules <unset-rules>
 An _unset rule_ is the counterpart of a set rule: It switches off the earlier set rules for an element, so that its properties fall back to their default values for the rest of the current block or file. It consists of the `unset` keyword followed by an element function or a @reference:scripting:custom-types[custom type]. Set rules after the unset rule apply as usual.

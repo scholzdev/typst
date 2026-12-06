@@ -2977,7 +2977,7 @@ impl<'a> ShowRule<'a> {
 }
 
 node! {
-    /// A revoke rule: `revoke raw`.
+    /// A revoke rule: `revoke raw` or `revoke raw with builtin`.
     struct RevokeRule
 }
 
@@ -2985,6 +2985,12 @@ impl<'a> RevokeRule<'a> {
     /// Selects the elements whose show rules to revoke.
     pub fn selector(self) -> Expr<'a> {
         self.0.cast_first()
+    }
+
+    /// Whether the rule also revokes the built-in show-set rules:
+    /// `revoke raw with builtin`.
+    pub fn builtin(self) -> bool {
+        self.0.children().any(|child| child.kind() == SyntaxKind::Builtin)
     }
 
     /// A condition under which the revoke rule applies.

@@ -1,7 +1,7 @@
 use ecow::{EcoVec, eco_format, eco_vec};
 use typst_library::diag::{
-    At, HintedStrResult, HintedString, SourceDiagnostic, SourceResult, bail, error,
-    warning,
+    At, HintedStrResult, HintedString, SourceDiagnostic, SourceResult, StrResult, bail,
+    error, warning,
 };
 use typst_library::foundations::{
     CustomType, Element, EnumType, Func, Recipe, Revoke, RevokeTarget, Selector,
@@ -119,8 +119,14 @@ impl Eval for ast::RevokeRule<'_> {
             .map_err(|err| hint_if_shadowed_std(vm, &expr, err))
             .at(expr.span())?;
 
-        let target = RevokeTarget::Show(selector.0);
-        Ok(Style::from(Revoke::new(target, self.span())).into())
+        if self.builtin() {
+            check_builtin_selector(&selector.0).at(expr.span())?;
+        }
+        let mut revoke = Revoke::new(RevokeTarget::Show(selector.0), self.span());
+        if self.builtin() {
+            revoke = revoke.with_builtin();
+        }
+        Ok(Style::from(revoke).into())
     }
 }
 
@@ -280,5 +286,16 @@ fn check_show_par_set_block(vm: &mut Vm, recipe: &Recipe) {
             hint: "this is specific to paragraphs as they are not considered blocks \
                    anymore";
         ));
+    }
+}
+
+/// Built-in show-set rules belong to elements, so `revoke .. with builtin`
+/// only accepts element selectors.
+#[inline(never)]
+fn check_builtin_selector(selector: &Selector) -> StrResult<()> {
+    if matches!(selector, Selector::Elem(..)) {
+        Ok(())
+    } else {
+        bail!("`with builtin` requires an element function or `where` selector")
     }
 }

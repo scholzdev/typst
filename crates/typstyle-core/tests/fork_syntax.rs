@@ -192,6 +192,11 @@ fn revoke_rules() {
         "#show link: it => {\n  revoke underline\n  it\n}\n",
     );
     check(80, "#show link:revoke  underline", "#show link: revoke underline\n");
+    check(
+        80,
+        "#revoke   raw  with   builtin  if  plain",
+        "#revoke raw with builtin if plain\n",
+    );
 }
 
 #[test]

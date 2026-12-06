@@ -1968,6 +1968,9 @@ a75c977caf33c9ebceee7f02d37b3179 repeat-no-justify
 a658106a0130a69b31866ecdac75b548 repeat-no-justify-align
 fcd52d1b71ab674946d9981f349787a8 repeat-unboxed
 18553402b8d3fce9927dc6b129a33ac9 return-in-nested-content-block
+9d07d47ffe4cd5247b6e5041e24c6cd6 revoke-builtin-heading
+839bfb1c9df33748a5ea3745592ee6fb revoke-builtin-in-show-rule
+ed4ac917a73a95efc93c6e8309adf36e revoke-builtin-raw
 84a30c5213472a99ee80e9a8d025c9a0 revoke-show
 35fa78243ed58f4b698d6b0d2d82aa53 revoke-show-builtin
 abe0181539f0b9159a4e3ce94e01064d revoke-show-condition

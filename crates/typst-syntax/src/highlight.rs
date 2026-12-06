@@ -266,6 +266,8 @@ pub fn highlight(node: &LinkedNode) -> Option<Tag> {
         SyntaxKind::Enum => Some(Tag::Keyword),
         SyntaxKind::Try => Some(Tag::Keyword),
         SyntaxKind::Catch => Some(Tag::Keyword),
+        SyntaxKind::With => Some(Tag::Keyword),
+        SyntaxKind::Builtin => Some(Tag::Keyword),
         SyntaxKind::Context => Some(Tag::Keyword),
         SyntaxKind::If => Some(Tag::Keyword),
         SyntaxKind::Else => Some(Tag::Keyword),

@@ -599,6 +599,9 @@ pub struct Revoke {
     span: Span,
     /// Whether the rule was applied outside of any show rule.
     outside: bool,
+    /// Whether the rule also disables the built-in show-set rules of the
+    /// elements it matches: `revoke raw with builtin`.
+    builtin: bool,
     /// For a rule in a show-set rule, the index of that show rule. The rule
     /// then only disables the show rules defined before it, even though it
     /// lands further in than all show rules in the chain.
@@ -623,7 +626,27 @@ pub enum RevokeTarget {
 impl Revoke {
     /// Create a new revoke or unset rule.
     pub fn new(target: RevokeTarget, span: Span) -> Self {
-        Self { target, span, outside: false, before: None }
+        Self {
+            target,
+            span,
+            outside: false,
+            builtin: false,
+            before: None,
+        }
+    }
+
+    /// Makes the rule also disable the built-in show-set rules of the elements
+    /// its selector matches.
+    pub fn with_builtin(self) -> Self {
+        Self { builtin: true, ..self }
+    }
+
+    /// Whether this disables the built-in show-set rules of the element.
+    pub fn disables_builtin(&self, elem: &Content, styles: StyleChain) -> bool {
+        self.builtin
+            && self
+                .show_selector()
+                .is_some_and(|selector| selector.matches(elem, Some(styles)))
     }
 
     /// Limits the rule to the show rules before the show-set rule with the

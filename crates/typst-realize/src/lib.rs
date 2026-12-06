@@ -185,6 +185,9 @@ struct Verdict<'a> {
     /// The ancestor selectors of the active `within` show rules. Only
     /// collected for elements that aren't prepared yet.
     ancestors: Vec<&'a Arc<Selector>>,
+    /// Whether a revoke rule disables the built-in show-set rules of the
+    /// element. Only determined for elements that aren't prepared yet.
+    revoked_builtin: bool,
 }
 
 /// A show rule transformation to apply to the element.
@@ -372,8 +375,13 @@ fn visit_show_rules<'a>(
     styles: StyleChain<'a>,
 ) -> SourceResult<bool> {
     // Determines whether and how to proceed with show rule application.
-    let Some(Verdict { prepared, mut map, step, ancestors }) =
-        verdict(s.engine, content, styles)
+    let Some(Verdict {
+        prepared,
+        mut map,
+        step,
+        ancestors,
+        revoked_builtin,
+    }) = verdict(s.engine, content, styles)
     else {
         return Ok(false);
     };
@@ -385,7 +393,14 @@ fn visit_show_rules<'a>(
     // prepare it.
     let mut tags = None;
     if !prepared {
-        tags = prepare(s.engine, s.locator, output.to_mut(), &mut map, styles)?;
+        tags = prepare(
+            s.engine,
+            s.locator,
+            output.to_mut(),
+            &mut map,
+            styles,
+            revoked_builtin,
+        )?;
         mark_ancestor(&output, &ancestors, styles, &mut map);
     }
 
@@ -596,7 +611,15 @@ fn verdict<'a>(
         return None;
     }
 
-    Some(Verdict { prepared, map, step, ancestors })
+    let revoked_builtin = !prepared && revokes_builtin(&revokes, elem, styles);
+    Some(Verdict { prepared, map, step, ancestors, revoked_builtin })
+}
+
+/// Whether one of the revoke rules disables the built-in show-set rules of the
+/// element.
+#[inline(never)]
+fn revokes_builtin(revokes: &[&Revoke], elem: &Content, styles: StyleChain) -> bool {
+    revokes.iter().any(|revoke| revoke.disables_builtin(elem, styles))
 }
 
 /// The styles of the show-set rule with the given index that go into the
@@ -634,6 +657,7 @@ fn prepare(
     elem: &mut Content,
     map: &mut Styles,
     styles: StyleChain,
+    revoked_builtin: bool,
 ) -> SourceResult<Option<(Tag, Tag)>> {
     // Generate a location for the element, which uniquely identifies it in
     // the document. This has some overhead, so we only do it for elements
@@ -655,7 +679,7 @@ fn prepare(
 
     // Apply built-in show-set rules. User-defined show-set rules are already
     // considered in the map built while determining the verdict.
-    if let Some(show_settable) = elem.with::<dyn ShowSet>() {
+    if !revoked_builtin && let Some(show_settable) = elem.with::<dyn ShowSet>() {
         // Revoke and unset rules from show-set rules lead the map. They stay
         // further out than the built-in show-set styles, which they never
         // disable.

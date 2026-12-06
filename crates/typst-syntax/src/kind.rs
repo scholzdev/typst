@@ -247,6 +247,10 @@ pub enum SyntaxKind {
     Try,
     /// The contextual `catch` keyword of a `try` expression.
     Catch,
+    /// The contextual `with` keyword of a `revoke` rule.
+    With,
+    /// The contextual `builtin` keyword of a `revoke` rule.
+    Builtin,
     /// The `context` keyword.
     Context,
     /// The `if` keyword.
@@ -460,6 +464,8 @@ impl SyntaxKind {
                 | Self::Enum
                 | Self::Try
                 | Self::Catch
+                | Self::With
+                | Self::Builtin
                 | Self::Context
                 | Self::If
                 | Self::Else
@@ -610,6 +616,8 @@ impl SyntaxKind {
             Self::Enum => "keyword `enum`",
             Self::Try => "keyword `try`",
             Self::Catch => "keyword `catch`",
+            Self::With => "keyword `with`",
+            Self::Builtin => "keyword `builtin`",
             Self::Context => "keyword `context`",
             Self::If => "keyword `if`",
             Self::Else => "keyword `else`",
@@ -845,6 +853,8 @@ impl SyntaxKind {
             Self::Enum => Known(Code),
             Self::Try => Known(Code),
             Self::Catch => Known(Code),
+            Self::With => Known(Code),
+            Self::Builtin => Known(Code),
             Self::Context => Known(Code),
             Self::If => Known(Code),
             Self::Else => Known(Code),
