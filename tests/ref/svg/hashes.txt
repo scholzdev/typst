@@ -1236,10 +1236,12 @@ fee14f0041e6e2c9a8998f0d6e930b13 marks-curve-components
 14059e51df335adaa95a2cbaa3166111 marks-curve-no-stroke
 9abd7973db1089559c51d241e82198c4 marks-dash
 ac6cf03fe4552cab308e91ae9ca6d491 marks-direction
+d1687b1814e53109559c3901de8b81de marks-fill
 363bddae672c0b9d61872e92f8ef48d7 marks-gradient
 e98cae0baf3e395b71819a769456d340 marks-gradient-curve
 640a5e2f46a2a5f7707e563f52882852 marks-gradient-parent
 fbc3689410961249f9831359da2e7dc3 marks-kinds
+90a29c75677b4d352acfa5219fd122cd marks-length-width
 8fba11f31cf86d65ab4fb963e15c3e8e marks-scale
 64a0b5eb0b6353a6d9579f4e5a2a292c marks-set-rule
 42775a55b710df8612a2b98662505173 marks-short

@@ -1,7 +1,7 @@
 //! Marks, such as arrow heads, at the open ends of strokes.
 
 use kurbo::{ParamCurve, PathSeg};
-use typst_library::foundations::Smart;
+use typst_library::foundations::{Resolve, Smart, StyleChain};
 use typst_library::layout::{Abs, Frame, FrameItem, GroupItem, Point, Size};
 use typst_library::visualize::{
     Curve, CurveItem, FixedStroke, Geometry, LineCap, Mark, MarkKind, Marks, Paint,
@@ -18,6 +18,7 @@ pub fn stroke_with_marks(
     curve: &Curve,
     mut stroke: FixedStroke,
     marks: Marks,
+    styles: StyleChain,
     span: Span,
 ) -> Vec<(Point, FrameItem)> {
     // A paint relative to the shape itself would span only the shortened
@@ -32,15 +33,15 @@ pub fn stroke_with_marks(
 
     let mut subpaths = Subpath::split(curve);
     let mut heads = vec![];
-    if let Some(mark) = marks.start
+    if let Some(mark) = &marks.start
         && let Some(first) = subpaths.first_mut()
     {
-        heads.extend(first.attach(End::Start, mark, &stroke));
+        heads.extend(first.attach(End::Start, mark, &stroke, styles));
     }
-    if let Some(mark) = marks.end
+    if let Some(mark) = &marks.end
         && let Some(last) = subpaths.last_mut()
     {
-        heads.extend(last.attach(End::End, mark, &stroke));
+        heads.extend(last.attach(End::End, mark, &stroke, styles));
     }
 
     let mut shaft = Curve::new();
@@ -52,8 +53,10 @@ pub fn stroke_with_marks(
     if !shaft.is_empty() {
         shapes.push(Geometry::Curve(shaft).stroked(stroke.clone()));
     }
-    for head in heads {
-        shapes.push(Geometry::Curve(head).filled(stroke.paint.clone()));
+    for (head, fill) in heads {
+        shapes.push(
+            Geometry::Curve(head).filled(fill.unwrap_or_else(|| stroke.paint.clone())),
+        );
     }
 
     let Some(bbox) = frame_bbox else {
@@ -157,13 +160,19 @@ impl Subpath {
 
     /// Shortens the subpath at one end for the mark and returns the mark's
     /// outline, if the end is open and has a direction.
-    fn attach(&mut self, end: End, mark: Mark, stroke: &FixedStroke) -> Option<Curve> {
+    fn attach(
+        &mut self,
+        end: End,
+        mark: &Mark,
+        stroke: &FixedStroke,
+        styles: StyleChain,
+    ) -> Option<(Curve, Option<Paint>)> {
         let thickness = stroke.thickness.to_raw();
         if self.closed || thickness <= 0.0 {
             return None;
         }
 
-        let (outline, inset) = outline(mark, thickness);
+        let (outline, inset) = outline(mark, thickness, styles);
         let anchor = self.anchor(end);
         let toward = if inset > 0.0 {
             // Round and square caps reach beyond the end of the stroke.
@@ -197,7 +206,7 @@ impl Subpath {
             return None;
         }
 
-        Some(place(outline, to_typst(anchor), dir / length))
+        Some((place(outline, to_typst(anchor), dir / length), mark.fill.clone()))
     }
 
     /// The end point of the subpath at the given end.
@@ -318,7 +327,7 @@ impl Subpath {
 
 /// The outline of a mark pointing along the positive x-axis with its tip at
 /// the origin, and the distance from the tip at which the stroke should end.
-fn outline(mark: Mark, thickness: f64) -> (Curve, f64) {
+fn outline(mark: &Mark, thickness: f64, styles: StyleChain) -> (Curve, f64) {
     let t = thickness;
     let u = mark.scale.get() * (Abs::pt(0.6).to_raw() + t);
     let mut curve = Curve::new();
@@ -329,6 +338,17 @@ fn outline(mark: Mark, thickness: f64) -> (Curve, f64) {
         }
         curve.close();
     };
+
+    // The default extent of the mark along and across its axis.
+    let (len0, wid0) = match mark.kind {
+        MarkKind::Arrow => (3.0 * u, 4.8 * u),
+        MarkKind::Stealth => (5.0 * u, 4.0 * u),
+        MarkKind::Triangle => (4.0 * u, 3.0 * u),
+        MarkKind::Bar => (t, 4.0 * u),
+        MarkKind::Circle => (2.8 * u, 2.8 * u),
+    };
+    let sx = mark.length.map_or(1.0, |l| l.resolve(styles).to_raw() / len0);
+    let sy = mark.width.map_or(1.0, |w| w.resolve(styles).to_raw() / wid0);
 
     let inset = match mark.kind {
         MarkKind::Arrow => {
@@ -370,7 +390,21 @@ fn outline(mark: Mark, thickness: f64) -> (Curve, f64) {
         }
     };
 
-    (curve, inset)
+    // Stretch to the requested length and width, keeping the tip at the origin.
+    let map = |p: &mut Point| *p = point(p.x.to_raw() * sx, p.y.to_raw() * sy);
+    for item in &mut curve.0 {
+        match item {
+            CurveItem::Move(p) | CurveItem::Line(p) => map(p),
+            CurveItem::Cubic(p1, p2, p3) => {
+                map(p1);
+                map(p2);
+                map(p3);
+            }
+            CurveItem::Close => {}
+        }
+    }
+
+    (curve, inset * sx)
 }
 
 /// Rotates the outline to point along the unit vector and moves it to the

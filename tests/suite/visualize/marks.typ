@@ -242,3 +242,34 @@
 --- marks-bad-scale eval ---
 // Error: 14-49 mark scale must be positive
 #line(marks: (end: (kind: "arrow", scale: -50%)))
+
+--- marks-length-width paged ---
+#set page(width: 160pt, height: auto)
+#set line(length: 100pt, stroke: 1pt)
+#stack(
+  spacing: 14pt,
+  line(marks: (end: (kind: "triangle", length: 14pt, width: 4pt))),
+  line(marks: (end: (kind: "stealth", length: 8pt, width: 12pt))),
+  line(marks: (end: (kind: "arrow", length: 1em, width: 2em))),
+  line(marks: (start: (kind: "bar", width: 16pt), end: (kind: "circle", length: 12pt, width: 6pt))),
+)
+
+--- marks-fill paged ---
+#set page(width: 160pt, height: auto)
+#set line(length: 100pt, stroke: 2pt + blue)
+#stack(
+  spacing: 14pt,
+  line(marks: (end: (kind: "stealth", fill: red))),
+  line(marks: (end: (kind: "circle", fill: gradient.linear(red, yellow), scale: 150%))),
+  line(marks: (start: (kind: "triangle", fill: green), end: "triangle")),
+)
+
+--- marks-repr-extended eval ---
+#test(
+  line(marks: (end: (kind: "bar", length: 3pt, fill: red))).marks.end,
+  (kind: "bar", length: 3pt, fill: red),
+)
+
+--- marks-bad-length eval ---
+// Error: 14-50 expected length, found string
+#line(marks: (end: (kind: "bar", length: "wide")))

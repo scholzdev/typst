@@ -52,8 +52,12 @@ pub struct LineElem {
     ///
     /// Takes a dictionary with the keys `start` and `end`, each of which is
     /// optional. A mark is either `{none}`, the name of a mark, or a dictionary
-    /// with the mark's name as `kind` and a ratio as `scale` to make the mark
-    /// larger or smaller.
+    /// with the mark's name as `kind` and any of these optional keys:
+    /// - `scale`: A ratio to make the mark larger or smaller.
+    /// - `length`: The mark's extent along the line, replacing its default.
+    /// - `width`: The mark's extent across the line, replacing its default.
+    /// - `fill`: A color, gradient, or tiling to fill the mark with, instead of
+    ///   the stroke's paint.
     ///
     /// These marks are available:
     /// - `{"arrow"}`: An open arrow head.
@@ -81,6 +85,10 @@ pub struct LineElem {
     ///   line(
     ///     stroke: 2pt + gradient.linear(red, blue),
     ///     marks: (end: (kind: "stealth", scale: 70%)),
+    ///   ),
+    ///   line(
+    ///     stroke: 1pt,
+    ///     marks: (end: (kind: "triangle", length: 12pt, width: 5pt, fill: red)),
     ///   ),
     /// )
     /// ```

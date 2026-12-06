@@ -2,10 +2,11 @@ use typst_macros::Cast;
 
 use crate::diag::bail;
 use crate::foundations::{Dict, NoneValue, Value, cast, dict};
-use crate::layout::Ratio;
+use crate::layout::{Length, Ratio};
+use crate::visualize::Paint;
 
 /// Marks drawn at the start and end of an open stroke.
-#[derive(Debug, Default, Copy, Clone, PartialEq, Hash)]
+#[derive(Debug, Default, Clone, PartialEq, Hash)]
 pub struct Marks {
     /// The mark at the start of the stroke, pointing backwards.
     pub start: Option<Mark>,
@@ -33,41 +34,72 @@ cast! {
 }
 
 /// A mark at one end of a stroke, such as an arrow head.
-#[derive(Debug, Copy, Clone, PartialEq, Hash)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub struct Mark {
     /// The mark's shape.
     pub kind: MarkKind,
     /// The mark's size relative to its default size for the stroke.
     pub scale: Ratio,
+    /// The mark's extent along the stroke, overriding the default.
+    pub length: Option<Length>,
+    /// The mark's extent across the stroke, overriding the default.
+    pub width: Option<Length>,
+    /// The mark's fill, overriding the stroke's paint.
+    pub fill: Option<Paint>,
 }
 
 impl From<MarkKind> for Mark {
     fn from(kind: MarkKind) -> Self {
-        Self { kind, scale: Ratio::one() }
+        Self {
+            kind,
+            scale: Ratio::one(),
+            length: None,
+            width: None,
+            fill: None,
+        }
     }
 }
 
 cast! {
     Mark,
-    self => if self.scale.is_one() {
+    self => if self.scale.is_one()
+        && self.length.is_none()
+        && self.width.is_none()
+        && self.fill.is_none()
+    {
         self.kind.into_value()
     } else {
-        dict! { "kind" => self.kind, "scale" => self.scale }.into_value()
+        let mut dict = dict! { "kind" => self.kind };
+        if !self.scale.is_one() {
+            dict.insert("scale".into(), self.scale.into_value());
+        }
+        if let Some(length) = self.length {
+            dict.insert("length".into(), length.into_value());
+        }
+        if let Some(width) = self.width {
+            dict.insert("width".into(), width.into_value());
+        }
+        if let Some(fill) = self.fill {
+            dict.insert("fill".into(), fill.into_value());
+        }
+        dict.into_value()
     },
     kind: MarkKind => kind.into(),
     mut dict: Dict => {
         let kind = dict.take("kind")?.cast()?;
-        let scale: Ratio = dict
-            .take("scale")
-            .ok()
+        let mut take = |key: &str| dict.take(key).ok();
+        let scale: Ratio = take("scale")
             .map(Value::cast)
             .transpose()?
             .unwrap_or(Ratio::one());
-        dict.finish(&["kind", "scale"])?;
+        let length: Option<Length> = take("length").map(Value::cast).transpose()?;
+        let width: Option<Length> = take("width").map(Value::cast).transpose()?;
+        let fill: Option<Paint> = take("fill").map(Value::cast).transpose()?;
+        dict.finish(&["kind", "scale", "length", "width", "fill"])?;
         if scale.get() <= 0.0 || !scale.get().is_finite() {
             bail!("mark scale must be positive");
         }
-        Self { kind, scale }
+        Self { kind, scale, length, width, fill }
     },
 }
 

@@ -49,7 +49,7 @@ pub fn layout_line(
     }
 
     let mut frame = Frame::soft(size);
-    let marks = elem.marks.get(styles);
+    let marks = elem.marks.get_cloned(styles);
     if marks.is_empty() {
         let shape = Geometry::Line(delta.to_point()).stroked(stroke);
         frame.push(start.to_point(), FrameItem::Shape(shape, elem.span()));
@@ -57,7 +57,13 @@ pub fn layout_line(
         let mut curve = Curve::new();
         curve.move_(start.to_point());
         curve.line((start + delta).to_point());
-        frame.push_multiple(marks::stroke_with_marks(&curve, stroke, marks, elem.span()));
+        frame.push_multiple(marks::stroke_with_marks(
+            &curve,
+            stroke,
+            marks,
+            styles,
+            elem.span(),
+        ));
     }
     Ok(frame)
 }
@@ -140,7 +146,7 @@ pub fn layout_curve(
     };
 
     let mut frame = Frame::soft(size);
-    let marks = elem.marks.get(styles);
+    let marks = elem.marks.get_cloned(styles);
     if let Some(stroke) = stroke.clone()
         && !marks.is_empty()
     {
@@ -153,7 +159,13 @@ pub fn layout_curve(
             };
             frame.push(Point::zero(), FrameItem::Shape(shape, elem.span()));
         }
-        frame.push_multiple(marks::stroke_with_marks(&curve, stroke, marks, elem.span()));
+        frame.push_multiple(marks::stroke_with_marks(
+            &curve,
+            stroke,
+            marks,
+            styles,
+            elem.span(),
+        ));
         return Ok(frame);
     }
 
