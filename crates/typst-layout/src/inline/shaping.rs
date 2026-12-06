@@ -799,6 +799,30 @@ impl Synthesized {
     }
 }
 
+/// Whether the font's variant differs from the wanted one in a way that
+/// synthesis does not make up for.
+///
+/// Italic and oblique count as the same, and variable fonts with the
+/// respective axis are assumed to match.
+pub fn is_variant_mismatch(
+    font: &FontInstance,
+    wanted: FontVariant,
+    allowed: FontSynthesis,
+) -> bool {
+    let info = font.info();
+    let axes = StandardAxes::parse(&info.axes);
+    let synthesized = Synthesized::new(font, wanted, allowed);
+    let weight =
+        axes.wght.is_none() && info.variant.weight != wanted.weight && !synthesized.bold;
+    let style = axes.ital.is_none()
+        && axes.slnt.is_none()
+        && (info.variant.style == FontStyle::Normal)
+            != (wanted.style == FontStyle::Normal)
+        && !synthesized.italic;
+    let stretch = axes.wdth.is_none() && info.variant.stretch != wanted.stretch;
+    weight || style || stretch
+}
+
 /// The slant of synthesized italics, matching `FT_GlyphSlot_Oblique`.
 const SYNTHETIC_SLANT_DEG: f64 = 12.0;
 

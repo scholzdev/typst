@@ -696,6 +696,10 @@ pub struct ProcessArgs {
     #[arg(long = "features", value_delimiter = ',', env = "TYPST_FEATURES")]
     pub features: Vec<Feature>,
 
+    /// Enables additional warnings that are off by default.
+    #[arg(long = "warn", value_name = "KIND", value_delimiter = ',', env = "TYPST_WARN")]
+    pub warn: Vec<WarnKind>,
+
     /// The format to emit diagnostics in.
     #[clap(long, default_value_t, env = "TYPST_DIAGNOSTIC_FORMAT")]
     pub diagnostic_format: DiagnosticFormat,
@@ -960,6 +964,16 @@ pub enum Feature {
 }
 
 display_possible_values!(Feature);
+
+/// A kind of additional warning that is off by default.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, ValueEnum)]
+pub enum WarnKind {
+    /// Warns about text set in last-resort fallback fonts or in a different
+    /// weight, style, or stretch than requested.
+    FontFallback,
+}
+
+display_possible_values!(WarnKind);
 
 /// A PDF standard that Typst can enforce conformance with.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, ValueEnum)]

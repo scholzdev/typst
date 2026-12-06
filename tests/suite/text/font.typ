@@ -355,3 +355,31 @@ Hello _world_ *with* #text(weight: 550)[_Source Serif._]
 --- text-font-tofu-warning-none paged ---
 // Emoji and characters found through fallback don't warn.
 A😀 دع
+
+--- text-font-last-resort-warning paged features(font-fallback-warnings) ---
+// Characters found only through last-resort fallback are listed once per
+// paragraph.
+#set text(font: "PT Sans")
+// Warning: 1-9 "数" (U+6570) and "学" (U+5B66) only found in last-resort fallback fonts
+// Hint: 1-9 the fonts used were Noto Serif CJK JP
+// Hint: 1-9 add a font that covers these characters to the font list
+数学 and 数
+
+--- text-font-last-resort-warning-off paged ---
+// Off by default.
+#set text(font: "PT Sans")
+数学
+
+--- text-font-variant-mismatch-warning paged features(font-fallback-warnings) ---
+// A missing variant warns unless it is synthesized.
+#set text(font: "IBM Plex Serif")
+// Warning: 2-8 the requested font variant is not available in IBM Plex Serif (weight 400 instead of 700)
+// Hint: 2-8 add a matching font or enable `synthesis`
+*Strong*
+#set text(synthesis: ("weight",))
+*Strong*
+
+--- text-font-variant-mismatch-warning-off paged ---
+// Off by default.
+#set text(font: "IBM Plex Serif")
+*Strong*

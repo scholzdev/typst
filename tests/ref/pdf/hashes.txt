@@ -2271,6 +2271,8 @@ f9da7e7185cb28f0cf2a0db4f800981c text-font-covers-chinese
 72516cd87ec283c42384fd5b9fbdcce5 text-font-covers-repeat
 65a895d453715bfc86cd601410575e64 text-font-covers-riffle
 9a71644aecc17261c9c863ddaebc7811 text-font-just-a-space
+daafa03de2ce731aac379ed1f9482897 text-font-last-resort-warning
+7f5313f94ecafd4e587a967cf8498624 text-font-last-resort-warning-off
 f69ecea11575ca09acc8dcef4d343376 text-font-properties
 aec3130514e68000a946ff2c84548705 text-font-tofu-warning
 48c8a70f6bd80513b9b71595b61d6207 text-font-tofu-warning-many
@@ -2285,6 +2287,8 @@ ecddd524564c6d2192b2e5142ffd5835 text-font-variable-custom-soft
 aa12c922e68468eaad03779dbcc102a8 text-font-variable-slnt
 333435a18e171397678ec8ab7b294736 text-font-variable-wdth
 749c20e86ab66a2a506f395efe577aca text-font-variable-wght
+02d53bcd92556afd906c41667737ed2f text-font-variant-mismatch-warning
+cf2f6d4f9ffca3f01b802016399ec01f text-font-variant-mismatch-warning-off
 1990cd320f74a27cb1b78a7bfa46abc6 text-font-variations-win
 ca5e13dbff9a8f5f0d3d63445c914dcc text-kerning
 087e930cffde9621fcc8d2c6b53bf08d text-lang

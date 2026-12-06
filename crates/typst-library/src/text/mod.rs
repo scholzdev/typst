@@ -207,6 +207,12 @@ pub struct TextElem {
     /// "tofu": A small box that indicates the lack of an appropriate glyph.
     /// Typst then warns about the affected characters.
     ///
+    /// When compiling with `--warn font-fallback` on the command line, Typst
+    /// additionally warns, once per paragraph, about characters that were only
+    /// found in a fallback font outside of the font list (emoji excepted) and
+    /// about fonts whose weight, style, or stretch differs from the requested
+    /// one, unless @text.synthesis[synthesis] makes up for it.
+    ///
     /// ```example
     /// #set text(font: "Inria Serif")
     /// هذا عربي

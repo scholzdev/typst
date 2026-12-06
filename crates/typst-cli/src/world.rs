@@ -18,7 +18,7 @@ use typst_kit::files::{FileLoader, FileStore, FsRoot};
 use typst_kit::fonts::FontStore;
 use typst_kit::packages::SystemPackages;
 
-use crate::args::{Feature, Input, ProcessArgs, WorldArgs};
+use crate::args::{Feature, Input, ProcessArgs, WarnKind, WorldArgs};
 
 /// A world that provides access to the operating system.
 pub struct SystemWorld {
@@ -62,8 +62,9 @@ impl SystemWorld {
                 .map(|(k, v)| (k.as_str().into(), v.as_str().into_value()))
                 .collect();
 
-            let features =
-                process_args.features.iter().copied().map(Into::into).collect();
+            let features = (process_args.features.iter().copied().map(Into::into))
+                .chain(process_args.warn.iter().copied().map(Into::into))
+                .collect();
 
             Library::builder([
                 typst_html::FORMAT,
@@ -375,6 +376,14 @@ impl From<VirtualizeError> for WorldCreationError {
 impl From<WorldCreationError> for EcoString {
     fn from(err: WorldCreationError) -> Self {
         eco_format!("{err}")
+    }
+}
+
+impl From<WarnKind> for typst::Feature {
+    fn from(kind: WarnKind) -> Self {
+        match kind {
+            WarnKind::FontFallback => typst::Feature::FontFallbackWarnings,
+        }
     }
 }
 

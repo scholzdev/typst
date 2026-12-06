@@ -1,13 +1,15 @@
 use ecow::{EcoString, eco_format};
 use either::Either;
+use typst_library::Feature;
 use typst_library::diag::warning;
 use typst_library::foundations::Repr;
 use typst_library::foundations::repr::separated_list;
 use typst_library::layout::{Dir, Em};
-use typst_library::text::TextElem;
+use typst_library::text::{FontInstance, FontVariant, TextElem, families};
 use typst_syntax::Span;
 use unicode_bidi::{BidiInfo, Level as BidiLevel};
 
+use super::shaping::is_variant_mismatch;
 use super::*;
 
 /// A representation in which children are already layouted and text is already
@@ -110,6 +112,9 @@ pub fn prepare<'a>(
     }
 
     warn_text_tofus(engine, &items, &spans);
+    if engine.library.features.is_enabled(Feature::FontFallbackWarnings) {
+        warn_font_fallbacks(engine, &items, &spans);
+    }
 
     // Build the mapping from byte to item indices.
     let mut indices = Vec::with_capacity(text.len());
@@ -151,6 +156,105 @@ fn warn_text_tofus(engine: &mut Engine, items: &[(Range, Item)], spans: &SpanMap
             })
     });
     warn_tofus(engine, tofus);
+}
+
+/// Emits one warning per kind for the paragraph's glyphs that were found only
+/// in last-resort fonts and for fonts whose variant differs from the
+/// requested one. Emoji fonts are exempt from the former.
+fn warn_font_fallbacks(engine: &mut Engine, items: &[(Range, Item)], spans: &SpanMapper) {
+    // The span of the first occurrence, the characters and the font families.
+    let mut last_resort: Option<(Span, Vec<char>, Vec<EcoString>)> = None;
+    // The span of the first occurrence and the descriptions.
+    let mut mismatches: Option<(Span, Vec<EcoString>)> = None;
+
+    for shaped in items.iter().filter_map(|(_, item)| item.text()) {
+        let styles = shaped.styles;
+        let synthesis = styles.get(TextElem::synthesis);
+        let listed: Vec<&str> = families(styles).map(|f| f.as_str()).collect();
+        let mut checked: Vec<&FontInstance> = vec![];
+
+        for glyph in shaped.glyphs.all() {
+            if glyph.is_tofu() || glyph.c.is_whitespace() {
+                continue;
+            }
+
+            let span = spans.span_at(glyph.range.start).0;
+            let info = glyph.font.info();
+            let family = info.family.to_lowercase();
+            if !family.contains("emoji") && !listed.contains(&family.as_str()) {
+                let (_, chars, names) =
+                    last_resort.get_or_insert_with(|| (span, vec![], vec![]));
+                if !chars.contains(&glyph.c) {
+                    chars.push(glyph.c);
+                }
+                if !names.contains(&info.family.as_str().into()) {
+                    names.push(info.family.as_str().into());
+                }
+            }
+
+            if checked.contains(&&glyph.font) {
+                continue;
+            }
+            checked.push(&glyph.font);
+            if is_variant_mismatch(&glyph.font, shaped.variant, synthesis) {
+                let (_, descs) = mismatches.get_or_insert_with(|| (span, vec![]));
+                descs.push(eco_format!(
+                    "{} ({})",
+                    info.family,
+                    describe_difference(shaped.variant, info.variant),
+                ));
+            }
+        }
+    }
+
+    if let Some((span, chars, names)) = last_resort {
+        let pieces: Vec<EcoString> = chars
+            .iter()
+            .take(4)
+            .map(|&c| eco_format!("{} (U+{:04X})", c.repr(), c as u32))
+            .chain((chars.len() > 4).then(|| eco_format!("{} more", chars.len() - 4)))
+            .collect();
+        engine.sink.warn(warning!(
+            span,
+            "{} only found in last-resort fallback fonts",
+            separated_list(&pieces, "and");
+            hint: "the fonts used were {}", separated_list(&names, "and");
+            hint: "add a font that covers these characters to the font list";
+        ));
+    }
+
+    if let Some((span, mut descs)) = mismatches {
+        descs.dedup();
+        engine.sink.warn(warning!(
+            span,
+            "the requested font variant is not available in {}",
+            separated_list(&descs, "and");
+            hint: "add a matching font or enable `synthesis`";
+        ));
+    }
+}
+
+/// Describes how a font variant differs from the wanted one.
+fn describe_difference(wanted: FontVariant, got: FontVariant) -> EcoString {
+    let mut pieces: Vec<EcoString> = vec![];
+    if wanted.weight != got.weight {
+        pieces.push(eco_format!(
+            "weight {} instead of {}",
+            got.weight.to_number(),
+            wanted.weight.to_number(),
+        ));
+    }
+    if wanted.style != got.style {
+        pieces.push(eco_format!("{:?} instead of {:?} style", got.style, wanted.style));
+    }
+    if wanted.stretch != got.stretch {
+        pieces.push(eco_format!(
+            "stretch {:?} instead of {:?}",
+            got.stretch.to_ratio(),
+            wanted.stretch.to_ratio(),
+        ));
+    }
+    separated_list(&pieces, "and").into()
 }
 
 /// A character that no font could render and that thus shows up as a tofu.

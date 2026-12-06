@@ -724,6 +724,25 @@ fn test_tracepoints_of_panic_in_show_rule() {
 }
 
 #[test]
+fn test_warn_font_fallback() {
+    let project = tempfs();
+    let main = project
+        .write("main.typ", "#set text(font: \"DejaVu Sans Mono\", weight: 300)\nA");
+    let run = |extra: &[&str]| {
+        exec()
+            .arg("compile")
+            .arg("--ignore-system-fonts")
+            .args(extra)
+            .arg(&main)
+            .must_succeed()
+    };
+    run(&[]).stderr.must_not_contain("font variant");
+    run(&["--warn", "font-fallback"])
+        .stderr
+        .must_contain("the requested font variant is not available in DejaVu Sans Mono");
+}
+
+#[test]
 fn test_check_reports_errors_without_exporting() {
     let project = tempfs();
     let main =
