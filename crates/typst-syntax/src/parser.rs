@@ -300,12 +300,23 @@ fn math_unexpected(p: &mut Parser) {
 /// Parses a single math expression: This includes math elements like
 /// attachment, fractions, roots, and embedded code expressions.
 fn math_expr(p: &mut Parser) {
-    math_expr_prec(p, 0, syntax_set!());
+    math_expr_prec(p, 0, syntax_set!(), false);
 }
 
 /// Parses a math expression with at least the given precedence, possibly
 /// chaining with another operator by returning early.
-fn math_expr_prec(p: &mut Parser, min_prec: u8, stop_set: SyntaxSet) {
+///
+/// If `attach_operand` is set, the expression is the operand of an attachment.
+/// In the fork edition, such an operand neither starts an implicit call nor
+/// takes primes, so that `f_i(x)` is `f_i` applied to `(x)` and `f_1'` is
+/// `(f_1)'`.
+fn math_expr_prec(
+    p: &mut Parser,
+    min_prec: u8,
+    stop_set: SyntaxSet,
+    attach_operand: bool,
+) {
+    let fork_operand = attach_operand && p.edition == Edition::Fork;
     let Some(p) = &mut p.increase_depth() else { return };
 
     let m = p.marker();
@@ -358,7 +369,7 @@ fn math_expr_prec(p: &mut Parser, min_prec: u8, stop_set: SyntaxSet) {
         SyntaxKind::Root => {
             p.eat();
             let m2 = p.marker();
-            math_expr_prec(p, MATH_ROOT_PREC, syntax_set!());
+            math_expr_prec(p, MATH_ROOT_PREC, syntax_set!(), false);
             math_unparen(p, m2);
             p.wrap(m, SyntaxKind::MathRoot);
         }
@@ -370,6 +381,7 @@ fn math_expr_prec(p: &mut Parser, min_prec: u8, stop_set: SyntaxSet) {
     // by delimiters will group as one with the precedence of a normal function.
     // E.g. `a(b)/c` parses as `(a(b))/c` when `a` is continuable.
     if continuable
+        && !fork_operand
         && MATH_FUNC_PREC >= min_prec
         && !p.had_trivia()
         && p.at_set(syntax_set!(MathOpening, LeftParen))
@@ -385,6 +397,7 @@ fn math_expr_prec(p: &mut Parser, min_prec: u8, stop_set: SyntaxSet) {
         && let had_trivia = p.had_trivia()
         && let Some((wrapper, infix_assoc, prec)) = math_op(op_kind, had_trivia)
         && prec >= min_prec
+        && !(fork_operand && op_kind == SyntaxKind::MathPrimes)
     {
         // Prepare a chaining set for the attachment operators.
         let mut chain_set = if wrapper == SyntaxKind::MathAttach {
@@ -430,6 +443,24 @@ fn math_expr_prec(p: &mut Parser, min_prec: u8, stop_set: SyntaxSet) {
 
         // Finish the operator by wrapping from its left operand.
         p.wrap(m, wrapper);
+
+        if wrapper == SyntaxKind::MathAttach && !fork_operand {
+            attach_implicit_call(p, m, min_prec);
+        }
+    }
+}
+
+/// In the fork edition, groups an attachment directly followed by delimiters
+/// as an implicit function call: `f_i(x)` applies `f_i` to `(x)`.
+#[inline(never)]
+fn attach_implicit_call(p: &mut Parser, m: Marker, min_prec: u8) {
+    if p.edition == Edition::Fork
+        && MATH_FUNC_PREC >= min_prec
+        && !p.had_trivia()
+        && p.at_set(syntax_set!(MathOpening, LeftParen))
+    {
+        math_delimited(p);
+        p.wrap(m, SyntaxKind::Math);
     }
 }
 
@@ -445,7 +476,7 @@ fn math_operand(p: &mut Parser, wrapper: SyntaxKind, prec: u8, stop_set: SyntaxS
         return;
     }
     let m = p.marker();
-    math_expr_prec(p, prec, stop_set);
+    math_expr_prec(p, prec, stop_set, wrapper == SyntaxKind::MathAttach);
     math_unparen(p, m);
 }
 

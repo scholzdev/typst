@@ -48,6 +48,7 @@ $ a_1/b_2, 1/f(x), zeta(x)/2, "foo"[|x|]/2 \
   n!/2, 5!/2, n !/2, 1/n!, 1/5! $
 
 --- math-frac-implicit-func paged html ---
+// @edition typst
 // Test other precedence interactions with implicit function calls.
 $
   f'(x) / f_pi{x} \

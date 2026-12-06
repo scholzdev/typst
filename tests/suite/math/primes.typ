@@ -7,6 +7,7 @@ $a'$, $a'''_b$, $'$, $'''''''$
 $a' ' '$, $' ' '$, $a' '/b$
 
 --- math-primes-complex paged html ---
+// @edition typst
 // Test complex prime combinations
 $a'_b^c$, $a_b'^c$, $a_b^c'$, $a_b'^c'^d'$
 
@@ -23,6 +24,7 @@ $ ∑'_S' $
 $a' = a^', a_', a_'''^''^'$
 
 --- math-primes-factorial paged html ---
+// @edition typst
 // Test edge cases with factorials and primes
 $
   n'!' quad n' !' quad a_n'!'^b \

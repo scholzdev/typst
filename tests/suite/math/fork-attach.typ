@@ -4,6 +4,7 @@
 // A rebase that changes them fails here first.
 
 --- fork-attach-func-call-in-script eval ---
+// @edition typst
 // A call directly after an attachment operator becomes the attachment.
 #test($f_i(x)$, $f_(i(x))$)
 #test($a^zeta(x)$, $a^(zeta(x))$)
@@ -14,10 +15,12 @@
 #test($f_(i)(x)$, $attach(f, b: i)(x)$)
 
 --- fork-attach-frac-func-call eval ---
+// @edition typst
 // typst/typst#7084 reverted a precedence change because of this case.
 #test($1/f_a(x)$, $frac(1, f_(a(x)))$)
 
 --- fork-attach-prime-in-script eval ---
+// @edition typst
 // typst/typst#7413: a prime after a subscript attaches to the subscript.
 #test($f_1'$, $f_(1')$)
 #test($f_1^'$, $attach(f, b: 1, t: ')$)
@@ -34,3 +37,23 @@ $ det^2 lim^2 sum^2 \
   {a_n}_(n in NN) {a}_(n in NN) \
   |p|^2p + n^2p \
   |p|^2 p + n^2 p $
+
+--- fork-attach-fork-edition eval ---
+// In the fork edition, an attachment binds tighter than an implicit call and
+// than primes.
+#test($f_i(x)$, $attach(f, b: i)(x)$)
+#test($f_i (x)$, $attach(f, b: i) (x)$)
+#test($1/f_a(x)$, $frac(1, attach(f, b: a)(x))$)
+#test($f_1'$, $attach(attach(f, b: 1), tr: ')$)
+#test($f'(x)$, $attach(f, tr: ')(x)$)
+// An explicit call and a number keep their meaning.
+#test($a^zeta(x)$, $a^(zeta(x))$)
+#test($pi_1(Y)$, $pi_(1)(Y)$)
+#test($1/x(x+y)$, $frac(1, x(x+y))$)
+#test($f_1^'$, $attach(f, b: 1, t: ')$)
+
+--- fork-attach-fork-edition-layout paged ---
+// The cases that group differently in the fork edition.
+#set page(width: auto)
+$f_i(x), f_1', f'(x), 1/f_a(x), a_b'^c, n'!', a_1'_2^3$ \
+$ f_i(x) / f_0(x) quad sin^2(x) / f_0(x) quad a_f(x) $

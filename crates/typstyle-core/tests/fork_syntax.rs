@@ -479,3 +479,8 @@ fn private_let() {
     check(80, "#private let x=1; text", "#private let x = 1; text\n");
     check(80, "#{private;let private=1}", "#{\n  private\n  let private = 1\n}\n");
 }
+
+#[test]
+fn math_attachments_keep_their_grouping() {
+    check(80, "$f_i(x), 1/f_a(x), f_1', f'(x)$\n", "$f_i(x), 1/f_a(x), f_1', f'(x)$\n");
+}

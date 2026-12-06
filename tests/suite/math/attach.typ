@@ -42,6 +42,7 @@ attach(a, tl: u, t: t, tr: v, bl: x, b: b, br: y)
 $
 
 --- math-attach-followed-by-func-call paged html ---
+// @edition typst
 // Test function call after subscript.
 $pi_1(Y), a_f(x), a^zeta (x), a^abs(b)_sqrt(c) \
  a^subset.eq (x), a_(zeta(x)), pi_(1(Y)), a^(abs(b))_(sqrt(c))$
@@ -237,6 +238,7 @@ $ a_#1 b^#"x" c_(#2) $
 $ a _ b (d _) (d'_ ) (_ c) $
 
 --- math-attach-double-chain paged html ---
+// @edition typst
 // Test attachment chain grouping with doubled operators and primes
 $ mat(delim: #none,
   a_1_2^3,  b^1^2_3,  c_1^2^3,  d^1_2_3;
