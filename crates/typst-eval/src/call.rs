@@ -1474,7 +1474,17 @@ impl<'a> CapturesVisitor<'a> {
             // or `while`. These are active in later operands of `and` and in
             // the body that runs when the condition holds.
             Some(ast::Expr::Conditional(expr)) => {
-                self.visit_condition(expr.condition(), expr.if_body());
+                if let Some(unwrap) = expr.unwrap() {
+                    // The value is read before the name is bound, so that
+                    // `if let x { .. }` reads the outer `x`.
+                    self.visit(unwrap.value().to_untyped());
+                    self.internal.enter();
+                    self.bind(unwrap.binding());
+                    self.visit(expr.if_body().to_untyped());
+                    self.internal.exit();
+                } else {
+                    self.visit_condition(expr.condition(), expr.if_body());
+                }
                 if let Some(else_body) = expr.else_body() {
                     self.visit(else_body.to_untyped());
                 }

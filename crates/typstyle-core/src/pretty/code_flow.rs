@@ -335,7 +335,24 @@ impl<'a> PrettyPrinter<'a> {
         ctx: Context,
         conditional: Conditional<'a>,
     ) -> ArenaDoc<'a> {
-        self.convert_expr_flow(ctx, conditional.to_untyped())
+        self.convert_flow_like(ctx, conditional.to_untyped(), |ctx, child| {
+            if child.kind() == SyntaxKind::IfLet {
+                let unwrap = self.convert_flow_like(ctx, child, |ctx, child| {
+                    if child.kind() == SyntaxKind::Eq {
+                        FlowItem::spaced(self.arena.text("="))
+                    } else if let Some(expr) = child.cast() {
+                        FlowItem::spaced(self.convert_expr(ctx, expr))
+                    } else {
+                        FlowItem::none()
+                    }
+                });
+                FlowItem::spaced(unwrap)
+            } else if let Some(expr) = child.cast() {
+                FlowItem::spaced(self.convert_expr(ctx, expr))
+            } else {
+                FlowItem::none()
+            }
+        })
     }
 
     /// Converts a `while` loop.

@@ -198,6 +198,14 @@ pub fn named_items<T>(
                         })
                         .map(|v| v.lhs())
                 });
+            if let Some(unwrap) = parent
+                .cast::<ast::Conditional>()
+                .filter(|v| v.if_body().span() == node.span())
+                .and_then(|v| v.unwrap())
+                && let Some(res) = recv(NamedItem::Var(unwrap.binding()))
+            {
+                return Some(res);
+            }
             for pattern in condition.map(ast::condition_patterns).unwrap_or_default() {
                 for ident in pattern.bindings() {
                     if let Some(res) = recv(NamedItem::Var(ident)) {

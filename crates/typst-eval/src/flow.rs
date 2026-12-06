@@ -48,7 +48,18 @@ impl Eval for ast::Conditional<'_> {
 
     fn eval(self, vm: &mut Vm) -> SourceResult<Self::Output> {
         let condition = self.condition();
-        let output = if ast::condition_patterns(condition).is_empty() {
+        let output = if let Some(unwrap) = self.unwrap() {
+            match unwrap.value().eval(vm)? {
+                Value::None => None,
+                value => {
+                    vm.scopes.enter();
+                    vm.define(unwrap.binding(), value);
+                    let output = self.if_body().eval(vm).map(Some);
+                    vm.scopes.exit();
+                    output?
+                }
+            }
+        } else if ast::condition_patterns(condition).is_empty() {
             let holds = condition.eval(vm)?.cast::<bool>().at(condition.span())?;
             if holds { Some(self.if_body().eval(vm)?) } else { None }
         } else {

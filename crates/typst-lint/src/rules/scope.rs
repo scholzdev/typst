@@ -171,7 +171,17 @@ impl Resolver {
             }
 
             Some(ast::Expr::Conditional(expr)) => {
-                self.visit_condition(expr.condition(), expr.if_body());
+                if let Some(unwrap) = expr.unwrap() {
+                    // The value is read before the name is defined, so that
+                    // `if let x { .. }` reads the outer `x`.
+                    self.visit(unwrap.value().to_untyped());
+                    self.enter();
+                    self.define(unwrap.binding(), Kind::Other);
+                    self.visit(expr.if_body().to_untyped());
+                    self.exit();
+                } else {
+                    self.visit_condition(expr.condition(), expr.if_body());
+                }
                 if let Some(else_body) = expr.else_body() {
                     self.visit(else_body.to_untyped());
                 }

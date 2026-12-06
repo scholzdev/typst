@@ -300,7 +300,18 @@
 // Error: 19-20 duplicate binding: a
 #if (1, 2) is (a, a) {}
 
---- if-let-removed eval ---
+--- if-let-pattern eval ---
 // Error: 5-8 unexpected keyword `let`
 // Hint: 5-8 to match a pattern, use `is`, as in `if pair is (a, b) { .. }`
 #if let (a, b) = (1, 2) {}
+
+--- while-let eval ---
+// Error: 8-11 unexpected keyword `let`
+// Hint: 8-11 to match a pattern, use `is`, as in `if pair is (a, b) { .. }`
+#while let x = none {}
+
+--- if-let-typst-edition eval ---
+// @edition typst
+// Error: 5-8 unexpected keyword `let`
+// Hint: 5-8 to match a pattern, use `is`, as in `if pair is (a, b) { .. }`
+#if let x = 1 {}

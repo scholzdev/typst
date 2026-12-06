@@ -426,12 +426,21 @@ impl Walker<'_> {
 
     fn conditional(&mut self, conditional: ast::Conditional) {
         let condition = conditional.condition();
-        let facts = self.cond(condition);
+        let unwrap = conditional.unwrap();
+        let facts = if unwrap.is_some() {
+            self.expr(condition);
+            Facts::default()
+        } else {
+            self.cond(condition)
+        };
         let start = self.maybe.clone();
 
         let if_body = conditional.if_body();
         self.narrow(&facts.yes);
         let then = self.branch(|w| {
+            if let Some(unwrap) = unwrap {
+                w.define(unwrap.binding().get(), false, false);
+            }
             for ident in ast::condition_patterns(condition)
                 .into_iter()
                 .flat_map(ast::Pattern::bindings)

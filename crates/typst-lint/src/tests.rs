@@ -142,6 +142,12 @@ fn test_show_set() {
 }
 
 #[test]
+fn test_if_let_bindings() {
+    assert_eq!(lint("#let opt = none\n#if let opt { opt }"), []);
+    assert_eq!(lint("#let a = none\n#if let x = a { x }"), []);
+}
+
+#[test]
 fn test_unused_binding() {
     assert_eq!(lint("#{ let x = 1 }"), [lint_found("unused-binding", "x")]);
     assert_eq!(

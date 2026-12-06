@@ -506,3 +506,12 @@ fn interpolated_strings_stay_verbatim() {
         "#let s = \"a \\(  n*2 ) b \\(f( \"x\\(1 )\" ))\"\n",
     );
 }
+
+#[test]
+fn if_let_round_trips() {
+    check(
+        80,
+        "#if   let x   =   f(1)  { x } else if let   y { y }",
+        "#if let x = f(1) { x } else if let y { y }\n",
+    );
+}

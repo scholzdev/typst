@@ -3100,23 +3100,53 @@ node! {
 }
 
 impl<'a> Conditional<'a> {
-    /// The condition which selects the body to evaluate.
+    /// The condition which selects the body to evaluate. For an `if let`, the
+    /// value that is tested for `none`.
     pub fn condition(self) -> Expr<'a> {
-        self.0.cast_first()
+        self.unwrap().map_or_else(|| self.0.cast_first(), IfLet::value)
+    }
+
+    /// The `let` of an `if let` that binds the unwrapped value for the body.
+    pub fn unwrap(self) -> Option<IfLet<'a>> {
+        self.0.try_cast_first()
     }
 
     /// The expression to evaluate if the condition is true.
     pub fn if_body(self) -> Expr<'a> {
-        self.0
-            .children()
-            .filter_map(SyntaxNode::cast)
-            .nth(1)
-            .unwrap_or_else(Expr::placeholder)
+        self.bodies().next().unwrap_or_else(Expr::placeholder)
     }
 
     /// The expression to evaluate if the condition is false.
     pub fn else_body(self) -> Option<Expr<'a>> {
-        self.0.children().filter_map(SyntaxNode::cast).nth(2)
+        self.bodies().nth(1)
+    }
+
+    /// The bodies, which follow the condition unless it is an `if let`.
+    fn bodies(self) -> impl Iterator<Item = Expr<'a>> {
+        let skip = usize::from(self.unwrap().is_none());
+        self.0.children().filter_map(SyntaxNode::cast).skip(skip)
+    }
+}
+
+node! {
+    /// The condition of an `if` that unwraps a value: `let x = y` or `let x`.
+    struct IfLet
+}
+
+impl<'a> IfLet<'a> {
+    /// The name bound to the unwrapped value in the body.
+    pub fn binding(self) -> Ident<'a> {
+        self.0.cast_first()
+    }
+
+    /// The tested expression. Absent for `let x`, which tests the outer `x`.
+    pub fn init(self) -> Option<Expr<'a>> {
+        self.0.children().filter_map(SyntaxNode::cast).nth(1)
+    }
+
+    /// The tested value.
+    pub fn value(self) -> Expr<'a> {
+        self.init().unwrap_or_else(|| Expr::Ident(self.binding()))
     }
 }
 

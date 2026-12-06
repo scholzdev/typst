@@ -127,6 +127,17 @@ Each branch can have a code or content block as its body.
 
 The condition can also test whether a value fits a pattern and bind its parts for the body, as in `{if pair is (a, b) {..}}`. See @reference:scripting:is-patterns[testing patterns].
 
+A condition of the form `{let name = value}` unwraps an optional value. If the value is `{none}`, the `{else}` branch runs. Otherwise, `{name}` is bound to the value in the `{if}` branch only. Writing `{if let name {..}}` is short for `{if let name = name {..}}`: it shadows the outer `{name}` in the body with its unwrapped value.
+
+```example
+#let advisor = none
+#if let a = advisor [
+  Advised by #a.
+] else [
+  No advisor.
+]
+```
+
 = Matching <matching>
 A `{match}` expression compares a value against a list of patterns and yields the body of the first arm whose pattern fits. If no arm fits, it yields `{none}`.
 

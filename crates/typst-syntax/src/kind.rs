@@ -353,6 +353,8 @@ pub enum SyntaxKind {
     Contextual,
     /// An if-else conditional: `if x { y } else { z }`.
     Conditional,
+    /// The unwrapping condition of an `if`: `let x = y` or `let x`.
+    IfLet,
     /// A match expression: `match x { 0 => "zero", n => "other" }`.
     MatchExpr,
     /// An arm of a match expression: `n if n > 0 => "positive"`.
@@ -679,6 +681,7 @@ impl SyntaxKind {
             Self::UnsetRule => "`unset` expression",
             Self::Contextual => "`context` expression",
             Self::Conditional => "`if` expression",
+            Self::IfLet => "`if let` condition",
             Self::MatchExpr => "`match` expression",
             Self::MatchArm => "match arm",
             Self::TryExpr => "`try` expression",
@@ -921,6 +924,7 @@ impl SyntaxKind {
             Self::UnsetRule => Known(Code),
             Self::Contextual => Known(Code),
             Self::Conditional => Known(Code),
+            Self::IfLet => Known(Code),
             Self::MatchExpr => Known(Code),
             Self::MatchArm => Known(Code),
             Self::TryExpr => Known(Code),

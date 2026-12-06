@@ -316,6 +316,7 @@ pub fn highlight(node: &LinkedNode) -> Option<Tag> {
         SyntaxKind::UnsetRule => None,
         SyntaxKind::Contextual => None,
         SyntaxKind::Conditional => None,
+        SyntaxKind::IfLet => None,
         SyntaxKind::MatchExpr => None,
         SyntaxKind::MatchArm => None,
         SyntaxKind::TryExpr => None,

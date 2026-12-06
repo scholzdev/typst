@@ -1380,7 +1380,7 @@ fn contextual(p: &mut Parser, atomic: bool) {
 fn conditional(p: &mut Parser) {
     let m = p.marker();
     p.assert(SyntaxKind::If);
-    condition(p);
+    condition(p, true);
     block(p);
     if p.eat_if(SyntaxKind::Else) {
         if p.at(SyntaxKind::If) {
@@ -1394,11 +1394,22 @@ fn conditional(p: &mut Parser) {
 
 /// Parses the condition of an `if` or `while`, in which `is` can bind names
 /// for the body: `pair is (a, b)`.
-fn condition(p: &mut Parser) {
+///
+/// In the fork edition, an `if` can also unwrap a value: `let x = y` or `let x`.
+fn condition(p: &mut Parser, if_let: bool) {
     if p.at(SyntaxKind::Let) {
-        let node = p.eat_and_get();
-        node.unexpected();
-        node.hint("to match a pattern, use `is`, as in `if pair is (a, b) { .. }`");
+        let m = p.marker();
+        p.eat();
+        if if_let && p.edition == Edition::Fork && p.at(SyntaxKind::Ident) {
+            p.eat();
+            if p.eat_if(SyntaxKind::Eq) {
+                code_expr(p);
+            }
+            p.wrap(m, SyntaxKind::IfLet);
+            return;
+        }
+        p[m].unexpected();
+        p[m].hint("to match a pattern, use `is`, as in `if pair is (a, b) { .. }`");
     }
     code_expr_binding(p, false, 0, true);
 }
@@ -1498,7 +1509,7 @@ fn subjectless_arm(p: &mut Parser) {
 fn while_loop(p: &mut Parser) {
     let m = p.marker();
     p.assert(SyntaxKind::While);
-    condition(p);
+    condition(p, false);
     block(p);
     p.wrap(m, SyntaxKind::WhileLoop);
 }
