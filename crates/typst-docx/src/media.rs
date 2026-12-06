@@ -74,8 +74,9 @@ fn rasterize_svg(data: Vec<u8>) -> Result<(Media, Option<(f64, f64)>), EcoString
     Ok((Media { data: png, kind: MediaKind::Png, svg: Some(data) }, Some(natural)))
 }
 
-/// Rasterizes a laid-out frame into a PNG.
-pub fn render_frame(frame: &Frame, media: &mut Vec<Media>) -> usize {
+/// Rasterizes a laid-out frame into a PNG. A frame that fails to render becomes
+/// an empty file, and the error message is returned along with it.
+pub fn render_frame(frame: &Frame, media: &mut Vec<Media>) -> (usize, Option<EcoString>) {
     let page = Page {
         frame: frame.clone(),
         bleed: Sides::default(),
@@ -86,12 +87,18 @@ pub fn render_frame(frame: &Frame, media: &mut Vec<Media>) -> usize {
     };
     let mut options = RenderOptions::default().resolve(&PngFormatOptions::default());
     options.format.ppi.v = typst_utils::Scalar::new(f64::from(SCALE) * 72.0);
-    // This function cannot fail, so an unrenderable frame becomes an empty file.
-    let data = typst_render::render(&page, &options)
-        .ok()
-        .and_then(|pixmap| pixmap.encode_png().ok())
-        .unwrap_or_default();
-    add(media, Media { data, kind: MediaKind::Png, svg: None })
+    let rendered = typst_render::render(&page, &options)
+        .map_err(|errors| errors.first().map(|e| e.message.clone()).unwrap_or_default())
+        .and_then(|pixmap| {
+            pixmap
+                .encode_png()
+                .map_err(|err| eco_format!("failed to encode ({err})"))
+        });
+    let (data, error) = match rendered {
+        Ok(data) => (data, None),
+        Err(message) => (Vec::new(), Some(message)),
+    };
+    (add(media, Media { data, kind: MediaKind::Png, svg: None }), error)
 }
 
 /// Adds a file, reusing an identical one.

@@ -7,6 +7,7 @@ use typst_library::diag::{SourceDiagnostic, warning};
 use typst_library::foundations::NativeElement;
 use typst_library::introspection::Tag;
 use typst_library::model::FootnoteEntry;
+use typst_syntax::Span;
 
 use crate::css::{self, Declarations};
 use crate::media;
@@ -420,7 +421,15 @@ impl<'a> Converter<'a> {
 
     /// Renders a laid-out frame into a picture.
     fn frame(&mut self, frame: &HtmlFrame) -> Picture {
-        let media = media::render_frame(&frame.inner, &mut self.body.media);
+        let (media, error) = media::render_frame(&frame.inner, &mut self.body.media);
+        if let Some(message) = error {
+            // Frames carry no span, so the warning cannot point at the source.
+            self.warnings.push(warning!(
+                Span::detached(),
+                "failed to render a frame as an image: {message}";
+                hint: "the frame is replaced by an empty image";
+            ));
+        }
         let size = frame.inner.size();
         Picture {
             media,

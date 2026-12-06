@@ -307,6 +307,25 @@ fn test_docx_image() {
 }
 
 #[test]
+fn test_docx_unrenderable_frame_warns() {
+    // A PNG with a valid header and truncated pixel data decodes only when
+    // rendered.
+    let source = format!("#html.frame(image(bytes(({PNG})), format: \"png\"))");
+    let world = TestWorld::new(&source);
+    let document = typst::compile::<HtmlDocument>(&world).output.unwrap();
+    let options = DocxOptions { modified: None };
+    let warned = docx(&document, &options);
+    assert!(warned.output.is_ok());
+    let messages: Vec<_> = warned.warnings.iter().map(|w| w.message.as_str()).collect();
+    assert!(
+        messages.iter().any(|m| m.starts_with("failed to render a frame")),
+        "{messages:?}"
+    );
+}
+
+const PNG: &str = "137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 10, 73, 68, 65, 84, 120, 156, 99, 0, 1, 0, 0, 5, 0, 1";
+
+#[test]
 fn test_docx_page_setup() {
     let section = |source: &str| {
         let files = build(source);
