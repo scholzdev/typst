@@ -1,4 +1,5 @@
 use tiny_skia as sk;
+use typst_library::diag::SourceResult;
 use typst_library::layout::Abs;
 use typst_library::visualize::{
     Curve, CurveItem, DashPattern, FillRule, FixedStroke, Geometry, LineCap, LineJoin,
@@ -8,13 +9,18 @@ use typst_library::visualize::{
 use crate::{State, paint};
 
 /// Render a geometrical shape into the canvas.
-pub fn render_shape(canvas: &mut sk::Pixmap, state: State, shape: &Shape) -> Option<()> {
+pub fn render_shape(
+    canvas: &mut sk::Pixmap,
+    state: State,
+    shape: &Shape,
+) -> SourceResult<()> {
     let ts = state.transform;
     let path = match &shape.geometry {
         Geometry::Line(target) => {
             let mut builder = sk::PathBuilder::new();
             builder.line_to(target.x.to_pt_f32(), target.y.to_pt_f32());
-            builder.finish()?
+            let Some(path) = builder.finish() else { return Ok(()) };
+            path
         }
         Geometry::Rect(size) => {
             let w = size.x.to_pt_f32();
@@ -25,21 +31,31 @@ pub fn render_shape(canvas: &mut sk::Pixmap, state: State, shape: &Shape) -> Opt
                 // Because this operation is expensive according to tiny-skia's
                 // docs, we prefer to not apply it if not needed
                 let transform = sk::Transform::from_scale(w.signum(), h.signum());
-                let rect = sk::Rect::from_xywh(0.0, 0.0, w.abs(), h.abs())?;
-                rect.transform(transform)?
+                let Some(rect) = sk::Rect::from_xywh(0.0, 0.0, w.abs(), h.abs())
+                    .and_then(|rect| rect.transform(transform))
+                else {
+                    return Ok(());
+                };
+                rect
             } else {
-                sk::Rect::from_xywh(0.0, 0.0, w, h)?
+                let Some(rect) = sk::Rect::from_xywh(0.0, 0.0, w, h) else {
+                    return Ok(());
+                };
+                rect
             };
 
             sk::PathBuilder::from_rect(rect)
         }
-        Geometry::Curve(curve) => convert_curve(curve)?,
+        Geometry::Curve(curve) => {
+            let Some(path) = convert_curve(curve) else { return Ok(()) };
+            path
+        }
     };
 
     if let Some(fill) = &shape.fill {
         let mut pixmap = None;
         let mut paint: sk::Paint =
-            paint::to_sk_paint(fill, state, false, &mut pixmap, Some(shape), false);
+            paint::to_sk_paint(fill, state, false, &mut pixmap, Some(shape), false)?;
 
         if matches!(shape.geometry, Geometry::Rect(_)) {
             paint.anti_alias = false;
@@ -68,7 +84,7 @@ pub fn render_shape(canvas: &mut sk::Pixmap, state: State, shape: &Shape) -> Opt
                 &mut pixmap,
                 Some(shape),
                 matches!(paint, Paint::Gradient(_)),
-            );
+            )?;
             let stroke = sk::Stroke {
                 width,
                 line_cap: to_sk_line_cap(*cap),
@@ -80,7 +96,7 @@ pub fn render_shape(canvas: &mut sk::Pixmap, state: State, shape: &Shape) -> Opt
         }
     }
 
-    Some(())
+    Ok(())
 }
 
 /// Convert a Typst curve into a tiny-skia path.

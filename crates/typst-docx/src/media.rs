@@ -86,8 +86,11 @@ pub fn render_frame(frame: &Frame, media: &mut Vec<Media>) -> usize {
     };
     let mut options = RenderOptions::default().resolve(&PngFormatOptions::default());
     options.format.ppi.v = typst_utils::Scalar::new(f64::from(SCALE) * 72.0);
-    let pixmap = typst_render::render(&page, &options);
-    let data = pixmap.encode_png().unwrap_or_default();
+    // This function cannot fail, so an unrenderable frame becomes an empty file.
+    let data = typst_render::render(&page, &options)
+        .ok()
+        .and_then(|pixmap| pixmap.encode_png().ok())
+        .unwrap_or_default();
     add(media, Media { data, kind: MediaKind::Png, svg: None })
 }
 

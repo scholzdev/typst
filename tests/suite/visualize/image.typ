@@ -381,6 +381,11 @@ A #box(image("/assets/images/tiger.jpg", height: 1cm, width: 80%)) B
 // Error: 2-84 failed to decode image (Format error decoding Png: Invalid PNG signature.)
 #image(read("/assets/images/tiger.jpg", encoding: none), format: "png", width: 80%)
 
+--- image-decode-truncated-pixels pdf ---
+// The header is valid, so layout succeeds, but the pixels cannot be decoded.
+// Error: 2-84 failed to process image (failed to decode image (unexpected end of file))
+#image(read("/assets/images/graph.png", encoding: none).slice(0, 1500), width: 80%)
+
 --- image-pixmap-empty paged ---
 // Error: 1:2-8:2 zero-sized images are not allowed
 #image(

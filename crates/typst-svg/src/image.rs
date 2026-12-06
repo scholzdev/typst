@@ -119,7 +119,12 @@ impl WebImage {
                     if let Some(icc_profile) = raster.icc() {
                         encoder.set_icc_profile(icc_profile.to_vec()).ok();
                     }
-                    raster.dynamic().write_with_encoder(encoder).unwrap();
+                    // Pixel-format images are decoded eagerly, so this cannot fail.
+                    raster
+                        .dynamic()
+                        .expect("pixel images are decoded eagerly")
+                        .write_with_encoder(encoder)
+                        .unwrap();
                     Bytes::new(buf)
                 }),
             },

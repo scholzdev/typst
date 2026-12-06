@@ -16,7 +16,7 @@ fuzz_target!(|text: &str| {
         if let Some(page) = document.pages().first() {
             let png_options =
                 RenderOptions::default().resolve(document.options().get::<PngFormat>());
-            std::hint::black_box(typst_render::render(page, &png_options));
+            _ = std::hint::black_box(typst_render::render(page, &png_options));
 
             let svg_options =
                 SvgOptions::default().resolve(document.options().get::<SvgFormat>());

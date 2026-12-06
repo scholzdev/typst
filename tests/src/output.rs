@@ -190,7 +190,7 @@ impl OutputType for Render {
     }
 
     fn make_live(doc: &Self::Doc) -> Warned<SourceResult<Self::Live>> {
-        Ok(render(doc, 1.0)).into()
+        render(doc, 1.0).into()
     }
 
     fn save_live(doc: &Self::Doc, live: &Self::Live) -> impl AsRef<[u8]> {
@@ -200,7 +200,7 @@ impl OutputType for Render {
         let slot;
         let scale = crate::ARGS.scale;
         if scale != 1.0 {
-            slot = render(doc, scale);
+            slot = render(doc, scale).expect("rendering succeeded at scale 1");
             pixmap_live = &slot;
         }
         pixmap_live.encode_png().unwrap()
@@ -604,7 +604,7 @@ fn file_report(
 }
 
 /// Draw all frames into one image with padding in between.
-fn render(document: &PagedDocument, pixel_per_pt: f32) -> sk::Pixmap {
+fn render(document: &PagedDocument, pixel_per_pt: f32) -> SourceResult<sk::Pixmap> {
     for page in document.pages() {
         let limit = Abs::cm(100.0);
         if page.frame.width() > limit || page.frame.height() > limit {
@@ -620,7 +620,7 @@ fn render(document: &PagedDocument, pixel_per_pt: f32) -> sk::Pixmap {
         soft_proof: None,
     };
     let mut pixmap =
-        typst_render::render_merged(document, &opts, gap, Some(Color::BLACK));
+        typst_render::render_merged(document, &opts, gap, Some(Color::BLACK))?;
 
     let gap = (pixel_per_pt * gap.to_pt_f32()).round();
 
@@ -632,7 +632,7 @@ fn render(document: &PagedDocument, pixel_per_pt: f32) -> sk::Pixmap {
         y += (pixel_per_pt * page.frame.height().to_pt_f32()).round().max(1.0) + gap;
     }
 
-    pixmap
+    Ok(pixmap)
 }
 
 /// Draw extra boxes for links so we can see whether they are there.

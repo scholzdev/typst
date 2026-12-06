@@ -10,6 +10,7 @@ pub use self::format::{FORMAT, PngFormat, PngFormatOptions};
 
 use tiny_skia as sk;
 use typst_layout::{Page, PagedDocument};
+use typst_library::diag::SourceResult;
 use typst_library::format::{Complete, Fields, Partial};
 use typst_library::layout::{
     Abs, Axes, Frame, FrameItem, FrameKind, GroupItem, Point, Sides, Size, Transform,
@@ -22,7 +23,7 @@ use typst_library::visualize::{Color, Geometry, Paint, SoftProof};
 /// This renders the page at the given number of pixels per inch and returns
 /// the resulting `tiny-skia` pixel buffer.
 #[typst_macros::time(name = "render")]
-pub fn render(page: &Page, opts: &RenderOptions<Complete>) -> sk::Pixmap {
+pub fn render(page: &Page, opts: &RenderOptions<Complete>) -> SourceResult<sk::Pixmap> {
     let proofed;
     let page = match &opts.soft_proof {
         Some(proof) => {
@@ -49,15 +50,15 @@ pub fn render(page: &Page, opts: &RenderOptions<Complete>) -> sk::Pixmap {
             canvas.fill(paint::to_sk_color(color.to_process()));
         } else {
             let rect = Geometry::Rect(size).filled(fill);
-            shape::render_shape(&mut canvas, state, &rect);
+            shape::render_shape(&mut canvas, state, &rect)?;
         }
     }
 
     let state = state.pre_translate(Point { x: bleed.left, y: bleed.top });
 
-    render_frame(&mut canvas, state, &page.frame);
+    render_frame(&mut canvas, state, &page.frame)?;
 
-    canvas
+    Ok(canvas)
 }
 
 /// Export a document with potentially multiple pages into a single raster image.
@@ -66,10 +67,13 @@ pub fn render_merged(
     opts: &RenderOptions,
     gap: Abs,
     fill: Option<Color>,
-) -> sk::Pixmap {
+) -> SourceResult<sk::Pixmap> {
     let opts = opts.resolve(document.options().get::<PngFormat>());
-    let pixmaps: Vec<_> =
-        document.pages().iter().map(|page| render(page, &opts)).collect();
+    let pixmaps = document
+        .pages()
+        .iter()
+        .map(|page| render(page, &opts))
+        .collect::<SourceResult<Vec<_>>>()?;
 
     let pixel_per_pt = opts.format.ppi.v.get() as f32 / 72.0;
     let gap = (pixel_per_pt * gap.to_pt_f32()).round() as u32;
@@ -96,7 +100,7 @@ pub fn render_merged(
         y += pixmap.height() + gap;
     }
 
-    canvas
+    Ok(canvas)
 }
 
 /// Settings for raster image export.
@@ -197,32 +201,48 @@ impl<'a> State<'a> {
 }
 
 /// Render a frame into the canvas.
-fn render_frame(canvas: &mut sk::Pixmap, state: State, frame: &Frame) {
+fn render_frame(
+    canvas: &mut sk::Pixmap,
+    state: State,
+    frame: &Frame,
+) -> SourceResult<()> {
     for (pos, item) in frame.items() {
         match item {
             FrameItem::Group(group) => {
-                render_group(canvas, state, *pos, group);
+                render_group(canvas, state, *pos, group)?;
             }
             FrameItem::Text(text) => {
-                text::render_text(canvas, state.pre_translate(*pos), text);
+                text::render_text(canvas, state.pre_translate(*pos), text)?;
             }
             FrameItem::Shape(shape, _) => {
-                shape::render_shape(canvas, state.pre_translate(*pos), shape);
+                shape::render_shape(canvas, state.pre_translate(*pos), shape)?;
             }
-            FrameItem::Image(image, size, _) => {
-                image::render_image(canvas, state.pre_translate(*pos), image, *size);
+            FrameItem::Image(image, size, span) => {
+                image::render_image(
+                    canvas,
+                    state.pre_translate(*pos),
+                    image,
+                    *size,
+                    *span,
+                )?;
             }
             FrameItem::Link(_, _) => {}
             FrameItem::FormField(widget) => {
-                render_field(canvas, state, widget);
+                render_field(canvas, state, widget)?;
             }
             FrameItem::Tag(_) => {}
         }
     }
+    Ok(())
 }
 
 /// Render a group frame with optional transform and clipping into the canvas.
-fn render_group(canvas: &mut sk::Pixmap, state: State, pos: Point, group: &GroupItem) {
+fn render_group(
+    canvas: &mut sk::Pixmap,
+    state: State,
+    pos: Point,
+    group: &GroupItem,
+) -> SourceResult<()> {
     let sk_transform = to_sk_transform(&group.transform);
     let state = match group.frame.kind() {
         FrameKind::Soft => state.pre_translate(pos).pre_concat(sk_transform),
@@ -260,7 +280,7 @@ fn render_group(canvas: &mut sk::Pixmap, state: State, pos: Point, group: &Group
             let Some(mut mask) = sk::Mask::new(pxw, pxh) else {
                 // Fails if clipping rect is empty. In that case we just
                 // clip everything by returning.
-                return;
+                return Ok(());
             };
 
             mask.fill_path(
@@ -275,7 +295,7 @@ fn render_group(canvas: &mut sk::Pixmap, state: State, pos: Point, group: &Group
         mask = Some(&storage);
     }
 
-    render_frame(canvas, state.with_mask(mask), &group.frame);
+    render_frame(canvas, state.with_mask(mask), &group.frame)
 }
 
 fn to_sk_transform(transform: &Transform) -> sk::Transform {
@@ -291,6 +311,10 @@ fn to_sk_transform(transform: &Transform) -> sk::Transform {
 }
 
 /// Render a (non-interactive) form field into the canvas.
-fn render_field(canvas: &mut sk::Pixmap, state: State, widget: &FieldWidget) {
-    render_frame(canvas, state, &widget.appearance.active_body().normal);
+fn render_field(
+    canvas: &mut sk::Pixmap,
+    state: State,
+    widget: &FieldWidget,
+) -> SourceResult<()> {
+    render_frame(canvas, state, &widget.appearance.active_body().normal)
 }

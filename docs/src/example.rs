@@ -89,7 +89,7 @@ pub fn compile_example(
         _ => page_to_image,
     };
 
-    Ok(pages.into_iter().map(convert).collect())
+    pages.into_iter().map(convert).collect()
 }
 
 /// Creates a `Source` containing the example's contents from an example code
@@ -157,14 +157,14 @@ fn trim_page(page: &mut Page, Zoom { x, y, w, h }: &Zoom, styles: StyleChain) {
 }
 
 /// Turns a compiled `Page` into a Typst `image` element by rendering it.
-fn page_to_image(page: Page) -> Content {
+fn page_to_image(page: Page) -> SourceResult<Content> {
     // NOTE: This discards format options set by the document.
     let opts = RenderOptions::<Complete> {
         render_bleed: false,
         soft_proof: None,
         format: PngFormatOptions { ppi: SpannedValue::detached(Scalar::new(144.0)) },
     };
-    let pixmap = typst_render::render(&page, &opts);
+    let pixmap = typst_render::render(&page, &opts)?;
     let format = ImageFormat::Raster(RasterFormat::Pixel(PixelFormat {
         encoding: PixelEncoding::Rgba8,
         width: pixmap.width(),
@@ -173,18 +173,18 @@ fn page_to_image(page: Page) -> Content {
     let data = Bytes::new(pixmap.take());
     let source = DataSource::Bytes(data.clone());
     let derived = Loaded::new(Spanned::new(LoadSource::Bytes, Span::detached()), data);
-    ImageElem::new(Derived { source, derived })
+    Ok(ImageElem::new(Derived { source, derived })
         .with_format(Smart::Custom(format))
-        .pack()
+        .pack())
 }
 
 /// Turns a compiled `Page` into a `FrameElem` which natively embeds it.
-fn page_to_frame(mut page: Page) -> Content {
+fn page_to_frame(mut page: Page) -> SourceResult<Content> {
     if let Some(paint) = page.fill_or_white() {
         page.frame.fill(paint);
     }
     drop_tags(&mut page.frame);
-    FrameElem::new(page.frame).pack()
+    Ok(FrameElem::new(page.frame).pack())
 }
 
 fn drop_tags(frame: &mut Frame) {

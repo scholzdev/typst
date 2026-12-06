@@ -7,9 +7,11 @@ use image::{GenericImageView, Rgba};
 use std::sync::Arc;
 use tiny_skia as sk;
 use tiny_skia::IntSize;
+use typst_library::diag::{At, SourceResult, StrResult};
 use typst_library::foundations::Smart;
 use typst_library::layout::Size;
 use typst_library::visualize::{Image, ImageKind, ImageScaling, PdfImage};
+use typst_syntax::Span;
 
 use crate::State;
 
@@ -19,7 +21,8 @@ pub fn render_image(
     state: State,
     image: &Image,
     size: Size,
-) -> Option<()> {
+    span: Span,
+) -> SourceResult<()> {
     let ts = state.transform;
     let view_width = size.x.to_pt_f32();
     let view_height = size.y.to_pt_f32();
@@ -42,7 +45,7 @@ pub fn render_image(
     let w = (scale_x * view_width.max(aspect * view_height)).ceil() as u32;
     let h = ((w as f32) / aspect).ceil() as u32;
 
-    let pixmap = build_texture(image, w, h)?;
+    let Some(pixmap) = build_texture(image, w, h).at(span)? else { return Ok(()) };
     let paint_scale_x = view_width / pixmap.width() as f32;
     let paint_scale_y = view_height / pixmap.height() as f32;
 
@@ -57,23 +60,24 @@ pub fn render_image(
         ..Default::default()
     };
 
-    let rect = sk::Rect::from_xywh(0.0, 0.0, view_width, view_height)?;
-    canvas.fill_rect(rect, &paint, ts, state.mask);
+    if let Some(rect) = sk::Rect::from_xywh(0.0, 0.0, view_width, view_height) {
+        canvas.fill_rect(rect, &paint, ts, state.mask);
+    }
 
-    Some(())
+    Ok(())
 }
 
 /// Prepare a texture for an image at a scaled size.
 #[comemo::memoize]
-fn build_texture(image: &Image, w: u32, h: u32) -> Option<Arc<sk::Pixmap>> {
+fn build_texture(image: &Image, w: u32, h: u32) -> StrResult<Option<Arc<sk::Pixmap>>> {
     let texture = match image.kind() {
         ImageKind::Raster(raster) => {
-            let mut texture = sk::Pixmap::new(w, h)?;
+            let Some(mut texture) = sk::Pixmap::new(w, h) else { return Ok(None) };
             let w = texture.width();
             let h = texture.height();
 
             let buf;
-            let dynamic = raster.dynamic();
+            let dynamic = raster.dynamic()?;
             let resized = if (w, h) == (dynamic.width(), dynamic.height()) {
                 // Small optimization to not allocate in case image is not resized.
                 dynamic
@@ -96,7 +100,7 @@ fn build_texture(image: &Image, w: u32, h: u32) -> Option<Arc<sk::Pixmap>> {
             texture
         }
         ImageKind::Svg(svg) => {
-            let mut texture = sk::Pixmap::new(w, h)?;
+            let Some(mut texture) = sk::Pixmap::new(w, h) else { return Ok(None) };
             let tree = svg.tree();
             let ts = tiny_skia::Transform::from_scale(
                 w as f32 / tree.size().width(),
@@ -105,10 +109,13 @@ fn build_texture(image: &Image, w: u32, h: u32) -> Option<Arc<sk::Pixmap>> {
             resvg::render(tree, ts, &mut texture.as_mut());
             texture
         }
-        ImageKind::Pdf(pdf) => build_pdf_texture(pdf, w, h)?,
+        ImageKind::Pdf(pdf) => match build_pdf_texture(pdf, w, h) {
+            Some(texture) => texture,
+            None => return Ok(None),
+        },
     };
 
-    Some(Arc::new(texture))
+    Ok(Some(Arc::new(texture)))
 }
 
 // Keep this in sync with `typst-svg`!

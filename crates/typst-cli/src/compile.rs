@@ -567,7 +567,8 @@ fn export_image(
             }
             .resolve(document.options().get::<PngFormat>());
             export_image_pages(config, document, |page, output| {
-                let pixmap = typst_render::render(page, &options);
+                let pixmap = typst_render::render(page, &options)
+                    .map_err(|errors| errors[0].message.clone())?;
                 let buf = pixmap
                     .encode_png()
                     .map_err(|err| eco_format!("failed to encode PNG file ({err})"))?;

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use tiny_skia as sk;
+use typst_library::diag::SourceResult;
 use typst_library::layout::{Abs, Axes, Point, Ratio, Size};
 use typst_library::visualize::{
     Geometry, Gradient, Paint, ProcessColor, RelativeTo, Shape, Tiling,
@@ -148,7 +149,7 @@ pub fn to_sk_paint<'a>(
     pixmap: &'a mut Option<Arc<sk::Pixmap>>,
     shape: Option<&Shape>,
     include_stroke_in_bbox: bool,
-) -> sk::Paint<'a> {
+) -> SourceResult<sk::Paint<'a>> {
     /// Actual sampling of the gradient, cached for performance.
     #[comemo::memoize]
     fn cached(
@@ -260,7 +261,7 @@ pub fn to_sk_paint<'a>(
                     .post_concat(state.transform.invert().unwrap()),
             };
 
-            let canvas = render_tiling_frame(&state, tilings);
+            let canvas = render_tiling_frame(&state, tilings)?;
             *pixmap = Some(Arc::new(canvas));
 
             let base_offset = match relative {
@@ -284,7 +285,7 @@ pub fn to_sk_paint<'a>(
         }
     }
 
-    sk_paint
+    Ok(sk_paint)
 }
 
 pub fn to_sk_color(color: ProcessColor) -> sk::Color {
@@ -298,7 +299,7 @@ pub fn to_sk_color_u8(color: ProcessColor) -> sk::ColorU8 {
     sk::ColorU8::from_rgba(r, g, b, a)
 }
 
-pub fn render_tiling_frame(state: &State, tilings: &Tiling) -> sk::Pixmap {
+pub fn render_tiling_frame(state: &State, tilings: &Tiling) -> SourceResult<sk::Pixmap> {
     let size = tilings.size() + tilings.spacing();
     let mut canvas = sk::Pixmap::new(
         (size.x.to_pt_f32() * state.pixel_per_pt).round() as u32,
@@ -309,6 +310,6 @@ pub fn render_tiling_frame(state: &State, tilings: &Tiling) -> sk::Pixmap {
     // Render the tilings into a new canvas.
     let ts = sk::Transform::from_scale(state.pixel_per_pt, state.pixel_per_pt);
     let temp_state = State::new(tilings.size(), ts, state.pixel_per_pt);
-    crate::render_frame(&mut canvas, temp_state, tilings.frame());
-    canvas
+    crate::render_frame(&mut canvas, temp_state, tilings.frame())?;
+    Ok(canvas)
 }

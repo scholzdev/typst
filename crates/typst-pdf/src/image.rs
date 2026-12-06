@@ -7,7 +7,7 @@ use krilla::image::{BitsPerComponent, CustomImage, ImageColorspace};
 use krilla::pdf::PdfDocument;
 use krilla::surface::Surface;
 use krilla_svg::{SurfaceExt, SvgSettings};
-use typst_library::diag::{At, SourceResult};
+use typst_library::diag::{At, SourceResult, StrResult};
 use typst_library::foundations::Smart;
 use typst_library::layout::{Abs, Angle, Ratio, Size, Transform};
 use typst_library::visualize::{
@@ -88,6 +88,8 @@ struct PdfRasterImage(Arc<PdfRasterImageInner>);
 struct PdfRasterImageInner {
     /// The original, underlying raster image.
     raster: RasterImage,
+    /// The decoded pixels of `raster`.
+    dynamic: Arc<DynamicImage>,
     /// The alpha channel of the raster image, if existing.
     alpha_channel: OnceLock<Option<Vec<u8>>>,
     /// A (potentially) converted version of the dynamic image stored `raster` that is
@@ -98,12 +100,16 @@ struct PdfRasterImageInner {
 
 impl PdfRasterImage {
     /// Wraps a raster image.
-    pub fn new(raster: RasterImage) -> Self {
-        Self(Arc::new(PdfRasterImageInner {
+    pub fn new(raster: RasterImage) -> StrResult<Self> {
+        // Decode up front so that errors surface here and not in krilla's
+        // infallible callbacks.
+        let dynamic = raster.dynamic()?.clone();
+        Ok(Self(Arc::new(PdfRasterImageInner {
             raster,
+            dynamic,
             alpha_channel: OnceLock::new(),
             actual_dynamic: OnceLock::new(),
-        }))
+        })))
     }
 }
 
@@ -120,7 +126,7 @@ impl CustomImage for PdfRasterImage {
         self.0
             .actual_dynamic
             .get_or_init(|| {
-                let dynamic = self.0.raster.dynamic();
+                let dynamic = &self.0.dynamic;
                 let channel_count = dynamic.color().channel_count();
 
                 match (dynamic.as_ref(), channel_count) {
@@ -140,13 +146,8 @@ impl CustomImage for PdfRasterImage {
         self.0
             .alpha_channel
             .get_or_init(|| {
-                self.0.raster.dynamic().color().has_alpha().then(|| {
-                    self.0
-                        .raster
-                        .dynamic()
-                        .pixels()
-                        .map(|(_, _, Rgba([_, _, _, a]))| a)
-                        .collect()
+                self.0.dynamic.color().has_alpha().then(|| {
+                    self.0.dynamic.pixels().map(|(_, _, Rgba([_, _, _, a]))| a).collect()
                 })
             })
             .as_ref()
@@ -163,7 +164,7 @@ impl CustomImage for PdfRasterImage {
 
     fn icc_profile(&self) -> Option<&[u8]> {
         if matches!(
-            self.0.raster.dynamic().as_ref(),
+            self.0.dynamic.as_ref(),
             DynamicImage::ImageLuma8(_)
                 | DynamicImage::ImageLumaA8(_)
                 | DynamicImage::ImageRgb8(_)
@@ -179,7 +180,7 @@ impl CustomImage for PdfRasterImage {
 
     fn color_space(&self) -> ImageColorspace {
         // Remember that we convert all images to either RGB or luma.
-        if self.0.raster.dynamic().color().has_color() {
+        if self.0.dynamic.color().has_color() {
             ImageColorspace::Rgb
         } else {
             ImageColorspace::Luma
@@ -206,7 +207,10 @@ fn convert_raster(
             interpolate,
         )
     } else {
-        krilla::image::Image::from_custom(PdfRasterImage::new(raster), interpolate)
+        krilla::image::Image::from_custom(
+            PdfRasterImage::new(raster).map_err(|err| err.to_string())?,
+            interpolate,
+        )
     }
 }
 
