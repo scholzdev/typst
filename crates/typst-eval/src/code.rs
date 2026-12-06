@@ -88,6 +88,7 @@ fn eval_code<'a>(
         };
 
         hoister.evaluated(vm, expr, exprs.clone());
+        declared.evaluated(vm, expr);
         output = ops::join(output, value).at(span)?;
 
         if let Some(event) = &vm.flow {

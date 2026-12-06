@@ -1,4 +1,6 @@
-use ecow::EcoVec;
+use std::cell::RefCell;
+
+use ecow::{EcoString, EcoVec};
 use typst_library::diag::{At, SourceResult, bail};
 use typst_library::foundations::{
     Capturer, CustomBody, CustomField, CustomType, CustomTypeDef, EnumType, EnumTypeDef,
@@ -10,51 +12,247 @@ use typst_syntax::ast::{self, AstNode};
 use crate::binding::check_private;
 use crate::{CapturesVisitor, Eval, Vm};
 
-/// The types and enums that a block declares. They are created and defined
-/// before the block runs, so that code anywhere in the block can refer to
-/// them, including the declarations themselves and each other. Their fields
-/// and bodies are evaluated where the declarations are.
+/// The types and enums that a block declares. They are created before the
+/// code that refers to them runs, so that code above a declaration can refer
+/// to it, as can the declaration itself and the others. Their fields and
+/// bodies are evaluated where the declarations are.
+///
+/// A type is identified by its definition and what it captures, and an
+/// identical one from an earlier compilation is reused with its body. So a
+/// type must capture every value its fields and body use: it is not created
+/// before the statements of its block that bind one of the names it uses, but
+/// right after the last of them. Declarations that refer to each other are
+/// created together.
 ///
 /// A declaration is identified by its syntax node, not its span: code from
 /// `eval` has the same detached span everywhere.
 #[derive(Default)]
-pub(crate) struct Declared<'a>(Vec<(&'a SyntaxNode, Type)>);
+pub(crate) struct Declared<'a>(RefCell<Vec<Group<'a>>>);
+
+/// Declarations that refer to each other, directly or through others.
+struct Group<'a> {
+    /// The declarations, in the order of the block.
+    decls: Vec<ast::Expr<'a>>,
+    /// The statement after which the group is created, if any.
+    after: Option<&'a SyntaxNode>,
+    /// The types of the declarations, once created.
+    types: Option<Vec<Type>>,
+}
 
 impl<'a> Declared<'a> {
-    /// Creates and defines the types and enums declared among the expressions
-    /// of a block.
+    /// Finds the types and enums declared among the expressions of a block and
+    /// creates those that use no name the block binds.
     pub fn new(vm: &mut Vm, exprs: impl Iterator<Item = ast::Expr<'a>>) -> Self {
+        let exprs: Vec<_> = exprs.collect();
         let decls: Vec<_> = exprs
-            .filter(|expr| matches!(expr, ast::Expr::TypeDef(_) | ast::Expr::EnumDef(_)))
+            .iter()
+            .enumerate()
+            .filter(|(_, expr)| {
+                matches!(expr, ast::Expr::TypeDef(_) | ast::Expr::EnumDef(_))
+            })
+            .map(|(i, expr)| (i, *expr, free_names(expr.to_untyped())))
             .collect();
         if decls.is_empty() {
             return Self::default();
         }
 
-        let captured: Vec<_> =
-            decls.iter().map(|decl| captures(vm, decl.to_untyped())).collect();
-        let nodes: Vec<_> = decls.iter().map(|decl| decl.to_untyped()).collect();
-        let group = typst_utils::hash128(&(nodes, &captured));
-
-        let mut declared = Vec::with_capacity(decls.len());
-        for (decl, captured) in decls.into_iter().zip(captured) {
-            let (name, ty) = create(decl, captured, group);
-            vm.define(name, ty.clone());
-            declared.push((decl.to_untyped(), ty));
+        // Join a declaration with a later one it names, since that one must
+        // exist before it is declared, and so with every declaration of a
+        // cycle. One that only names earlier declarations waits for them.
+        let mut group_of: Vec<usize> = (0..decls.len()).collect();
+        fn root(group_of: &mut [usize], i: usize) -> usize {
+            let parent = group_of[i];
+            if parent == i {
+                i
+            } else {
+                group_of[i] = root(group_of, parent);
+                group_of[i]
+            }
         }
-        Self(declared)
+        for (i, (_, _, free)) in decls.iter().enumerate() {
+            for (k, (_, decl, _)) in decls.iter().enumerate().skip(i + 1) {
+                if free.contains(decl_name(*decl).get()) {
+                    let (a, b) = (root(&mut group_of, i), root(&mut group_of, k));
+                    group_of[a] = b;
+                }
+            }
+        }
+        let roots: Vec<_> = (0..decls.len()).map(|i| root(&mut group_of, i)).collect();
+
+        let mut groups: Vec<Group> = vec![];
+        let mut afters: Vec<Option<usize>> = vec![];
+        let mut index: Vec<Option<usize>> = vec![None; decls.len()];
+        for (i, (at, decl, free)) in decls.iter().enumerate() {
+            let g = *index[roots[i]].get_or_insert_with(|| {
+                groups.push(Group { decls: vec![], after: None, types: None });
+                afters.push(None);
+                groups.len() - 1
+            });
+            groups[g].decls.push(*decl);
+
+            // The last statement above the declaration, outside its group,
+            // that binds a name it uses.
+            let in_group = |expr: &ast::Expr| {
+                decls.iter().zip(&roots).any(|((_, d, _), r)| {
+                    *r == roots[i] && std::ptr::eq(d.to_untyped(), expr.to_untyped())
+                })
+            };
+            let binder = exprs[..*at].iter().rposition(|expr| {
+                !in_group(expr)
+                    && match bound_names(*expr) {
+                        Some(names) => names.iter().any(|name| free.contains(name)),
+                        None => true,
+                    }
+            });
+            // A function is complete only once the functions defined right
+            // after it, which it may call, are defined too.
+            let binder = binder.map(|mut j| {
+                while let Some(next) = exprs[j + 1..*at]
+                    .iter()
+                    .position(|e| {
+                        !matches!(e, ast::Expr::Space(_) | ast::Expr::Parbreak(_))
+                    })
+                    .map(|k| j + 1 + k)
+                    && is_function(exprs[j])
+                    && is_function(exprs[next])
+                {
+                    j = next;
+                }
+                j
+            });
+            if binder > afters[g] {
+                afters[g] = binder;
+            }
+        }
+        for (group, after) in groups.iter_mut().zip(afters) {
+            group.after = after.map(|j| exprs[j].to_untyped());
+        }
+
+        let start: Vec<_> =
+            (0..groups.len()).filter(|&g| groups[g].after.is_none()).collect();
+        let declared = Self(RefCell::new(groups));
+        for g in start {
+            declared.create(vm, g);
+        }
+        declared
+    }
+
+    /// Notes that a statement of the block was evaluated, and creates the
+    /// groups that wait for it.
+    pub fn evaluated(&self, vm: &mut Vm, expr: ast::Expr) {
+        let ready: Vec<_> = self
+            .0
+            .borrow()
+            .iter()
+            .enumerate()
+            .filter(|(_, group)| {
+                group.types.is_none()
+                    && group
+                        .after
+                        .is_some_and(|after| std::ptr::eq(after, expr.to_untyped()))
+            })
+            .map(|(g, _)| g)
+            .collect();
+        for g in ready {
+            self.create(vm, g);
+        }
+    }
+
+    /// Creates and defines the types of a group.
+    fn create(&self, vm: &mut Vm, g: usize) {
+        let mut groups = self.0.borrow_mut();
+        let group = &mut groups[g];
+        if group.types.is_some() {
+            return;
+        }
+        let captured: Vec<_> = group
+            .decls
+            .iter()
+            .map(|decl| captures(vm, decl.to_untyped()))
+            .collect();
+        let nodes: Vec<_> = group.decls.iter().map(|decl| decl.to_untyped()).collect();
+        let hash = typst_utils::hash128(&(nodes, &captured));
+
+        let mut types = Vec::with_capacity(group.decls.len());
+        for (decl, captured) in group.decls.iter().zip(captured) {
+            let (name, ty) = create(*decl, captured, hash);
+            vm.define(name, ty.clone());
+            types.push(ty);
+        }
+        group.types = Some(types);
     }
 
     /// Evaluates a type or enum declaration of the block.
     pub fn eval(&self, vm: &mut Vm, expr: ast::Expr) -> SourceResult<Value> {
-        let declared = self
-            .0
-            .iter()
-            .find(|(node, _)| std::ptr::eq(*node, expr.to_untyped()))
-            .map(|(_, ty)| ty);
-        eval_declaration(vm, expr, declared)?;
+        let found = self.0.borrow().iter().enumerate().find_map(|(g, group)| {
+            let i = group
+                .decls
+                .iter()
+                .position(|decl| std::ptr::eq(decl.to_untyped(), expr.to_untyped()))?;
+            Some((g, i))
+        });
+        let declared = found.map(|(g, i)| {
+            // shortcut: a group whose last binder lies between two of its
+            // declarations is created at the first of them and misses that
+            // binder's value; split such groups if it ever matters.
+            self.create(vm, g);
+            self.0.borrow()[g].types.as_ref().unwrap()[i].clone()
+        });
+        eval_declaration(vm, expr, declared.as_ref())?;
         Ok(Value::None)
     }
+}
+
+/// The name of a type or enum declaration.
+fn decl_name(decl: ast::Expr) -> ast::Ident {
+    match decl {
+        ast::Expr::TypeDef(def) => def.name(),
+        ast::Expr::EnumDef(def) => def.name(),
+        _ => unreachable!(),
+    }
+}
+
+/// The names a declaration uses but does not bind itself.
+fn free_names(node: &SyntaxNode) -> Vec<EcoString> {
+    let mut visitor = CapturesVisitor::new(None, Capturer::Function);
+    visitor.visit(node);
+    visitor.finish().iter().map(|(name, _)| name.clone()).collect()
+}
+
+/// The names a statement of a block binds for the statements after it, or
+/// `None` if it may bind any name, like a wildcard import.
+fn bound_names(expr: ast::Expr) -> Option<Vec<EcoString>> {
+    Some(match expr {
+        ast::Expr::LetBinding(binding) => binding
+            .kind()
+            .bindings()
+            .iter()
+            .map(|ident| ident.get().clone())
+            .collect(),
+        ast::Expr::ModuleImport(import) => {
+            let mut names: Vec<_> =
+                import.new_name().map(|n| n.get().clone()).into_iter().collect();
+            match import.imports() {
+                Some(ast::Imports::Wildcard) => return None,
+                Some(ast::Imports::Items(items)) => {
+                    names
+                        .extend(items.iter().map(|item| item.bound_name().get().clone()));
+                }
+                None if names.is_empty() => names.push(import.bare_name().ok()?),
+                None => {}
+            }
+            names
+        }
+        ast::Expr::TypeDef(_) | ast::Expr::EnumDef(_) => {
+            vec![decl_name(expr).get().clone()]
+        }
+        _ => vec![],
+    })
+}
+
+/// Whether a statement defines a function, like `let f(x) = x`.
+fn is_function(expr: ast::Expr) -> bool {
+    matches!(expr, ast::Expr::LetBinding(binding) if matches!(binding.kind(), ast::LetBindingKind::Closure(_)))
 }
 
 impl Eval for ast::TypeDef<'_> {

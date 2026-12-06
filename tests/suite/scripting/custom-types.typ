@@ -237,6 +237,17 @@
 }
 #test(f(), 2)
 
+--- custom-type-hoisted-after-its-definitions eval ---
+// A type that uses a definition exists only below it, so that a change to the
+// definition is a change to the type.
+// Error: 15-20 unknown variable `point`
+// Hint: 15-20 `point` is only declared later, on line 5
+// Hint: 15-20 code above a type's declaration can refer to it only below the definitions and imports that the type uses
+#let make() = point(1)
+#let origin = 0
+#type point(x, y: int = origin)
+#make()
+
 --- custom-type-before-declaration eval ---
 // Error: 2-13 point is used before its declaration
 // Hint: 2-13 before its declaration, a type can only be referred to, as in a type hint or a function that runs later

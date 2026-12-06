@@ -105,6 +105,7 @@ fn eval_markup<'a>(
         }
 
         hoister.evaluated(vm, expr, exprs.clone());
+        declared.evaluated(vm, expr);
 
         if vm.flow.is_some() {
             break;

@@ -141,6 +141,24 @@ pub fn hint_later_definition(
         if matches!(parent.kind(), SyntaxKind::Code | SyntaxKind::Markup) {
             let mut sibling = node.next_sibling();
             while let Some(next) = sibling {
+                let declared = match next.cast::<ast::Expr>() {
+                    Some(ast::Expr::TypeDef(def)) => Some(def.name()),
+                    Some(ast::Expr::EnumDef(def)) => Some(def.name()),
+                    _ => None,
+                };
+                if declared.is_some_and(|name| name.get() == ident.get()) {
+                    let line = source.lines().byte_to_line(next.offset()).unwrap_or(0);
+                    error.hint(eco_format!(
+                        "`{}` is only declared later, on line {}",
+                        ident.get(),
+                        line + 1,
+                    ));
+                    error.hint(
+                        "code above a type's declaration can refer to it only below \
+                         the definitions and imports that the type uses",
+                    );
+                    return error;
+                }
                 if let Some(binding) = next.cast::<ast::LetBinding>()
                     && binding
                         .kind()

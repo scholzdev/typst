@@ -287,3 +287,138 @@ pub const EXAMPLE_CLOSURE: &str = "
     forest = rgb(\"#123\"),
 ) = (wood * tree, forest)
 ";
+
+/// Compiles `main` once per version of the files, in one process, so that the
+/// second compilation can reuse what the first one cached. Panics with the
+/// errors of a version that fails.
+#[cfg(test)]
+fn compile_versions(main: &str, versions: &[&[(&str, &str)]]) {
+    use typst_layout::PagedDocument;
+    for (i, files) in versions.iter().enumerate() {
+        let world = files.iter().fold(TestWorld::new(main), |world, (path, text)| {
+            world.with_source(path, text)
+        });
+        if let Err(errors) = typst::compile::<PagedDocument>(&world).output {
+            let messages: Vec<_> = errors.iter().map(|e| e.message.clone()).collect();
+            panic!("version {i} failed: {messages:?}");
+        }
+    }
+}
+
+// A type or enum is created before the code of its block runs, so that code
+// above it can refer to it. Its identity must still cover what it captures from
+// the code above, here an import: a changed import yields a new type, not the
+// one from the last compilation with its old body.
+#[test]
+fn test_enum_body_sees_a_changed_import() {
+    let deg = "// @edition fork\n#import \"lang.typ\": stale-lang\n#enum stale-deg(a, b) {\n  let t(_ d: stale-deg, _ l: stale-lang) -> str = d.name + l.name\n}\n#let go(l: stale-lang = stale-lang.en) = stale-deg.a.t(l)\n";
+    let lang = |n| {
+        format!(
+            "// @edition fork\n{}#let x = {n}\n#enum stale-lang(en, de) {{\n  let f(_ l: stale-lang) -> int = x\n}}\n",
+            "// edited\n".repeat(n)
+        )
+    };
+    let (v1, v2) = (lang(1), lang(2));
+    compile_versions(
+        "// @edition fork\n#import \"deg.typ\": go\n#assert.eq(go(), \"aen\")\n",
+        &[&[("deg.typ", deg), ("lang.typ", &v1)], &[("deg.typ", deg), ("lang.typ", &v2)]],
+    );
+}
+
+#[test]
+fn test_enum_body_sees_a_changed_wildcard_import() {
+    let deg = "// @edition fork\n#import \"lang.typ\": *\n#enum stale-deg2(a, b) {\n  let t(_ d: stale-deg2, _ l: stale-lang2) -> str = d.name + l.name\n}\n#let go(l: stale-lang2 = stale-lang2.en) = stale-deg2.a.t(l)\n";
+    let lang = |n| {
+        format!(
+            "// @edition fork\n{}#enum stale-lang2(en, de)\n",
+            "// edited\n".repeat(n)
+        )
+    };
+    let (v1, v2) = (lang(1), lang(2));
+    compile_versions(
+        "// @edition fork\n#import \"deg.typ\": go\n#assert.eq(go(), \"aen\")\n",
+        &[&[("deg.typ", deg), ("lang.typ", &v1)], &[("deg.typ", deg), ("lang.typ", &v2)]],
+    );
+}
+
+#[test]
+fn test_enum_body_sees_a_changed_let() {
+    let lib = |n| {
+        format!(
+            "// @edition fork\n#let x = {n}\n#enum stale-count(one) {{\n  let get(_ c: stale-count) -> int = x\n}}\n"
+        )
+    };
+    let (v1, v2) = (lib(1), lib(2));
+    compile_versions(
+        "// @edition fork\n#import \"lib.typ\": stale-count\n#import \"n.typ\": n\n#assert.eq(stale-count.one.get(), n)\n",
+        &[
+            &[("lib.typ", &v1), ("n.typ", "#let n = 1")],
+            &[("lib.typ", &v2), ("n.typ", "#let n = 2")],
+        ],
+    );
+}
+
+#[test]
+fn test_type_field_hint_sees_a_changed_import() {
+    let wrap = "// @edition fork\n#import \"kind.typ\": stale-kind\n#type stale-wrap(_ k: stale-kind)\n#let make(k: stale-kind = stale-kind.a) = stale-wrap(k)\n";
+    let kind = |extra| format!("// @edition fork\n{extra}\n#enum stale-kind(a, b)\n");
+    let (v1, v2) = (kind(""), kind("// edited"));
+    compile_versions(
+        "// @edition fork\n#import \"wrap.typ\": make\n#make()\n",
+        &[
+            &[("wrap.typ", wrap), ("kind.typ", &v1)],
+            &[("wrap.typ", wrap), ("kind.typ", &v2)],
+        ],
+    );
+}
+
+#[test]
+fn test_type_body_sees_a_changed_let() {
+    let lib = |n| {
+        format!(
+            "// @edition fork\n#let x = {n}\n#type stale-box(_ v: int) {{\n  let base() -> int = x\n}}\n"
+        )
+    };
+    let (v1, v2) = (lib(1), lib(2));
+    compile_versions(
+        "// @edition fork\n#import \"lib.typ\": stale-box\n#import \"n.typ\": n\n#assert.eq(stale-box.base(), n)\n",
+        &[
+            &[("lib.typ", &v1), ("n.typ", "#let n = 1")],
+            &[("lib.typ", &v2), ("n.typ", "#let n = 2")],
+        ],
+    );
+}
+
+#[test]
+fn test_enum_naming_an_earlier_enum_sees_a_changed_let() {
+    let lib = |n| {
+        format!(
+            "// @edition fork\n#enum stale-a(one)\n#let x = {n}\n#enum stale-b(one) {{\n  let get(_ v: stale-b, _ o: stale-a) -> int = x\n}}\n"
+        )
+    };
+    let (v1, v2) = (lib(1), lib(2));
+    compile_versions(
+        "// @edition fork\n#import \"lib.typ\": stale-a, stale-b\n#import \"n.typ\": n\n#assert.eq(stale-b.one.get(stale-a.one), n)\n",
+        &[
+            &[("lib.typ", &v1), ("n.typ", "#let n = 1")],
+            &[("lib.typ", &v2), ("n.typ", "#let n = 2")],
+        ],
+    );
+}
+
+#[test]
+fn test_enum_using_a_function_group_sees_a_changed_let() {
+    let lib = |n| {
+        format!(
+            "// @edition fork\n#let x = {n}\n#let a() = b()\n#let b() = x\n#enum stale-c(one) {{\n  let get(_ c: stale-c) -> int = a()\n}}\n"
+        )
+    };
+    let (v1, v2) = (lib(1), lib(2));
+    compile_versions(
+        "// @edition fork\n#import \"lib.typ\": stale-c\n#import \"n.typ\": n\n#assert.eq(stale-c.one.get(), n)\n",
+        &[
+            &[("lib.typ", &v1), ("n.typ", "#let n = 1")],
+            &[("lib.typ", &v2), ("n.typ", "#let n = 2")],
+        ],
+    );
+}
