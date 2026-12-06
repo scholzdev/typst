@@ -559,6 +559,9 @@ mod tests {
         let migration = migrate("#let enum e(a, b(y: 2))\n#private let type q()={}");
         assert_eq!(migration.text, "#enum e(a, b(y = 2))\n#private type q(){}");
         assert_eq!((migration.params, migration.declarations), (1, 2));
+        let migration = migrate("#let record r(x: 1) = {}\n#let f(y: r) = y");
+        assert_eq!(migration.text, "#record r(x = 1) {}\n#let f(y: r) = y");
+        assert_eq!((migration.params, migration.declarations), (1, 1));
         let migration = migrate("// @edition fork\n#let type p(x: int) = {}");
         assert_eq!(migration.text, "// @edition fork\n#type p(x: int) {}");
         assert_eq!((migration.params, migration.declarations), (0, 1));

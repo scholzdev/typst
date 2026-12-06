@@ -172,6 +172,13 @@
 #test(types.level.low is types.level, true)
 #test(match types.level.high { types.level.low => 1, types.level.high => 2 }, 2)
 
+--- enum-type-match-imported-uncovered eval ---
+#import "modules/types.typ": level
+// Warning: 7-12 `match` has no arm for `level.high`
+// Hint: 7-12 the `match` fails when this variant arrives
+// Hint: 7-12 add an arm for it, or a `_ => ..` arm
+#test(match level.low { level.low => 1 }, 1)
+
 --- enum-type-import-variants eval ---
 #enum art(info, warnung)
 #import art: info, warnung
