@@ -9,7 +9,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use unscanny::Scanner;
 
 use crate::ast::NonDecimalBase;
-use crate::{SyntaxKind, SyntaxMode, SyntaxNode};
+use crate::{Edition, SyntaxKind, SyntaxMode, SyntaxNode};
 
 /// An iterator over a source code string which returns tokens.
 #[derive(Clone)]
@@ -19,15 +19,17 @@ pub(super) struct Lexer<'s> {
     /// The mode the lexer is in. This determines which kinds of tokens it
     /// produces.
     mode: SyntaxMode,
+    /// The edition, which decides which words are keywords.
+    edition: Edition,
     /// An error plus hints for the current token being produced. This is always
     /// `None` between calls to [`Lexer::next`].
     error: Option<(EcoString, EcoVec<EcoString>)>,
 }
 
 impl<'s> Lexer<'s> {
-    /// Create a new lexer with the given mode.
-    pub fn new(text: &'s str, mode: SyntaxMode) -> Self {
-        Self { s: Scanner::new(text), mode, error: None }
+    /// Create a new lexer with the given mode and edition.
+    pub fn new(text: &'s str, mode: SyntaxMode, edition: Edition) -> Self {
+        Self { s: Scanner::new(text), mode, edition, error: None }
     }
 
     /// Get the current lexing mode.
@@ -976,6 +978,7 @@ impl Lexer<'_> {
         let prev = self.s.get(0..start);
         if (!prev.ends_with(['.', '@']) || prev.ends_with(".."))
             && let Some(keyword) = keyword(ident)
+            && (self.edition == Edition::Fork || !is_fork_keyword(keyword))
         {
             return keyword;
         }
@@ -1123,6 +1126,12 @@ impl Lexer<'_> {
 
         SyntaxKind::Str
     }
+}
+
+/// Whether a keyword is reserved only in the fork edition.
+#[inline(never)]
+fn is_fork_keyword(kind: SyntaxKind) -> bool {
+    matches!(kind, SyntaxKind::Revoke | SyntaxKind::Match | SyntaxKind::Is)
 }
 
 /// Try to parse an identifier into a keyword.

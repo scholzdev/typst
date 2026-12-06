@@ -2588,7 +2588,7 @@ impl IndexMut<Marker> for Parser<'_> {
 impl<'s> Parser<'s> {
     /// Create a new parser starting from the given text offset and syntax mode.
     fn new(text: &'s str, offset: usize, mode: SyntaxMode, edition: Edition) -> Self {
-        let mut lexer = Lexer::new(text, mode);
+        let mut lexer = Lexer::new(text, mode, edition);
         lexer.jump(offset);
         let nl_mode = AtNewline::Continue;
         let mut nodes = vec![];

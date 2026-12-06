@@ -35,13 +35,13 @@
 #let f(x, y: none) -> int = y ?? x
 #test(f(1), 1)
 #test(f(1, y: 2), 2)
-#test(match 3 { n if n > 2 => "big", _ => "small" }, "big")
 #test(try { panic("no") } catch e { "caught" }, "caught")
 
 --- edition-typst-is-in-declaration eval ---
 // @edition typst
-// Error: 10-16 `is` cannot declare a type
-// Hint: 10-16 only the fork edition can declare types, as in `x: int`
+// `is` is not a keyword here, so a parameter cannot be followed by it.
+// Error: 9 expected comma
+// Error: 12 expected comma
 #let f(x is int) = x
 
 --- edition-typst-let-declared-type eval ---
@@ -64,3 +64,18 @@
 // Error: 4-8 the argument `x` is positional
 // Hint: 4-8 try removing `x:`
 #h(x: 1)
+
+--- edition-typst-fork-words-are-identifiers eval ---
+// @edition typst
+// `match`, `revoke` and `is` are keywords only in the fork edition.
+#let match = 1
+#test(match, 1)
+// Warning: 6-8 `is` will likely become a keyword in future versions and will not be allowed as an identifier
+// Hint: 6-8 rename this variable to avoid future errors
+// Hint: 6-8 try `is_` instead
+#let is(x) = x
+#test(is(1), 1)
+#let f(revoke) = revoke
+#test(f(2), 2)
+#let dict = (match: 3, is: 4, revoke: 5)
+#test(dict.match + dict.is + dict.revoke, 12)

@@ -296,6 +296,7 @@ The colon has a different meaning in upstream Typst, where the parameter `{x: 1}
 
 - In the `typst` edition, a parameter `x: d` is named and has the default `d`. Parameters cannot declare types and `{let}` bindings cannot either. A positional parameter of a function only takes positional arguments.
 - In the `fork` edition, a parameter `x: T` declares the type `T` and is named, `_ x: T` is positional, and `x = d` gives the default `d`, as described above. A call can pass a positional parameter by name, as in `{f(x: 1)}`.
+- The words `{match}`, `{revoke}` and `{is}` are keywords only in the `fork` edition. In the `typst` edition they are ordinary identifiers, so `{let match = 1}` works, and `{match x { .. }}`, `{revoke sel}` and `{x is T}` are not available.
 
 Files in @reference:scripting:packages[packages] use the `typst` edition, so that published packages keep working. All other files use the `fork` edition. A comment in the first line of a file overrides this: `// @edition typst` or `// @edition fork`. Everything else means the same in both editions.
 
