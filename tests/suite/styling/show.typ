@@ -103,7 +103,7 @@ Hey
 = #heading
 
 --- show-bad-replacement-type eval ---
-// Error: 16-20 expected content or function, found integer
+// Error: 16-20 expected content, function, or styles, found integer
 #show heading: 1234
 = Heading
 
@@ -112,6 +112,7 @@ Hey
 #show red: []
 
 --- show-selector-in-expression eval ---
+// @edition typst
 // Error: 7-25 show is only allowed directly in code and content blocks
 #(1 + show heading: none)
 
@@ -142,6 +143,7 @@ Forest
 Ignored
 
 --- show-bare-in-expression eval ---
+// @edition typst
 // Error: 4-19 show is only allowed directly in code and content blocks
 #((show: body => 2) * body)
 
