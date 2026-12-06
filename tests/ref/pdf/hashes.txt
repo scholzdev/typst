@@ -1940,7 +1940,7 @@ f131a01dd84b65fd2301a43c86fee564 raw-highlight-rust
 23add863e53497bd2230e786b580384e raw-highlight-typ
 7f48c0c3c2ece6dda0df5502d36733de raw-highlight-typ-invalid-ints
 96e11d80942d59bf21684013a27fb8a2 raw-highlight-typc
-e687f002b2e4f31720adc775a41448a1 raw-highlight-typm
+521e65d46d990e30db00e00aabd9035d raw-highlight-typm
 2cf6fc58dc9ba98a36c96d49736edafb raw-highlight-typm-idents
 6d848078ee270c5284e60bc8dc0a7ef9 raw-inline-multiline
 15335066d48bdf50bd786dde8656abc6 raw-line
