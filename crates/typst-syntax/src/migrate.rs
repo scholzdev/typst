@@ -61,6 +61,7 @@ pub fn migrate(text: &str, annotate: bool) -> Result<Migration, MigrateError> {
             declarations,
             allows,
             notes: vec![],
+            warnings: vec![],
         });
     }
 
@@ -93,11 +94,23 @@ pub fn migrate(text: &str, annotate: bool) -> Result<Migration, MigrateError> {
         edits.push((0..0, format!("{annotation}\n")));
     }
 
-    let migrated = apply(text, edits);
+    let migrated = apply(text, edits.clone());
     let check = parse_edition(&migrated, Edition::Fork);
-    if let Some(error) = first_error(&LinkedNode::new(&check)) {
+    if let Some(mut error) = first_error(&LinkedNode::new(&check)) {
+        // Report the position in the original text.
+        if let MigrateError::Syntax { offset, .. } = &mut error {
+            *offset = original_offset(&edits, *offset);
+        }
         return Err(MigrateError::Invalid(Box::new(error)));
     }
+    let mut warnings = vec![];
+    meaning_changes(
+        &root,
+        &LinkedNode::new(&check),
+        &migrated,
+        &mut warnings,
+        &mut notes,
+    );
 
     Ok(Migration {
         text: migrated,
@@ -105,7 +118,98 @@ pub fn migrate(text: &str, annotate: bool) -> Result<Migration, MigrateError> {
         declarations,
         allows,
         notes,
+        warnings,
     })
+}
+
+/// Maps an offset in the text after `edits` to the original text.
+fn original_offset(edits: &[(Range<usize>, String)], offset: usize) -> usize {
+    let mut edits = edits.to_vec();
+    edits.sort_by_key(|(range, _)| range.start);
+    let mut shift = 0_isize;
+    for (range, replacement) in edits {
+        let start = (range.start as isize + shift) as usize;
+        if offset < start {
+            break;
+        }
+        if offset < start + replacement.len() {
+            return range.start;
+        }
+        shift += replacement.len() as isize - range.len() as isize;
+    }
+    (offset as isize - shift) as usize
+}
+
+/// Finds meaning changes that the rewrite cannot fix: equations whose
+/// attachments parse differently in the `fork` edition, and the `math.var`
+/// wrapping of letters. Math is not rewritten, so the equations of both trees
+/// match in order.
+fn meaning_changes(
+    typst: &LinkedNode,
+    fork: &LinkedNode,
+    migrated: &str,
+    warnings: &mut Vec<MigrateNote>,
+    notes: &mut Vec<MigrateNote>,
+) {
+    let (mut old, mut new) = (vec![], vec![]);
+    collect_equations(typst, &mut old);
+    collect_equations(fork, &mut new);
+    let Some(first) = old.first() else { return };
+
+    let hint = Some(
+        "write explicit parentheses to keep the old meaning, like `f_(i(x))`".into(),
+    );
+    let warn = |offset, message: &str| MigrateNote {
+        offset,
+        message: message.into(),
+        hint: hint.clone(),
+    };
+    if old.len() != new.len() {
+        warnings.push(warn(
+            0,
+            "attachments in this file may bind differently in the fork edition",
+        ));
+    } else {
+        for (a, b) in old.iter().zip(&new) {
+            if shape(a) != shape(b) {
+                warnings.push(warn(
+                    a.offset(),
+                    "attachments in this equation bind differently in the fork edition",
+                ));
+            }
+        }
+    }
+
+    // Shortcut: a text search, which may also match unrelated code.
+    const INSPECT: [&str; 5] = [".func()", ".fields()", ".body", "repr(", "math."];
+    if INSPECT.iter().any(|needle| migrated.contains(needle)) {
+        notes.push(MigrateNote {
+            offset: first.offset(),
+            message: "the fork edition wraps single letters in math in `math.var`; \
+                      code that inspects math content may need updating"
+                .into(),
+            hint: None,
+        });
+    }
+}
+
+fn collect_equations<'a>(node: &LinkedNode<'a>, out: &mut Vec<LinkedNode<'a>>) {
+    if node.kind() == SyntaxKind::Equation {
+        out.push(node.clone());
+    }
+    for child in node.children() {
+        collect_equations(&child, out);
+    }
+}
+
+/// The kinds of a node and its descendants.
+fn shape(node: &LinkedNode) -> String {
+    let mut out = format!("{:?}(", node.kind());
+    for child in node.children() {
+        out.push_str(&shape(&child));
+    }
+    out.push(')');
+    out
 }
 
 /// Whether a file without an edition annotation is already written for the
@@ -161,9 +265,11 @@ pub struct Migration {
     pub allows: usize,
     /// The parameters that were left alone because their default is a type.
     pub notes: Vec<MigrateNote>,
+    /// Meaning changes in the `fork` edition that were not rewritten.
+    pub warnings: Vec<MigrateNote>,
 }
 
-/// A parameter that [`migrate`] left alone, because `x: T` reads as a typed
+/// A note or warning about the original text. For a note, it is a parameter that [`migrate`] left alone, because `x: T` reads as a typed
 /// parameter of the `fork` edition. In the `typst` edition, it would be a
 /// named parameter with a type as its default.
 #[derive(Debug, Clone, Eq, PartialEq)]
@@ -172,6 +278,8 @@ pub struct MigrateNote {
     pub offset: usize,
     /// What was left alone and how to rewrite it if it is a default.
     pub message: EcoString,
+    /// How to keep the old meaning, if there is a way.
+    pub hint: Option<EcoString>,
 }
 
 /// Why a file could not be migrated.
@@ -221,7 +329,7 @@ fn collect_defaults(
                 named.name().as_str(),
                 source(colon.range().end..node.range().end),
             );
-            notes.push(MigrateNote { offset: node.offset(), message });
+            notes.push(MigrateNote { offset: node.offset(), message, hint: None });
         } else {
             let range = colon.range();
             let spaced_before = text[..range.start].ends_with(char::is_whitespace);
@@ -395,7 +503,11 @@ fn first_error(node: &LinkedNode) -> Option<MigrateError> {
         return None;
     }
     if node.kind().is_error() {
-        let message = node.get().errors_and_warnings().0.into_iter().next()?.message;
+        let error = node.get().errors_and_warnings().0.into_iter().next()?;
+        let mut message = error.message;
+        if let Some(hint) = error.hints.first() {
+            message = eco_format!("{message}; {}", hint.v);
+        }
         return Some(MigrateError::Syntax { offset: node.offset(), message });
     }
     node.children().find_map(|child| first_error(&child))
@@ -490,6 +602,30 @@ mod tests {
     }
 
     #[test]
+    fn test_migrate_warnings() {
+        let warnings = |text| migrate(text, false).unwrap().warnings;
+        assert_eq!(warnings("$x^2 + f(x)$").len(), 0);
+        assert_eq!(warnings("$x^2 + f(x)$ $f_i(x)$ $f'(x)$ $a_b$").len(), 2);
+        assert_eq!(warnings("a $f_i(x)$")[0].offset, 2);
+        assert!(warnings("a $f_i(x)$")[0].hint.is_some());
+        let notes = |text| migrate(text, false).unwrap().notes;
+        assert_eq!(notes("$x$ #repr(1)").len(), 1);
+        assert_eq!(notes("$x$").len(), 0);
+        assert_eq!(notes("#repr(1)").len(), 0);
+    }
+
+    #[test]
+    fn test_migrate_keyword_hint() {
+        let Err(MigrateError::Invalid(error)) = migrate("// hi\n#let match = 1", false)
+        else {
+            panic!("expected an error");
+        };
+        let MigrateError::Syntax { offset, message } = *error else { panic!() };
+        assert_eq!(offset, 11);
+        assert!(message.contains("try `match_` instead"), "{message}");
+    }
+
+    #[test]
     fn test_migrate_already_fork() {
         // Only parses in the `fork` edition.
         test("#let f(x = 1) = x", false, "#let f(x = 1) = x", 0);
@@ -528,6 +664,7 @@ mod tests {
                 message: "`x: int | float` reads as a type, so it was left as a \
                           typed parameter; write `x = int | float` if it is a default"
                     .into(),
+                hint: None,
             }]
         );
     }

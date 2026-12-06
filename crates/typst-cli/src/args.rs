@@ -405,6 +405,10 @@ pub struct FmtCommand {
 /// `x: int | none`, `x: "a" | "b"`, or `x: p` for a `type` or `enum` `p` in
 /// the same file, stays a typed parameter, with a note in case it is meant as
 /// a default. Annotate a file with `// @edition fork` to skip it entirely.
+///
+/// The command warns about equations whose attachments bind differently in
+/// the `fork` edition, notes the `math.var` wrapping of letters in math, and
+/// refuses files that use `match`, `revoke` or `is` as identifiers.
 #[derive(Debug, Clone, Parser)]
 pub struct MigrateCommand {
     /// Files or directories to migrate. Directories are searched recursively

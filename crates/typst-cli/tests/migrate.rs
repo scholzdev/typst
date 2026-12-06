@@ -146,3 +146,38 @@ fn read(path: &Path) -> String {
 fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
+
+#[test]
+fn test_migrate_warnings() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = "#let f(x: 1) = x\n$x^2 + f(x)$\n$f_i(x)$\n#repr($x$)\n";
+    let file = write(dir.path(), "main.typ", text);
+
+    let output = typst().arg("migrate").arg(&file).output().unwrap();
+    assert!(output.status.success(), "{}", stderr(&output));
+    let stderr = stderr(&output);
+    assert!(
+        stderr.contains("main.typ:3:1: warning: attachments in this equation"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("main.typ:2:1: warning"), "{stderr}");
+    assert!(stderr.contains("hint: write explicit parentheses"), "{stderr}");
+    assert!(
+        stderr.contains("main.typ:2:1: note: the fork edition wraps single letters"),
+        "{stderr}"
+    );
+    assert!(read(&file).starts_with("#let f(x = 1) = x\n"));
+}
+
+#[test]
+fn test_migrate_keyword() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = write(dir.path(), "main.typ", "#let a = 1\n#let match = 1\n");
+
+    let output = typst().arg("migrate").arg(&file).output().unwrap();
+    assert!(!output.status.success());
+    let stderr = stderr(&output);
+    assert!(stderr.contains("main.typ:2:6:"), "{stderr}");
+    assert!(stderr.contains("try `match_` instead"), "{stderr}");
+    assert_eq!(read(&file), "#let a = 1\n#let match = 1\n");
+}

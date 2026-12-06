@@ -57,10 +57,24 @@ fn migrate_file(command: &MigrateCommand, path: &Path) -> StrResult<bool> {
         MigrateError::Syntax { offset, message } => {
             eco_format!("{}: {message}, so it was not migrated", position(offset))
         }
-        err => eco_format!("{name}: {err}, so it was not migrated"),
+        MigrateError::Invalid(inner) => match *inner {
+            MigrateError::Syntax { offset, message } => {
+                eco_format!("{}: {message}, so it was not migrated", position(offset))
+            }
+            inner => eco_format!("{name}: {inner}, so it was not migrated"),
+        },
+        err @ MigrateError::UnknownEdition(_) => {
+            eco_format!("{name}: {err}, so it was not migrated")
+        }
     })?;
     for note in &migration.notes {
         eprintln!("{}: note: {}", position(note.offset), note.message);
+    }
+    for warning in &migration.warnings {
+        eprintln!("{}: warning: {}", position(warning.offset), warning.message);
+        if let Some(hint) = &warning.hint {
+            eprintln!("  = hint: {hint}");
+        }
     }
 
     if migration.text == text {
