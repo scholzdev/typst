@@ -18,8 +18,9 @@ use typst_library::layout::{
 use typst_library::model::{JustificationLimits, ParElem};
 use typst_library::text::{
     FontFamily, FontInstance, FontStyle, FontSynthesis, FontVariant, FontVariations,
-    FontWeight, Glyph, Lang, Region, ShiftSettings, StandardAxes, TextEdgeBounds,
-    TextElem, TextItem, families, features, is_default_ignorable, language, variant,
+    FontWeight, Glyph, Lang, Region, ShiftSettings, Smallcaps, StandardAxes,
+    TextEdgeBounds, TextElem, TextItem, families, features, is_default_ignorable,
+    language, variant,
 };
 use typst_library::visualize::{FixedStroke, LineJoin, Paint};
 use typst_utils::{Numeric, SliceExt};
@@ -1142,9 +1143,23 @@ fn shape_segment<'a>(
         return;
     };
 
+    // Synthesize small capitals if the font can't provide them.
+    let synthetic_sc = ctx
+        .styles
+        .get(TextElem::smallcaps)
+        .filter(|_| ctx.styles.get(TextElem::synthesis).small_caps)
+        .filter(|&sc| lacks_smallcaps(text, &font, sc));
+
     // Fill the buffer with our text.
     let mut buffer = UnicodeBuffer::new();
-    buffer.push_str(text);
+    if synthetic_sc.is_some() {
+        // Shape the capitals, but keep the clusters at the original text.
+        for (i, c) in text.char_indices() {
+            buffer.add(to_small_cap_source(c), i as u32);
+        }
+    } else {
+        buffer.push_str(text);
+    }
     buffer.set_language(language(ctx.styles));
     if let Some(script) = ctx.styles.get(TextElem::script).custom().and_then(|script| {
         rustybuzz::Script::from_iso15924_tag(Tag::from_bytes(script.as_bytes()))
@@ -1176,6 +1191,17 @@ fn shape_segment<'a>(
         ctx.features.push(feat);
     }
 
+    // The real features would only get in the way of the synthesis.
+    let real_features = synthetic_sc.map(|_| {
+        let all = std::mem::take(&mut ctx.features);
+        ctx.features = all
+            .iter()
+            .filter(|f| f.tag != SMCP && f.tag != C2SC)
+            .copied()
+            .collect();
+        all
+    });
+
     // Prepare the shape plan. This plan depends on direction, script, language,
     // and features, but is independent from the text and can thus be memoized.
     let plan = create_shape_plan(
@@ -1186,6 +1212,9 @@ fn shape_segment<'a>(
         &ctx.features,
     );
 
+    if let Some(all) = real_features {
+        ctx.features = all;
+    }
     if has_shift_feature {
         ctx.features.pop();
     }
@@ -1263,7 +1292,11 @@ fn shape_segment<'a>(
                 x_advance,
                 x_offset: font.to_em(pos[i].x_offset) + script_compensation,
                 y_offset: font.to_em(pos[i].y_offset) + script_shift,
-                size: scale.at(ctx.size),
+                size: if synthetic_sc.is_some_and(|sc| is_small_cap(c, sc)) {
+                    Em::new(scale.get() * SYNTHETIC_SMALLCAPS_SCALE).at(ctx.size)
+                } else {
+                    scale.at(ctx.size)
+                },
                 adjustability: Adjustability::default(),
                 range: start..end,
                 safe_to_break: !info.unsafe_to_break(),
@@ -1323,6 +1356,47 @@ fn shape_segment<'a>(
     }
 
     ctx.used.pop();
+}
+
+const SMCP: Tag = Tag::from_bytes(b"smcp");
+const C2SC: Tag = Tag::from_bytes(b"c2sc");
+
+/// The size of synthesized small capitals relative to the text size.
+const SYNTHETIC_SMALLCAPS_SCALE: f64 = 0.7;
+
+/// The capital letter that stands in for the character in synthesized small
+/// capitals. Only single-character case mappings are applied, so `ß` stays.
+fn to_small_cap_source(c: char) -> char {
+    let mut upper = c.to_uppercase();
+    match (upper.next(), upper.next()) {
+        (Some(u), None) => u,
+        _ => c,
+    }
+}
+
+/// Whether the character is shown as a small capital.
+fn is_small_cap(c: char, sc: Smallcaps) -> bool {
+    to_small_cap_source(c) != c || (sc == Smallcaps::All && c.is_uppercase())
+}
+
+/// Whether the font's `smcp` (and for `all`, `c2sc`) feature does not cover
+/// all the letters in the text that should become small capitals.
+fn lacks_smallcaps(text: &str, font: &FontInstance, sc: Smallcaps) -> bool {
+    let covers = |tag: Tag, c: char| {
+        let Some(gsub) = font.rusty().tables().gsub else { return false };
+        let Some(feature) = gsub.features.find(tag) else { return false };
+        let Some(i) = font.rusty().glyph_index(c) else { return true };
+        feature
+            .lookup_indices
+            .into_iter()
+            .filter_map(|i| gsub.lookups.get(i))
+            .flat_map(|lookup| lookup.subtables.into_iter::<SubstitutionSubtable>())
+            .any(|subtable| subtable.coverage().contains(i))
+    };
+    text.chars().any(|c| {
+        (to_small_cap_source(c) != c && !covers(SMCP, c))
+            || (sc == Smallcaps::All && c.is_uppercase() && !covers(C2SC, c))
+    })
 }
 
 /// Returns a `(script_shift, script_compensation, scale, feature)` quadruplet

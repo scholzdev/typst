@@ -6,8 +6,12 @@
 #context test(text.synthesis, none)
 
 --- text-synthesis-invalid eval ---
-// Error: 22-37 expected "weight" or "style"
-#set text(synthesis: ("small-caps",))
+// Error: 22-32 expected "weight", "style", or "small-caps"
+#set text(synthesis: ("bogus",))
+
+--- text-synthesis-small-caps paged empty ---
+#set text(synthesis: ("weight", "small-caps"))
+#context test(text.synthesis, ("weight", "small-caps"))
 
 --- text-synthesis-off paged ---
 // Without synthesis, a single-style font ignores weight and style.

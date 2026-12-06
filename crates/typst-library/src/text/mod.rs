@@ -225,8 +225,8 @@ pub struct TextElem {
     pub fallback: bool,
 
     /// Which font properties Typst may synthesize when the selected font
-    /// lacks them. Either `{none}` or an array containing `{"weight"}` and/or
-    /// `{"style"}`.
+    /// lacks them. Either `{none}` or an array containing `{"weight"}`,
+    /// `{"style"}`, and/or `{"small-caps"}`.
     ///
     /// - With `{"weight"}`, text that requests a bold weight (`{600}` or more)
     ///   but is set in a font without such a weight is emboldened by stroking
@@ -234,7 +234,11 @@ pub struct TextElem {
     /// - With `{"style"}`, text that requests an italic or oblique style but is
     ///   set in an upright font is slanted.
     ///
-    /// Synthesized glyphs keep their advance widths, so the text doesn't
+    /// - With `{"small-caps"}`, @smallcaps[small capitals] for text that the
+    ///   font has no small capital glyphs for are made from capital letters
+    ///   scaled down to 70% of the text size.
+    ///
+    /// Synthesized bold and italic glyphs keep their advance widths, so the text doesn't
     /// reflow. This is mostly useful for fonts that come in a single style,
     /// which is common for CJK fonts.
     ///
@@ -1401,6 +1405,8 @@ pub struct FontSynthesis {
     pub weight: bool,
     /// Whether to slant glyphs when an italic or oblique style is requested.
     pub style: bool,
+    /// Whether to synthesize small capitals when the font has none.
+    pub small_caps: bool,
 }
 
 /// A font property that can be synthesized.
@@ -1410,6 +1416,8 @@ enum SynthesizedProperty {
     Weight,
     /// The font style.
     Style,
+    /// Small capitals.
+    SmallCaps,
 }
 
 cast! {
@@ -1422,6 +1430,9 @@ cast! {
         if self.style {
             array.push(SynthesizedProperty::Style.into_value());
         }
+        if self.small_caps {
+            array.push(SynthesizedProperty::SmallCaps.into_value());
+        }
         if array.is_empty() { NoneValue.into_value() } else { array.into_value() }
     },
     _: NoneValue => Self::default(),
@@ -1431,6 +1442,7 @@ cast! {
             match property {
                 SynthesizedProperty::Weight => synthesis.weight = true,
                 SynthesizedProperty::Style => synthesis.style = true,
+                SynthesizedProperty::SmallCaps => synthesis.small_caps = true,
             }
         }
         synthesis

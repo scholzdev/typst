@@ -19,8 +19,10 @@ use crate::foundations::{Content, elem};
 /// #show smallcaps: set text(font: "Latin Modern Roman Caps")
 /// ```
 ///
-/// In the future, this function will support synthesizing smallcaps from normal
-/// letters, but this is not yet implemented.
+/// If a font has no small capitals, you can let Typst synthesize them from
+/// scaled-down capital letters with `{set text(synthesis: ("small-caps",))}`.
+/// Letters whose uppercase form is more than one character, like `ß`, stay as
+/// they are.
 ///
 /// = Smallcaps headings <smallcaps-headings>
 /// You can use a @reference:styling:show-rules[show rule] to apply smallcaps

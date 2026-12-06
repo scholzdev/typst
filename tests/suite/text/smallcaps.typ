@@ -14,3 +14,25 @@
 --- smallcaps-all paged html ---
 #smallcaps(all: false)[Test 012] \
 #smallcaps(all: true)[Test 012]
+
+--- smallcaps-synthesis paged ---
+// Without `smcp`, small capitals are only synthesized when asked for.
+#set text(font: "PT Sans", size: 20pt)
+#smallcaps[Smallcaps Test] \
+#set text(synthesis: ("small-caps",))
+#smallcaps[Smallcaps Test] \
+#smallcaps(all: true)[Smallcaps TEST] \
+#smallcaps[Straße naïve] \
+#text(tracking: 2pt, smallcaps[Spaced out])
+
+--- smallcaps-synthesis-real-feature paged ---
+// A font with `smcp` keeps using it.
+#set text(font: "Libertinus Serif", size: 20pt, synthesis: ("small-caps",))
+#smallcaps[Smallcaps Test] \
+#smallcaps(all: true)[Smallcaps TEST]
+
+--- smallcaps-synthesis-fallback paged ---
+// Synthesis follows the font that is actually used.
+#set text(font: ("PT Sans", "Libertinus Serif"), size: 20pt)
+#set text(synthesis: ("small-caps",))
+#smallcaps[Hello ελληνικά]
