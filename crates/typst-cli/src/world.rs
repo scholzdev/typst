@@ -87,13 +87,16 @@ impl SystemWorld {
             None => Time::system(),
         };
 
+        let files = FileStore::new(SystemFiles::new(input, world_args)?);
+        let root = files.loader().project.path().to_path_buf();
+
         Ok(Self {
             workdir: std::env::current_dir().ok(),
             library: LazyHash::new(library),
-            fonts: LazyLock::new(Box::new(|| {
-                crate::fonts::discover_fonts(&world_args.font)
+            fonts: LazyLock::new(Box::new(move || {
+                crate::fonts::discover_fonts(&world_args.font, Some(&root))
             })),
-            files: FileStore::new(SystemFiles::new(input, world_args)?),
+            files,
             now,
         })
     }

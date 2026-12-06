@@ -1,4 +1,5 @@
 use std::io::Write;
+use std::path::Path;
 
 use codespan_reporting::term;
 use codespan_reporting::term::termcolor::WriteColor;
@@ -6,11 +7,12 @@ use typst_kit::fonts::FontStore;
 use typst_kit::fonts::remote::{FontRegistry, RemoteFonts};
 
 use crate::args::RemoteFontArgs;
+use crate::font_lock;
 use crate::terminal;
 
 /// Adds the catalog's families that are not installed, if downloads are
 /// enabled.
-pub fn extend(fonts: &mut FontStore, args: &RemoteFontArgs) {
+pub fn extend(fonts: &mut FontStore, args: &RemoteFontArgs, root: Option<&Path>) {
     if !args.download_fonts {
         return;
     }
@@ -21,8 +23,11 @@ pub fn extend(fonts: &mut FontStore, args: &RemoteFontArgs) {
         .map(FontRegistry::mirror)
         .unwrap_or_default();
     let cache = args.font_cache_path.clone().or_else(RemoteFonts::system_cache);
-    let remote = RemoteFonts::new(crate::download::downloader(), registry, cache)
+    let mut remote = RemoteFonts::new(crate::download::downloader(), registry, cache)
         .with_warnings(print_warning);
+    if let Some(root) = root {
+        remote = remote.with_inspector(font_lock::inspector(root, args, print_warning));
+    }
 
     let catalog = match remote.catalog() {
         Ok(catalog) => catalog,

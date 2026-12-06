@@ -167,12 +167,16 @@ impl Display for FontDownload {
 /// Provides fonts from a [`FontRegistry`], caching downloads on disk.
 pub struct RemoteFonts(Shared);
 
+/// Decides whether a downloaded font file is accepted.
+type Inspector = Box<dyn Fn(&FontDownload, &[u8]) -> bool + Send + Sync>;
+
 /// State shared by all fonts of a catalog.
 struct Shared {
     downloader: Box<dyn Downloader>,
     registry: FontRegistry,
     cache: Option<PathBuf>,
     warn: Box<dyn Fn(&str) + Send + Sync>,
+    inspect: Inspector,
 }
 
 impl RemoteFonts {
@@ -188,7 +192,22 @@ impl RemoteFonts {
             registry,
             cache,
             warn: Box::new(|_| {}),
+            inspect: Box::new(|_, _| true),
         })
+    }
+
+    /// Calls the given function with the bytes of every font file that is
+    /// downloaded or read from the cache.
+    ///
+    /// If it returns `false`, the file is rejected and the font does not load.
+    /// The function is responsible for reporting why. This is how callers
+    /// can verify files against hashes.
+    pub fn with_inspector(
+        mut self,
+        inspect: impl Fn(&FontDownload, &[u8]) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        self.0.inspect = Box::new(inspect);
+        self
     }
 
     /// Reports problems that are not fatal, such as a failed font download, to
@@ -478,6 +497,9 @@ impl RemoteFamily {
                         return None;
                     }
                 };
+                if !(self.shared.inspect)(&key, &data) {
+                    return None;
+                }
                 let font = Font::new(Bytes::new(data), 0);
                 if font.is_none() {
                     self.warn(&format!("failed to parse {filename}"));

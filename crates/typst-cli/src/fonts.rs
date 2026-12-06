@@ -12,7 +12,7 @@ use crate::args::{FontArgs, FontsCommand};
 
 /// Execute a font listing command.
 pub fn fonts(command: &FontsCommand) {
-    let fonts = discover_fonts(&command.font);
+    let fonts = discover_fonts(&command.font, None);
 
     for (family, indices) in fonts.book().families() {
         println!("{family}");
@@ -40,8 +40,10 @@ pub fn fonts(command: &FontsCommand) {
 }
 
 /// Discovers the fonts as specified by the CLI flags.
+///
+/// Downloaded fonts are checked against `fonts.lock` in `root`, if given.
 #[typst_macros::time(name = "discover fonts")]
-pub fn discover_fonts(args: &FontArgs) -> FontStore {
+pub fn discover_fonts(args: &FontArgs, root: Option<&Path>) -> FontStore {
     let mut fonts = FontStore::new();
 
     if !args.ignore_system_fonts {
@@ -57,7 +59,7 @@ pub fn discover_fonts(args: &FontArgs) -> FontStore {
         fonts.extend(fonts::scan(path));
     }
 
-    crate::remote_fonts::extend(&mut fonts, &args.remote);
+    crate::remote_fonts::extend(&mut fonts, &args.remote, root);
 
     fonts
 }

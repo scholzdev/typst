@@ -337,6 +337,7 @@ pub fn compile_once(
     }
 
     let Warned { output, mut warnings } = compile_and_export(world, config);
+    crate::font_lock::check()?;
 
     // Add static warnings (for deprecated CLI flags and such).
     for warning in &config.warnings {

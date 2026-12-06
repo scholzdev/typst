@@ -794,6 +794,21 @@ pub struct RemoteFontArgs {
     /// location.
     #[arg(long, env = "TYPST_FONT_CACHE_PATH", value_name = "DIR")]
     pub font_cache_path: Option<PathBuf>,
+
+    /// Records the hashes of downloaded fonts in `fonts.lock` in the project
+    /// root.
+    ///
+    /// If `fonts.lock` exists, later compilations verify every downloaded or
+    /// cached font file against it and fail on a mismatch. Fonts missing from
+    /// the lock only produce a warning. This flag adds missing fonts to the
+    /// lock but never changes existing hashes. Only used with
+    /// `--download-fonts`.
+    #[arg(long)]
+    pub lock_fonts: bool,
+
+    /// Like `--lock-fonts`, but also replaces hashes that no longer match.
+    #[arg(long)]
+    pub update_fonts_lock: bool,
 }
 
 /// Arguments for the HTTP server.

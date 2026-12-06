@@ -409,6 +409,66 @@ fn test_compile_download_fonts() {
 }
 
 #[test]
+fn test_fonts_lock() {
+    let project = tempfs();
+    let mirror = font_mirror();
+    let hello = project.write("hello.typ", "#set text(font: \"Mirrored Font\")\nHello");
+    let compile = || {
+        let mut command = exec();
+        command
+            .arg("compile")
+            .arg("--ignore-system-fonts")
+            .arg("--ignore-embedded-fonts")
+            .arg("--download-fonts")
+            .arg("--font-mirror")
+            .arg(mirror.path())
+            .arg(&hello);
+        command
+    };
+
+    // Without a lock, nothing is written.
+    compile().must_succeed();
+    assert!(!project.resolve("fonts.lock").exists());
+
+    // An existing lock that does not list the font only warns.
+    project.write("fonts.lock", "");
+    let output = compile().must_succeed();
+    output.stderr.must_contain("fonts.lock does not list font file");
+    project.read("fonts.lock").must_be_empty();
+    std::fs::remove_file(project.resolve("fonts.lock")).unwrap();
+
+    // `--lock-fonts` writes the lock.
+    compile().arg("--lock-fonts").must_succeed();
+    let lock = project.read("fonts.lock");
+    lock.must_contain("family = \"Mirrored Font\"")
+        .must_contain("file = \"Mirrored.ttf\"")
+        .must_contain("sha256 = ");
+
+    // The lock is verified silently.
+    let output = compile().must_succeed();
+    output.stderr.must_not_contain("warning");
+    project.read("hello.pdf").must_contain("/FontDescriptor");
+
+    // A changed font is an error.
+    let other = typst_dev_assets::fonts().nth(1).unwrap();
+    mirror.write("ofl/mirroredfont/Mirrored.ttf", other);
+    let output = compile().must_fail();
+    output
+        .stderr
+        .must_contain("does not match fonts.lock")
+        .must_contain("expected sha256")
+        .must_contain("hint: run with `--update-fonts-lock`");
+    // `--lock-fonts` never changes existing hashes.
+    compile().arg("--lock-fonts").must_fail();
+    assert_eq!(project.read("fonts.lock").0, lock.0);
+
+    // `--update-fonts-lock` rewrites it.
+    compile().arg("--update-fonts-lock").must_succeed();
+    assert_ne!(project.read("fonts.lock").0, lock.0);
+    compile().must_succeed();
+}
+
+#[test]
 fn test_fonts_download_fonts() {
     let mirror = font_mirror();
     let fonts = tempfs();

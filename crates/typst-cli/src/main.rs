@@ -9,6 +9,7 @@ mod download;
 mod epub;
 mod eval;
 mod fmt;
+mod font_lock;
 mod fonts;
 mod greet;
 mod info;
@@ -66,7 +67,7 @@ fn main() -> ExitCode {
     // https://stackoverflow.com/questions/65755853/simple-word-count-rust-program-outputs-valid-stdout-but-panicks-when-piped-to-he/65760807
     sigpipe::reset();
 
-    let res = dispatch();
+    let res = dispatch().and_then(|()| font_lock::check());
 
     if let Err(msg) = res {
         set_failed();

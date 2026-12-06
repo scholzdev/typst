@@ -159,7 +159,11 @@ pub struct TextElem {
     ///   Google Fonts repository, and are cached so that later compilations
     ///   also work offline. Installed fonts take precedence, and font fallback
     ///   never triggers a download. `--font-mirror` replaces the default
-    ///   sources with a URL or a local directory.
+    ///   sources with a URL or a local directory. To pin the downloaded files,
+    ///   compile once with `--lock-fonts`. This writes their SHA-256 hashes to
+    ///   a `fonts.lock` file in the project root, and later compilations fail
+    ///   if a font file no longer matches. `--update-fonts-lock` accepts
+    ///   changed files.
     ///
     /// ```example
     /// #set text(font: "PT Sans")
