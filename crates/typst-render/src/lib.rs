@@ -318,3 +318,43 @@ fn render_field(
 ) -> SourceResult<()> {
     render_frame(canvas, state, &widget.appearance.active_body().normal)
 }
+
+#[cfg(test)]
+mod tests {
+    use typst_library::foundations::{Bytes, Content, Smart};
+    use typst_library::visualize::{ExchangeFormat, Image, RasterImage};
+    use typst_syntax::Span;
+
+    use super::*;
+
+    /// A 1x1 PNG with a valid header whose pixel data is cut off, so that it
+    /// loads but fails to decode when its pixels are needed.
+    const TRUNCATED_PNG: &[u8] = &[
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0,
+        0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 10, 73, 68, 65, 84, 120, 156, 99,
+        0, 1, 0, 0, 5, 0, 1,
+    ];
+
+    #[test]
+    fn test_render_reports_undecodable_image() {
+        let image = RasterImage::plain(Bytes::new(TRUNCATED_PNG), ExchangeFormat::Png)
+            .expect("the header is valid");
+        let size = Size::splat(Abs::pt(10.0));
+        let mut frame = Frame::hard(size);
+        frame.push(
+            Point::zero(),
+            FrameItem::Image(Image::plain(image), size, Span::detached()),
+        );
+        let page = Page {
+            frame,
+            bleed: Sides::default(),
+            fill: Smart::Custom(None::<Paint>),
+            numbering: None,
+            supplement: Content::empty(),
+            number: 1,
+        };
+        let opts = RenderOptions::default().resolve(&PngFormatOptions::default());
+        let errors = render(&page, &opts).expect_err("the image cannot be decoded");
+        assert!(errors[0].message.contains("decode"), "{}", errors[0].message);
+    }
+}
