@@ -201,7 +201,8 @@ $ "Gewinn" = sum_i x_i $   // "Gewinn" kommt aus NCM Math, nicht aus Libertinus 
   `covers` die MATH-Konstanten liefert. Laurenz (2025-08-13) findet sowohl „erste Schrift ohne covers“ als
   auch „erste MATH-Schrift“ „slightly random“. Unentschieden.
 - Gewicht: typst/typst#5385. Laurenz schlägt vor, das Gewicht 450 der Gleichung als Delta statt absolut
-  zu setzen. mkorje nennt ein Gegenbeispiel. Laurenz: „Both are kinda bad then.“ Offen. Verwandt:
+  zu setzen. mkorje nennt ein Gegenbeispiel. Laurenz: „Both are kinda bad then.“ **Entschieden im Fork:**
+  `auto` bleibt Textgewicht + 50, eine Zahl bleibt absolut. Es ist nichts zu bauen. Verwandt:
   typst/typst#1155 (Laurenz/mkorje: bei fettem Umfeld ist fette Math eher gewollt).
 - typst/typst#8732: CJK-Fallback in Math und Raw zuerst auf die Textschrift (kein Math-Label, aber
   dasselbe Thema).
@@ -248,8 +249,7 @@ würde jedes Referenzbild mit Text in Math ändern. **Empfehlung: warten.** #724
 - Falls #7855 2027 noch Draft ist: will der Fork eine Opt-in-Variante (z. B. als Set-Regel), die
   standardmäßig aus ist und Leitlinie 1 deshalb nicht verletzt? Dafür müsste man klären, ob sich die
   Semantik von `math.var` sauber opt-in machen lässt.
-- #5385: absolut oder Delta? Hier gibt es keine richtige Antwort, nur eine Abwägung. Upstream ist
-  unentschieden.
+- ~~#5385: absolut oder Delta?~~ Entschieden: `auto` = Textgewicht + 50, Zahl = absolut. Nichts zu bauen.
 
 ---
 

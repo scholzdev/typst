@@ -204,6 +204,9 @@ pflegen. Empfehlung: **warten**.
 5. Tests: veraPDF kennt kein PDF/X. Prüfung über einen externen Preflight (z. B. Ghostscript
    `-dPDFX` oder kommerzielle Preflights) klären, siehe Offene Fragen.
 
+**Entschieden:** X-1a und X-3 entfallen. X-4 deckt den modernen Druck ab, und ohne Validator wäre ein
+Regelwerk für X-1a/X-3 nicht vertrauenswürdig. Der Plan gilt nur noch für X-4.
+
 **Aufwand:** L (X-4) bis XL (X-1a/X-3 mit sauberer Fehlerführung für Bilder und Transparenz).
 Größter Brocken ist das Regelwerk in krilla, nicht der Typst-Teil.
 
@@ -217,7 +220,7 @@ und additiv (Enum-Varianten, eine Option).
   vertrauenswürdig.
 - Wer liefert das CMYK-Profil? Draft: Pflicht-Option des Nutzers, kein eingebettetes FOGRA-Profil
   (Lizenzfrage offen).
-- Lohnt X-1a überhaupt, oder reicht X-4 plus Doku für Druckereien, die X-1a verlangen?
+- ~~Lohnt X-1a überhaupt?~~ Nein: X-4 plus Doku für Druckereien, die X-1a verlangen.
 
 ---
 
@@ -656,6 +659,9 @@ der schwierige Teil.
 **Offene Fragen**
 - Shared GitHub-Runner sind laut. Eigener Runner (Self-hosted) oder nur Instruktionszahlen in CI?
 - Soll der Generator-Korpus auch als Regressionstest für Konvergenz-Warnungen dienen?
+
+**Parallel `array.map`:** Gemessen (Benchmark-Fall 2d95e2e1e) und langsamer als seriell, weil die
+Closures zu klein sind. Zurückgestellt.
 
 ---
 

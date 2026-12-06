@@ -205,6 +205,8 @@ einzige zeilenabhängige Form (`inline/collect.rs:183-184` fügt ein negatives `
    von Zeile 1 zu vergrößern.
 6. Absatz mit weniger als n Zeilen: Initial ragt heraus, Folgeabsatz kollidiert. v1: Warnung,
    kein Umfließen über Absatzgrenzen. Das wäre ein Fall für R2.
+   **Erledigt:** R2 ist im Fork umgesetzt (0bd79411e): Der Flow hält den Inhalt unter einem Initial
+   frei, die Warnung entfällt.
 
 Betroffene Crates: `typst-layout/src/inline`, `typst-library/src/text`.
 
@@ -576,6 +578,7 @@ machen den Rest aus.
 später Marks einführt, droht eine API-Kollision mit `marks`. Dann migrieren.
 
 **Offene Fragen**
+- Entschieden: Marks bleiben ein Dict an `line` und `curve`, ein eigener Typ entfällt.
 - Name `marks` (wie fletcher) oder `tip`/`toe`? Ein globales `arrow`-Element vermeiden, weil
   `arrow` in Math ein Symbol bzw. Akzent ist (`typst-library/src/math/accent.rs:29`).
 - Sollen Marks dem Dash-Muster folgen? Nein, Spitzen werden immer voll gezeichnet.
