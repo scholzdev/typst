@@ -1,7 +1,7 @@
 use ecow::{EcoString, eco_format};
 use typst::foundations::{
-    CastInfo, ClosureNode, Func, ParamInfo, Pattern, Repr, Styles, Type, Value,
-    WorldBindingExt,
+    Array, CastInfo, ClosureNode, Dict, Func, ParamInfo, Pattern, Repr, Styles, Type,
+    Value, WorldBindingExt,
 };
 use typst::syntax::ast::AstNode;
 use typst::syntax::{Edition, LinkedNode, Span, ast};
@@ -458,6 +458,8 @@ fn pattern_accepted(pattern: &Pattern, accepted: &mut Vec<Accepted>) {
             _ => accepted.push(Accepted::Type(ty.clone())),
         },
         Pattern::Func(_) => accepted.push(Accepted::Type(Type::of::<Func>())),
+        Pattern::Array(_) => accepted.push(Accepted::Type(Type::of::<Array>())),
+        Pattern::Dict(_) => accepted.push(Accepted::Type(Type::of::<Dict>())),
         Pattern::Selector(_) => {}
         Pattern::Union(alternatives) => {
             for alternative in alternatives {
@@ -488,6 +490,7 @@ fn syntax_accepted(
             accepted.push(Accepted::Value(Value::None));
         }
         Some(ast::Expr::FuncType(_)) => accepted.push(Accepted::Type(Type::of::<Func>())),
+        Some(ast::Expr::GenericType(generic)) => recurse(accepted, generic.base()),
         Some(ast::Expr::Binary(binary)) if binary.op() == ast::BinOp::Union => {
             recurse(accepted, binary.lhs());
             recurse(accepted, binary.rhs());

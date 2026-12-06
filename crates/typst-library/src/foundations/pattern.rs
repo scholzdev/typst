@@ -4,9 +4,9 @@ use ecow::{EcoString, EcoVec, eco_format};
 
 use crate::diag::{HintedStrResult, bail};
 use crate::foundations::{
-    AutoValue, CastInfo, Content, CustomElem, FromValue, Func, IntoValue, NativeType,
-    NoneValue, ParamInfo, Regex, Repr, Selector, Str, StyleChain, Symbol, Type, Value,
-    ops, repr, ty,
+    Array, AutoValue, CastInfo, Content, CustomElem, Dict, FromValue, Func, IntoValue,
+    NativeType, NoneValue, ParamInfo, Regex, Repr, Selector, Str, StyleChain, Symbol,
+    Type, Value, ops, repr, ty,
 };
 use crate::layout::{Length, Rel};
 
@@ -31,6 +31,10 @@ pub enum Pattern {
     Value(Value),
     /// Matches functions that fit this function type.
     Func(Arc<FuncPattern>),
+    /// Matches arrays whose elements all match this pattern.
+    Array(Arc<Pattern>),
+    /// Matches dictionaries whose values all match this pattern.
+    Dict(Arc<Pattern>),
     /// Matches values any of these alternatives match. Never nested.
     Union(EcoVec<Pattern>),
 }
@@ -147,6 +151,10 @@ impl Pattern {
             Self::Func(ty) => {
                 matches!(value, Value::Func(func) if ty.mismatch(func).is_none())
             }
+            Self::Array(elem) => matches!(value, Value::Array(array)
+                if array.iter().all(|item| elem.test(item, styles))),
+            Self::Dict(elem) => matches!(value, Value::Dict(dict)
+                if dict.iter().all(|(_, item)| elem.test(item, styles))),
             Self::Union(alternatives) => {
                 alternatives.iter().any(|pattern| pattern.test(value, styles))
             }
@@ -175,6 +183,11 @@ impl Pattern {
             }
             (Self::Type(a), Self::Selector(_)) => *a == content,
             (Self::Type(a), Self::Func(_)) => *a == Type::of::<Func>(),
+            (Self::Type(a), Self::Array(_)) => *a == Type::of::<Array>(),
+            (Self::Type(a), Self::Dict(_)) => *a == Type::of::<Dict>(),
+            (Self::Array(a), Self::Array(b)) | (Self::Dict(a), Self::Dict(b)) => {
+                a.covers(b, converting)
+            }
             (Self::Type(a), Self::Value(value)) => {
                 self.test(value, None) || (converting && convert(a, value).is_some())
             }
@@ -216,6 +229,18 @@ impl Pattern {
             }
         }
 
+        let mut container_error = None;
+        for pattern in self.alternatives() {
+            match pattern.cast_elements(&value, styles) {
+                Some(Ok(converted)) => return Ok(converted),
+                Some(Err(error)) => container_error = Some(error),
+                None => {}
+            }
+        }
+        if let (Some(error), false) = (container_error, matches!(self, Self::Union(_))) {
+            return Err(error);
+        }
+
         let mut error = self.cast_info().error(&value);
         if let Value::Func(func) = &value {
             for pattern in self.alternatives() {
@@ -229,6 +254,48 @@ impl Pattern {
         Err(error)
     }
 
+    /// Casts the elements of an array or the values of a dictionary, for an
+    /// array or dictionary pattern and a matching container. The error names
+    /// the first element that does not fit.
+    fn cast_elements(
+        &self,
+        value: &Value,
+        styles: Option<StyleChain>,
+    ) -> Option<HintedStrResult<Value>> {
+        Some(match (self, value) {
+            (Self::Array(elem), Value::Array(array)) => (|| {
+                let mut out = Array::with_capacity(array.len());
+                for (i, item) in array.iter().enumerate() {
+                    match elem.cast(item.clone(), styles) {
+                        Ok(item) => out.push(item),
+                        Err(_) => bail!(
+                            "expected {}, found array containing {} at index {i}",
+                            self.repr(),
+                            item.ty().long_name()
+                        ),
+                    }
+                }
+                Ok(Value::Array(out))
+            })(),
+            (Self::Dict(elem), Value::Dict(dict)) => (|| {
+                let mut out = Dict::new();
+                for (key, item) in dict {
+                    match elem.cast(item.clone(), styles) {
+                        Ok(item) => out.insert(key.clone(), item),
+                        Err(_) => bail!(
+                            "expected {}, found dictionary containing {} at key {}",
+                            self.repr(),
+                            item.ty().long_name(),
+                            key.repr()
+                        ),
+                    }
+                }
+                Ok(Value::Dict(out))
+            })(),
+            _ => return None,
+        })
+    }
+
     /// Describes the pattern for error messages and autocompletion.
     pub fn cast_info(&self) -> CastInfo {
         match self {
@@ -237,7 +304,9 @@ impl Pattern {
                 CastInfo::Value(selector.clone().into_value(), "")
             }
             Self::Value(value) => CastInfo::Value(value.clone(), ""),
-            Self::Func(_) => CastInfo::Value(Value::dynamic(self.clone()), ""),
+            Self::Func(_) | Self::Array(_) | Self::Dict(_) => {
+                CastInfo::Value(Value::dynamic(self.clone()), "")
+            }
             Self::Union(alternatives) => {
                 CastInfo::Union(alternatives.iter().map(Self::cast_info).collect())
             }
@@ -252,6 +321,8 @@ impl Repr for Pattern {
             Self::Selector(selector) => selector.repr(),
             Self::Value(value) => value.repr(),
             Self::Func(ty) => ty.repr(),
+            Self::Array(elem) => eco_format!("array<{}>", elem.repr()),
+            Self::Dict(elem) => eco_format!("dictionary<{}>", elem.repr()),
             Self::Union(alternatives) => {
                 let pieces: Vec<_> = alternatives
                     .iter()

@@ -426,6 +426,11 @@ fn none_operators() {
     );
     check(
         80,
+        "#let f(x:array<person>,y:dictionary<str,array<int?>>)=1\n#(x is array<form.kreis>)",
+        "#let f(x: array<person>, y: dictionary<str, array<int?>>) = 1\n#(x is array<form.kreis>)\n",
+    );
+    check(
+        80,
         "#let x:color?=none\n#type box(fill:color?=none)\n#match v{n is int?=>n,_=>0}",
         "#let x: color? = none\n#type box(fill: color? = none)\n#match v { n is int? => n, _ => 0 }\n",
     );

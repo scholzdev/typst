@@ -277,6 +277,16 @@ impl<'a> PrettyPrinter<'a> {
             Expr::OptionalType(o) => {
                 self.convert_expr(ctx, o.ty()) + self.arena.text("?")
             }
+            Expr::GenericType(g) => {
+                let mut doc = self.convert_expr(ctx, g.base()) + self.arena.text("<");
+                for (i, arg) in g.args().enumerate() {
+                    if i > 0 {
+                        doc += self.arena.text(", ");
+                    }
+                    doc += self.convert_expr(ctx, arg);
+                }
+                doc + self.arena.text(">")
+            }
             Expr::FuncType(ty) => self.convert_func_type(ctx, ty),
             Expr::FieldAccess(fa) => self.convert_field_access(ctx, fa),
             Expr::Accessor(a) => self.convert_verbatim(a),

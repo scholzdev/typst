@@ -180,6 +180,7 @@ impl Eval for ast::Expr<'_> {
             Self::Unary(v) => v.eval(vm),
             Self::Binary(v) => v.eval(vm),
             Self::OptionalType(v) => v.eval(vm),
+            Self::GenericType(v) => v.eval(vm),
             Self::FuncType(v) => v.eval(vm),
             Self::LetBinding(v) => v.eval(vm),
             Self::TypeDef(v) => v.eval(vm),

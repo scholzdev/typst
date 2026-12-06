@@ -271,6 +271,14 @@ fn test_private_binding_outside_main() {
 
 #[test]
 fn test_unused_import() {
+    // Names in the type arguments of a hint are used.
+    assert_eq!(lint("#import \"a.typ\": person\n#let f(x: array<person>) = x\n#f"), []);
+    assert_eq!(
+        lint(
+            "#import \"a.typ\": person\n#let f(x: dictionary<str, array<person>>) = x\n#f"
+        ),
+        []
+    );
     assert_eq!(lint("#import \"a.typ\": b, c\n#c"), [lint_found("unused-import", "b")]);
     assert_eq!(lint("#import \"a.typ\": b as d\n#b"), [lint_found("unused-import", "d")]);
     assert_eq!(lint("#import \"a.typ\""), [lint_found("unused-import", "\"a.typ\"")]);

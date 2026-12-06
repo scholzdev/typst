@@ -125,6 +125,8 @@ af309a99caa5156b73a28be9850df54a closure-path-resolve-in-layout-phase
 ad938013f7e83349fba1ea361db7f246 closure-without-params-non-atomic
 45cf4f621287c76f6b180c1f73669ec2 code-block-basic-syntax
 20f91fdb6bb0e1de8fa9ae719e30aa26 colbreak-weak
+a6a4605c7b1602effb1b0c235d36cd0f collection-hint-label-after-hint
+ec18274795865637579f341f112a78cd collection-hint-label-unaffected
 20bf6746e08f3fc6b69c8b4cb5a48a3d color-cmyk-ops
 6c00964f82a2df6563abf11827f53b68 color-luma
 65e7062d506d1467922a03a7146ee779 color-outside-srgb-gamut

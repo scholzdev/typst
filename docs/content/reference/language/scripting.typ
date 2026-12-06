@@ -685,6 +685,15 @@ In type hints and after `{is}`, a type followed directly by `?` is _optional:_ `
 }
 ```
 
+Type hints can also describe what a collection holds. `{array<T>}` accepts arrays whose elements all match `{T}`, and `{dictionary<V>}` or `{dictionary<str, V>}` accepts dictionaries whose values all match `{V}`. The type of dictionary keys is always `{str}`, so it is optional. The arguments are full type hints, so `{array<int | str>}`, `{array<str?>}`, and `{array<array<int>>}` work. The `<` must directly follow the type, and these forms only exist in type hints and after `{is}`. A mismatch names the element, as in `{expected array<str>, found array containing integer at index 1}`.
+
+```example
+#let total(xs: array<int>) = xs.sum(default: 0)
+#total(xs: (1, 2, 3)) \
+#((a: 1, b: 2) is dictionary<int>) \
+#((1, "a") is array<int>)
+```
+
 Pattern tests combine well with these operators. `{if config?.author is (name: n, ..) [..]}` runs only if every step of the chain is present and the author has a name.
 
 With `typst check --lint`, the `maybe-none` rule warns about a field access, method call, arithmetic operation, or comparison on a value that may be `{none}`: a parameter or variable with an optional type, or the result of an optional access. A use is fine after a check such as `{if x != none}` or `{if x is str}`, inside `{x != none and ..}`, after an early `{return}` for `{none}`, and with `?.` or `??`. A `// @allow maybe-none` comment silences the rule on the next line.

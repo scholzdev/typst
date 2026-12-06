@@ -396,6 +396,8 @@ pub enum SyntaxKind {
     TypeHint,
     /// An optional type, short for a union with `none`: `int?`.
     OptionalType,
+    /// A type with type arguments: `array<int>`, `dictionary<str, int>`.
+    GenericType,
     /// A function type: `(int, str) -> bool`.
     FuncType,
     /// The return type of a function: `-> length`.
@@ -702,6 +704,7 @@ impl SyntaxKind {
             Self::RangePattern => "range pattern",
             Self::TypeHint => "type hint",
             Self::OptionalType => "optional type",
+            Self::GenericType => "generic type",
             Self::FuncType => "function type",
             Self::ReturnType => "return type",
             Self::DestructAssignment => "destructuring assignment expression",
@@ -945,6 +948,7 @@ impl SyntaxKind {
             Self::RangePattern => Known(Code),
             Self::TypeHint => Known(Code),
             Self::OptionalType => Known(Code),
+            Self::GenericType => Known(Code),
             Self::FuncType => Known(Code),
             Self::ReturnType => Known(Code),
             Self::DestructAssignment => Known(Code),

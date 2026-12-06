@@ -1,8 +1,12 @@
+use std::sync::Arc;
+
 use ecow::{EcoVec, eco_format, eco_vec};
 use typst_library::diag::{
     At, HintedStrResult, SourceDiagnostic, SourceResult, bail, error,
 };
-use typst_library::foundations::{IntoValue, NormalBindingGuard, Pattern, Value, ops};
+use typst_library::foundations::{
+    Array, Dict, IntoValue, NormalBindingGuard, Pattern, Str, Type, Value, ops,
+};
 use typst_syntax::Span;
 use typst_syntax::ast::{self, AstNode};
 
@@ -103,6 +107,58 @@ impl Eval for ast::OptionalType<'_> {
     fn eval(self, vm: &mut Vm) -> SourceResult<Self::Output> {
         let ty = self.ty().eval(vm)?;
         ops::union(ty, Value::None).at(self.span())
+    }
+}
+
+impl Eval for ast::GenericType<'_> {
+    type Output = Value;
+
+    fn eval(self, vm: &mut Vm) -> SourceResult<Self::Output> {
+        let base = self.base();
+        let ty = match base.eval(vm)? {
+            Value::Type(ty) => ty,
+            _ => bail!(base.span(), "only array and dictionary take type arguments"),
+        };
+
+        let mut args = vec![];
+        for arg in self.args() {
+            let value = arg.eval(vm)?;
+            args.push(Pattern::new(value).at(arg.span())?);
+        }
+
+        let pattern = if ty == Type::of::<Array>() {
+            let [elem] = <[Pattern; 1]>::try_from(args).map_err(|_| {
+                eco_vec![error!(
+                    self.span(),
+                    "array takes one type argument, the type of its elements"
+                )]
+            })?;
+            Pattern::Array(Arc::new(elem))
+        } else if ty == Type::of::<Dict>() {
+            let value = match args.len() {
+                1 => args.pop().unwrap(),
+                2 => {
+                    let key = self.args().next().unwrap();
+                    if !matches!(&args[0], Pattern::Type(ty) if *ty == Type::of::<Str>())
+                    {
+                        bail!(
+                            key.span(), "dictionary keys are always strings";
+                            hint: "write `dictionary<V>` or `dictionary<str, V>`"
+                        );
+                    }
+                    args.pop().unwrap()
+                }
+                _ => bail!(
+                    self.span(),
+                    "dictionary takes one or two type arguments, \
+                     the type of its values and optionally the type of its keys"
+                ),
+            };
+            Pattern::Dict(Arc::new(value))
+        } else {
+            bail!(base.span(), "only array and dictionary take type arguments");
+        };
+        Ok(Value::dynamic(pattern))
     }
 }
 

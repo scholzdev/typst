@@ -359,6 +359,8 @@ pub enum Expr<'a> {
     Binary(Binary<'a>),
     /// An optional type in a type hint or after `is`: `int?`.
     OptionalType(OptionalType<'a>),
+    /// A type with type arguments in a type hint or after `is`: `array<int>`.
+    GenericType(GenericType<'a>),
     /// A function type in a type hint or after `is`: `(int, str) -> bool`.
     FuncType(FuncType<'a>),
     /// A field access: `properties.age`.
@@ -480,6 +482,7 @@ impl<'a> AstNode<'a> for Expr<'a> {
             SyntaxKind::Unary => Some(Self::Unary(Unary(node))),
             SyntaxKind::Binary => Some(Self::Binary(Binary(node))),
             SyntaxKind::OptionalType => Some(Self::OptionalType(OptionalType(node))),
+            SyntaxKind::GenericType => Some(Self::GenericType(GenericType(node))),
             SyntaxKind::FuncType => Some(Self::FuncType(FuncType(node))),
             SyntaxKind::FieldAccess => Some(Self::FieldAccess(FieldAccess(node))),
             SyntaxKind::Accessor => Some(Self::Accessor(Accessor(node))),
@@ -563,6 +566,7 @@ impl<'a> AstNode<'a> for Expr<'a> {
             Self::Unary(v) => v.to_untyped(),
             Self::Binary(v) => v.to_untyped(),
             Self::OptionalType(v) => v.to_untyped(),
+            Self::GenericType(v) => v.to_untyped(),
             Self::FuncType(v) => v.to_untyped(),
             Self::FieldAccess(v) => v.to_untyped(),
             Self::Accessor(v) => v.to_untyped(),
@@ -2699,6 +2703,23 @@ impl<'a> OptionalType<'a> {
     /// The type that is made optional: `int`.
     pub fn ty(self) -> Expr<'a> {
         self.0.cast_first()
+    }
+}
+
+node! {
+    /// A type with type arguments: `array<int>`, `dictionary<str, int>`.
+    struct GenericType
+}
+
+impl<'a> GenericType<'a> {
+    /// The type that takes arguments: `array`.
+    pub fn base(self) -> Expr<'a> {
+        self.0.cast_first()
+    }
+
+    /// The type arguments: `int` in `array<int>`.
+    pub fn args(self) -> impl DoubleEndedIterator<Item = Expr<'a>> {
+        self.0.children().skip(1).filter_map(SyntaxNode::cast)
     }
 }
 

@@ -738,6 +738,13 @@ fn code_expr_binding(p: &mut Parser, atomic: bool, min_prec: u8, binds: bool) ->
             continue;
         }
 
+        if p.in_type && p.at_type_args() {
+            unreachable_bindings(p, m, &mut bound);
+            type_args(p);
+            p.wrap(m, SyntaxKind::GenericType);
+            continue;
+        }
+
         let at_field_or_method = (p.directly_at(SyntaxKind::Dot)
             || p.directly_at(SyntaxKind::QuestionDot))
             && p.lexer.clone().next().0 == SyntaxKind::Ident;
@@ -2137,6 +2144,20 @@ fn func_type(p: &mut Parser, m: Marker) {
     p.wrap(m, SyntaxKind::FuncType);
 }
 
+/// Parses the type arguments after a type in a type hint: `<int, str>`.
+fn type_args(p: &mut Parser) {
+    p.relex_lt();
+    p.assert(SyntaxKind::Lt);
+    loop {
+        // Binding tighter than `>`, but not than `|`.
+        type_expr(p, false, ast::BinOp::Union.precedence());
+        if !p.eat_if(SyntaxKind::Comma) || p.at(SyntaxKind::Gt) {
+            break;
+        }
+    }
+    p.expect(SyntaxKind::Gt);
+}
+
 /// Parses the expression of a type hint or the right-hand side of `is`, in
 /// which a directly following `?` makes a type optional, `int?`, and an arrow
 /// makes a function type, `int -> bool`.
@@ -2756,6 +2777,24 @@ impl<'s> Parser<'s> {
     /// If we're at the given `kind` with no preceding trivia tokens.
     fn directly_at(&self, kind: SyntaxKind) -> bool {
         self.token.kind == kind && !self.had_trivia()
+    }
+
+    /// Whether a `<` directly follows, which the lexer may have taken for the
+    /// start of a label like `<int>` or `<int, str>`.
+    fn at_type_args(&self) -> bool {
+        !self.had_trivia()
+            && matches!(
+                self.token.kind,
+                SyntaxKind::Label | SyntaxKind::Error | SyntaxKind::Lt
+            )
+            && self.text[self.token.start..].starts_with('<')
+    }
+
+    /// Turns the current token into just its `<`, lexing what follows anew.
+    fn relex_lt(&mut self) {
+        self.lexer.jump(self.token.start + 1);
+        self.token.kind = SyntaxKind::Lt;
+        self.token.node = SyntaxNode::leaf(SyntaxKind::Lt, "<");
     }
 
     /// Whether `token` had any preceding trivia.
