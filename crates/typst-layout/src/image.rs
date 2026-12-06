@@ -1,3 +1,4 @@
+use typst_library::Feature;
 use typst_library::diag::SourceResult;
 use typst_library::engine::Engine;
 use typst_library::foundations::{Packed, StyleChain};
@@ -5,7 +6,9 @@ use typst_library::introspection::Locator;
 use typst_library::layout::{
     Abs, Axes, FixedAlignment, Frame, FrameItem, Point, Region, Size,
 };
-use typst_library::visualize::{Curve, Image, ImageElem, ImageFit};
+use typst_library::visualize::{
+    Color, Curve, FixedStroke, Geometry, Image, ImageElem, ImageFit,
+};
 
 /// Layout the image.
 #[typst_macros::time(span = elem.span())]
@@ -69,7 +72,16 @@ pub fn layout_image(
     // the frame to the target size, center aligning the image in the
     // process.
     let mut frame = Frame::soft(fitted);
-    frame.push(Point::zero(), FrameItem::Image(image, fitted, elem.span()));
+    if engine.library.features.is_enabled(Feature::Draft) {
+        // Draft mode: same layout, but nothing is decoded or embedded.
+        let shape = Geometry::Rect(fitted).filled_and_stroked(
+            Color::SILVER,
+            FixedStroke::from_pair(Color::GRAY, Abs::pt(0.5)),
+        );
+        frame.push(Point::zero(), FrameItem::Shape(shape, elem.span()));
+    } else {
+        frame.push(Point::zero(), FrameItem::Image(image, fitted, elem.span()));
+    }
     frame.resize(target, Axes::splat(FixedAlignment::Center));
 
     // Create a clipping group if only part of the image should be visible.

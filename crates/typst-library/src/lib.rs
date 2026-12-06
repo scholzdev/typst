@@ -293,6 +293,9 @@ pub enum Feature {
     /// fonts and about font variants that differ from the requested one.
     /// Unlike the other features, this is not part of [`Feature::all`].
     FontFallbackWarnings,
+    /// Draft mode: images are laid out normally but rendered as placeholders.
+    /// Unlike the other features, this is not part of [`Feature::all`].
+    Draft,
 }
 
 impl Feature {
@@ -309,6 +312,7 @@ impl Display for Feature {
             Feature::Bundle => "bundle",
             Feature::A11yExtras => "a11y-extras",
             Feature::FontFallbackWarnings => "font-fallback-warnings",
+            Feature::Draft => "draft",
         })
     }
 }
@@ -322,6 +326,7 @@ impl FromStr for Feature {
             "bundle" => Ok(Self::Bundle),
             "a11y-extras" => Ok(Self::A11yExtras),
             "font-fallback-warnings" => Ok(Self::FontFallbackWarnings),
+            "draft" => Ok(Self::Draft),
             _ => Err(()),
         }
     }

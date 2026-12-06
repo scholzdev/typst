@@ -66,6 +66,7 @@ impl SystemWorld {
 
             let features = (process_args.features.iter().copied().map(Into::into))
                 .chain(process_args.warn.iter().copied().map(Into::into))
+                .chain(process_args.draft.then_some(typst::Feature::Draft))
                 .collect();
 
             Library::builder([

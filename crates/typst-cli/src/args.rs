@@ -704,6 +704,15 @@ pub struct ProcessArgs {
     #[arg(long = "warn", value_name = "KIND", value_delimiter = ',', env = "TYPST_WARN")]
     pub warn: Vec<WarnKind>,
 
+    /// Renders images as gray placeholder boxes without decoding or embedding
+    /// them.
+    ///
+    /// Images keep their normal size, so the layout and page breaks do not
+    /// change. This makes documents with many images compile and export
+    /// faster while writing.
+    #[arg(long, env = "TYPST_DRAFT")]
+    pub draft: bool,
+
     /// The format to emit diagnostics in.
     #[clap(long, default_value_t, env = "TYPST_DIAGNOSTIC_FORMAT")]
     pub diagnostic_format: DiagnosticFormat,

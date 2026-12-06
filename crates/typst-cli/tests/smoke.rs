@@ -508,6 +508,25 @@ fn test_fonts_download_fonts() {
 }
 
 #[test]
+fn test_compile_draft() {
+    let project = tempfs();
+    let main = project.write("main.typ", "#image(\"tiger.jpg\")");
+    project.write("tiger.jpg", typst_dev_assets::get_by_name("tiger.jpg").unwrap());
+    let compile = || {
+        let mut command = exec();
+        command.arg("compile").arg(&main);
+        command
+    };
+
+    compile().must_succeed();
+    let normal = project.read("main.pdf").0.len();
+    compile().arg("--draft").must_succeed();
+    let draft = project.read("main.pdf");
+    draft.must_start_with("%PDF").must_not_contain("/Subtype /Image");
+    assert!(draft.0.len() < normal / 2, "draft PDF is not smaller");
+}
+
+#[test]
 fn test_info() {
     let output = exec().arg("info").must_succeed();
     output.stderr.must_start_with("Version");

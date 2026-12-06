@@ -511,3 +511,35 @@ A #box(image("/assets/images/tiger.jpg", height: 1cm, width: 80%)) B
   </svg>
   ```.text
 ))
+
+--- image-draft paged features(draft) ---
+// In draft mode, raster and vector images are gray placeholder boxes.
+#set page(width: 100pt, height: auto, margin: 5pt)
+#image("/assets/images/tiger.jpg", width: 50pt)
+#image("/assets/images/monkey.svg", width: 50pt)
+
+--- image-draft-layout paged features(draft) ---
+// Draft mode does not change the layout. This test and `image-draft-layout-off`
+// have to assert the same values.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#context {
+  let size = measure(image("/assets/images/tiger.jpg", width: 50pt))
+  test(size.width, 50pt)
+  test(calc.round(size.height / 1pt, digits: 2), 32.71)
+}
+#image("/assets/images/tiger.jpg", width: 50pt)
+#image("/assets/images/tiger.jpg", width: 50pt)
+#image("/assets/images/tiger.jpg", width: 50pt)
+#context test(counter(page).final().first(), 2)
+
+--- image-draft-layout-off paged ---
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#context {
+  let size = measure(image("/assets/images/tiger.jpg", width: 50pt))
+  test(size.width, 50pt)
+  test(calc.round(size.height / 1pt, digits: 2), 32.71)
+}
+#image("/assets/images/tiger.jpg", width: 50pt)
+#image("/assets/images/tiger.jpg", width: 50pt)
+#image("/assets/images/tiger.jpg", width: 50pt)
+#context test(counter(page).final().first(), 2)

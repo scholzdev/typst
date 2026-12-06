@@ -792,6 +792,9 @@ fe0820c1e0655336ed5f3322ed65da59 hyphenate-shy
 7dc0de77f42a7aec819f1af662ceec21 image-decode-detect-format
 5228b2bcadb866c3d58453325c2ee824 image-decode-specify-format
 f48a7aed1e839aaa8908d2b51cedbc18 image-decode-svg
+d52b7f2a08737361164895675419ee98 image-draft
+f34656120c393f90d44091967ec3702a image-draft-layout
+7eb88426ee0c87a987f2a32a09b0940e image-draft-layout-off
 f5401ee3888c214ea13cd5b3bd634583 image-exif-rotation
 a6a213b9cad784e74f6310829cbb1f68 image-fit
 e2ee415b2a1f021b2f2b4cb0fe8eb2b9 image-jpg
