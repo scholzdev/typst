@@ -25,6 +25,31 @@ fn test_compile_pdf() {
 }
 
 #[test]
+fn test_package_registry() {
+    // Nothing listens on this address, so the download must fail and name it.
+    let registry = "http://127.0.0.1:1";
+    let project = tempfs();
+    let main = project.write("main.typ", "#import \"@preview/example:0.1.0\": x");
+    let cache = project.path().join("cache");
+    for use_env in [false, true] {
+        let mut command = exec();
+        command
+            .arg("compile")
+            .arg(&main)
+            .arg("--package-path")
+            .arg(project.path().join("packages"))
+            .arg("--package-cache-path")
+            .arg(&cache);
+        if use_env {
+            command.env("TYPST_PACKAGE_REGISTRY", registry);
+        } else {
+            command.arg("--package-registry").arg(registry);
+        }
+        command.must_fail().stderr.must_contain("127.0.0.1:1");
+    }
+}
+
+#[test]
 fn test_compile_pdf_version() {
     let project = tempfs();
     let output = exec().arg("--version").must_succeed();

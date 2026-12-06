@@ -13,6 +13,9 @@ pub fn system(args: &PackageArgs) -> SystemPackages {
             .clone()
             .map(FsPackages::new)
             .or_else(FsPackages::system_cache),
-        UniversePackages::new(crate::download::downloader()),
+        match &args.package_registry {
+            Some(url) => UniversePackages::with_url(crate::download::downloader(), url),
+            None => UniversePackages::new(crate::download::downloader()),
+        },
     )
 }

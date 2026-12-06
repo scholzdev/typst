@@ -727,6 +727,15 @@ pub struct PackageArgs {
         value_name = "DIR"
     )]
     pub package_cache_path: Option<PathBuf>,
+
+    /// URL of the package registry to download packages from, defaults to the
+    /// Typst Universe registry at `https://packages.typst.org`.
+    #[clap(
+        long = "package-registry",
+        env = "TYPST_PACKAGE_REGISTRY",
+        value_name = "URL"
+    )]
+    pub package_registry: Option<String>,
 }
 
 /// Common arguments to customize available fonts.
